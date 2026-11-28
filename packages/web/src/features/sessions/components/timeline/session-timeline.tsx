@@ -264,8 +264,9 @@ export default function SessionTimeline(props: SessionTimelineProps) {
     const end = viewport.scrollHeight - viewport.clientHeight;
     const position = positionRef.current;
     const held = position.follow ? null : heldScrollTop(position);
-    // Only a timeline that cannot scroll at all follows on its own; a held place at the end of a longer one stays held.
-    if (held === null || end <= TIMELINE_END_THRESHOLD_PX) positionRef.current = {follow: true};
+    // A held place past the new end, as when a revert removes what was below the reader, is the end: following it keeps
+    // the end in view as an overlay grows. A held place at or above the end of a longer timeline stays held.
+    if (held === null || held > end + TIMELINE_END_THRESHOLD_PX || end <= TIMELINE_END_THRESHOLD_PX) positionRef.current = {follow: true};
     const top = Math.max(0, Math.min(held ?? end, end));
     if (Math.abs(before - top) > 0.5) {
       viewport.scrollTop = top;

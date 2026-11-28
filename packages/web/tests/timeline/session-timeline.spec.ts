@@ -354,6 +354,27 @@ test.describe("session timeline visual stability", () => {
     assertBottomLocked({samples});
   });
 
+  test("manual revert to a message scrolled up to ends at the bottom, above the drawer", async ({page, timeline}) => {
+    const viewport = page.getByLabel("Session timeline");
+    await viewport.hover();
+    await page.mouse.wheel(0, -1400);
+    await timeline.waitForScrollToSettle();
+    const prompts = viewport.locator("[data-index]", {has: page.locator("article.justify-end")});
+    const middle = await viewport.evaluate((element) => element.getBoundingClientRect().top + element.clientHeight / 2);
+    const tops = await prompts.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+    const nearest = prompts.nth(tops.reduce((best, top, index) => (Math.abs(top - middle) < Math.abs(tops[best]! - middle) ? index : best), 0));
+
+    await nearest.hover();
+    await nearest.getByRole("button", {name: "Revert to this message"}).click();
+    await expect(page.getByRole("button", {name: "Expand rolled back messages"})).toBeVisible();
+    await timeline.waitForScrollToSettle();
+
+    // Everything below the reader is gone and the drawer grows after the revert lands: the end above it is the place.
+    await expect.poll(() => timeline.bottomDistance(), {message: "the timeline should end above the drawer, not behind it"}).toBeLessThanOrEqual(BOTTOM_TOLERANCE_PX);
+    await page.waitForTimeout(400);
+    expect(await timeline.bottomDistance(), "the end should stay in view once the drawer has grown").toBeLessThanOrEqual(BOTTOM_TOLERANCE_PX);
+  });
+
   test("/redo from the bottom restores the latest message and stays at the bottom in the same frame", async ({timeline}) => {
     await timeline.undoLatestWithSlashCommand();
     await timeline.expectAtBottom();
