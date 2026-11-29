@@ -188,6 +188,17 @@ export class TimelineDriver {
     });
   }
 
+  /** Shows or hides the drawer above the composer with no other change, as a queued or steered message would. */
+  public async showDrawer(shown: boolean): Promise<void> {
+    await this.page.evaluate((value) => {
+      if (!window.__supernovaTimelineMock) throw new Error("Timeline runtime mock is not installed");
+      window.__supernovaTimelineMock.showDrawer(value);
+    }, shown);
+    const toggle = this.page.getByRole("button", {name: "Expand rolled back messages"});
+    await (shown ? expect(toggle).toBeVisible() : expect(toggle).toBeHidden());
+    await this.waitForScrollToSettle();
+  }
+
   /** Scrolls up with the wheel until `text` is near the top of the viewport, as a reader looking for it would. */
   public async scrollToText(text: string): Promise<void> {
     await this.timeline().hover();

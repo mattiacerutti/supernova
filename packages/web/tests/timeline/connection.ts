@@ -58,6 +58,7 @@ class TimelineServer {
       completeStream: () => this.settleStream("completed"),
       emitLines: (lineCount) => this.emitLines(lineCount),
       releaseHistoryPage: () => this.heldPages.shift()?.(),
+      showDrawer: (shown) => this.showDrawer(shown),
       getState: () => {
         const session = this.session(TIMELINE_SESSION_ID);
         const count = (entries: ChatDocument["entries"]) => entries.items.filter(isTurnEntry).length;
@@ -266,6 +267,15 @@ class TimelineServer {
       },
       "idle"
     );
+  }
+
+  /** The drawer on its own, as a queued or steered message shows it: the conversation itself stays the same. */
+  private showDrawer(shown: boolean): void {
+    const session = this.session(TIMELINE_SESSION_ID);
+    const waiting = transcript([userEntry("Waiting to be sent")], {firstId: this.nextEntryId(session) + 1000});
+    const next = {...session, undone: page(shown ? waiting : [])};
+    this.sessions.set(session.id, next);
+    this.document(session.id).set(next);
   }
 
   private visibleTurnCount(session: ChatDocument): number {

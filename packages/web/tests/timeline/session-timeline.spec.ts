@@ -307,6 +307,55 @@ test.describe("session timeline visual stability", () => {
     assertBottomLocked({samples: await timeline.recordStreamGrowth(30)});
   });
 
+  test("the composer and drawer changing while detached keep the same content visible, after turns sent since opening", async ({page, timeline}) => {
+    // Each turn sent since the session opened adds rows that a resize of the space around the timeline must still know about.
+    for (let turn = 0; turn < 4; turn += 1) {
+      await timeline.sendMessage(`Sent since opening ${turn}`);
+      await timeline.waitForLineGrowth(12);
+      await timeline.completeMessage();
+      await timeline.waitForScrollToSettle();
+    }
+    await timeline.sendMessage();
+    await timeline.waitForLineGrowth(20);
+    // Into the turns sent since opening, which the stale resize lost track of.
+    await page.getByLabel("Session timeline").hover();
+    await page.mouse.wheel(0, -300);
+    await timeline.waitForScrollToSettle();
+    // The replies repeat the same mock lines; each prompt is unique, so the prompts on screen say where the reader is.
+    const prompts = () =>
+      page.getByLabel("Session timeline").evaluate((viewport) => {
+        const box = viewport.getBoundingClientRect();
+        return Object.fromEntries(
+          [...viewport.querySelectorAll<HTMLElement>("article.justify-end")]
+            .map((prompt) => [prompt.textContent ?? "", prompt.getBoundingClientRect()] as const)
+            .filter(([, rect]) => rect.bottom > box.top && rect.top < box.bottom)
+            .map(([text, rect]) => [text, rect.top])
+        );
+      });
+    const before = await prompts();
+    expect(Object.keys(before).length, "a prompt should be on screen to read from").toBeGreaterThan(0);
+    const expectInPlace = async (change: string) => {
+      const after = await prompts();
+      for (const [text, top] of Object.entries(before)) expect(after[text], `"${text}" should stay where it was when ${change}`).toBeCloseTo(top, 0);
+    };
+
+    await page.locator('[contenteditable="true"]').first().click();
+    await page.keyboard.type("First line");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("Second line");
+    await timeline.waitForScrollToSettle();
+    await expectInPlace("the composer grows");
+
+    // Not tied to undo: a queued or steered message shows the drawer while the conversation stays the same.
+    await timeline.showDrawer(true);
+    await expectInPlace("the drawer appears");
+    await timeline.waitForLineGrowth(10);
+    await expectInPlace("the response streams under the drawer");
+    await timeline.showDrawer(false);
+    await expectInPlace("the drawer leaves");
+    await timeline.expectDetached();
+  });
+
   test("/undo from the bottom removes the latest message and stays at the bottom in the same frame", async ({timeline}) => {
     await timeline.expectAtBottom();
     const beforeScrollHeight = await timeline.scrollHeight();

@@ -169,7 +169,8 @@ export default function SessionTimeline(props: SessionTimelineProps) {
     observeElementRect: (instance, onRectChange) =>
       observeElementRect(instance, (rect) => {
         onRectChange(rect);
-        keepPosition();
+        // Through the ref: this observer outlives the render that created it, whose row keys would miss later turns.
+        keepPositionRef.current();
       }),
     onChange: (instance) => {
       // Direct DOM updates position only the new virtual range. Rows awaiting React's unmount still paint,
@@ -282,6 +283,8 @@ export default function SessionTimeline(props: SessionTimelineProps) {
     easeFooter(top);
     setScrollButtonVisible(end - top >= TIMELINE_SCROLL_BUTTON_THRESHOLD_PX);
   };
+  const keepPositionRef = useRef(keepPosition);
+  keepPositionRef.current = keepPosition;
 
   // Following jumps as rows grow; easing back from each jump smooths it. Larger jumps are not streamed growth.
   const easeFollowing = (viewport: HTMLDivElement, scrolled: number): void => {
