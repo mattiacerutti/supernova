@@ -17,7 +17,7 @@ import {
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 
 export const ChatService = remote("supernova.chat", {
-  version: 8,
+  version: 9,
   params: {sessionId: str()},
   hostAddress: sessionHost,
   variants: {

@@ -1,11 +1,11 @@
 import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
-import type {ModelRuntime} from "@earendil-works/pi-coding-agent";
+import type {Models} from "@earendil-works/pi-ai";
 import type {AgentState, ConversationId, ConversationView, EntryId, EntryRecord, Observation, Observer} from "@earendil-works/pi-durable";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
 import type {ChatContextUsage, ChatEntries} from "@supernova/contracts/services/chat/schemas";
-import type {SessionState} from "@supernova/agent-runtime/core/session-state";
-import {SessionStateDoc} from "@supernova/agent-runtime/core/session-state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/durable/session-state";
 import type {HarnessReader} from "@supernova/agent-runtime/features/chat/durable/reads";
 import {getConversation, getEntries, getLastEntryId, getLastTurn, getState, readEntries} from "@supernova/agent-runtime/features/chat/durable/reads";
 import {contextUsage} from "@supernova/agent-runtime/features/chat/lib/transcript/context-usage";
@@ -50,12 +50,12 @@ function frameOf(state: SessionState, observation: ConversationObservation): Tra
 
 export class Transcript {
   private readonly harness: HarnessReader;
-  private readonly modelRuntime: ModelRuntime;
+  private readonly models: Pick<Models, "getModel">;
   private latest: TranscriptFrame | undefined;
 
-  public constructor(input: {readonly harness: HarnessReader; readonly modelRuntime: ModelRuntime}) {
+  public constructor(input: {readonly harness: HarnessReader; readonly models: Pick<Models, "getModel">}) {
     this.harness = input.harness;
-    this.modelRuntime = input.modelRuntime;
+    this.models = input.models;
   }
 
   public async follow(observer: Observer<TranscriptFrame>, attaching: Context): Promise<Observation<TranscriptFrame>> {
@@ -187,7 +187,7 @@ export class Transcript {
 
   public async contextUsage(conversation: ConversationId, view: ConversationView, context: Context): Promise<ChatContextUsage> {
     const agent = view.docs["pi.agent"] as AgentState | undefined;
-    const contextWindow = agent?.model ? (this.modelRuntime.getModel(agent.model.provider, agent.model.modelId)?.contextWindow ?? 0) : 0;
+    const contextWindow = agent?.model ? (this.models.getModel(agent.model.provider, agent.model.modelId)?.contextWindow ?? 0) : 0;
 
     const {entries, messages} = await (await getConversation(this.harness, conversation, context)).context(context);
     return entries.length > 0 ? contextUsage({contextWindow, entries, messages}) : {contextWindow, usedTokens: 0};

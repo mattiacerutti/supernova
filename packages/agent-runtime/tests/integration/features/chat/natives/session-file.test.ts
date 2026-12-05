@@ -1,15 +1,17 @@
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ModelRuntime, SettingsManager} from "@earendil-works/pi-coding-agent";
-import type {Api} from "@earendil-works/pi-ai/compat";
-import {fauxAssistantMessage, fauxToolCall, registerFauxProvider} from "@earendil-works/pi-ai/compat";
+import type {Api} from "@earendil-works/pi-ai";
+import {fauxAssistantMessage, fauxProvider, fauxToolCall, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
 import {afterEach, describe, expect, it} from "vitest";
 import type {SessionFileSetup} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/chat-document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
+import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
+import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
+import {Settings} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 
 const ctx = BACKGROUND_CONTEXT;
 import type {EntryRecord} from "@earendil-works/pi-durable";
@@ -17,8 +19,18 @@ import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat
 import type {TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {createPiTestRuntime, selectedPiModel, waitUntil} from "@tests/support/test-runtime";
 
-async function openFile(setup: SessionFileSetup & {readonly sessionId: string; readonly path: string}) {
-  return SessionFile.open({...setup, checkpoints: new FileCheckpointStore(join(setup.path, "..", "checkpoints")), onReport: () => undefined}, ctx);
+async function openFile(setup: Omit<SessionFileSetup, "images"> & {readonly sessionId: string; readonly dir: string}) {
+  const store = await openHostStore(setup.dir, ctx);
+  const file = await SessionFile.open(
+    {...setup, images: undefined, store, checkpoints: new FileCheckpointStore(join(setup.dir, "..", "checkpoints")), onReport: () => undefined},
+    ctx
+  );
+  const close = file.close.bind(file);
+  file.close = async (context) => {
+    await close(context);
+    await store.close(context);
+  };
+  return file;
 }
 
 async function documentOf(file: SessionFile, record: {readonly id: string; readonly updatedAt: string}) {
@@ -38,12 +50,12 @@ describe("a session file", () => {
     dirs.push(root);
     const id = "s1";
     const record = {id, updatedAt: new Date(0).toISOString()};
-    const settings = SettingsManager.inMemory({compaction: {enabled: false, keepRecentTokens: 1}});
+    const settings = new Settings({compaction: {enabled: false, keepRecentTokens: 1}});
     const file = await openFile({
       sessionId: id,
-      path: join(root, id, "session.sqlite"),
+      dir: join(root, id),
       cwd: pi.defaultProjectRoot,
-      modelRuntime: pi.modelRuntime,
+      models: pi.modelRuntime,
       settings: () => settings,
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
@@ -119,12 +131,12 @@ describe("a session file", () => {
     const pi = await createPiTestRuntime();
     const root = mkdtempSync(join(tmpdir(), "sn-file-"));
     dirs.push(root);
-    const settings = SettingsManager.inMemory();
+    const settings = new Settings({});
     const file = await openFile({
       sessionId: "s1",
-      path: join(root, "s1", "session.sqlite"),
+      dir: join(root, "s1"),
       cwd: pi.defaultProjectRoot,
-      modelRuntime: pi.modelRuntime,
+      models: pi.modelRuntime,
       settings: () => settings,
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
@@ -180,19 +192,16 @@ describe("a session file", () => {
     const project = mkdtempSync(join(tmpdir(), "sn-project-"));
     dirs.push(root, project);
     writeFileSync(join(project, "hello.txt"), "hi there\n");
-    const modelRuntime = await ModelRuntime.create({modelsPath: null});
-    const faux = registerFauxProvider({
+    const faux = fauxProvider({
       api: "faux:smoke" as Api,
       provider: "anthropic",
       models: [{id: "m", name: "M", reasoning: false, contextWindow: 100000, maxTokens: 1000, input: ["text"], cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}}],
     });
-    const model = faux.getModel();
-    modelRuntime.registerProvider("anthropic", {
-      api: faux.api as Api,
-      apiKey: "k",
-      baseUrl: model.baseUrl,
-      models: faux.models.map((m) => ({...m, reasoning: false})),
-      name: "Anthropic",
+    const modelRuntime = new ModelRuntime({
+      credentials: new InMemoryCredentialStore(),
+      modelsStore: new InMemoryModelsStore(),
+      providers: [{...faux.provider, name: "Anthropic", auth: {apiKey: {name: "Key", resolve: async () => ({auth: {apiKey: "k"}})}}}],
+      allowNetwork: false,
     });
     await modelRuntime.refresh({allowNetwork: false});
     let systemPrompt = "";
@@ -206,10 +215,10 @@ describe("a session file", () => {
     const record = {id: "s1", updatedAt: new Date(0).toISOString()};
     const file = await openFile({
       sessionId: "s1",
-      path: join(root, "s1", "session.sqlite"),
+      dir: join(root, "s1"),
       cwd: project,
-      modelRuntime,
-      settings: () => SettingsManager.inMemory(),
+      models: modelRuntime,
+      settings: () => new Settings({}),
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
     });
@@ -233,6 +242,5 @@ describe("a session file", () => {
     await file.recordAfterTurnCheckpoints(ctx);
     expect((await file.transcript.currentFrame(ctx)).state.checkpoints[String(user!.id)]?.after).toMatchObject({status: "disabled"});
     await file.close(ctx);
-    faux.unregister();
   });
 });

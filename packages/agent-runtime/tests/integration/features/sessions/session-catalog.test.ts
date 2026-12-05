@@ -1,10 +1,18 @@
-import {mkdir, mkdtemp} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve, sep} from "node:path";
+import type {Store} from "@earendil-works/chord";
+import {createHost, defineFacet} from "@earendil-works/chord";
+import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {afterEach, describe, expect, it} from "vitest";
+import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
+import {SessionCatalogStore, SessionsNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
-import type {SessionRecord} from "@supernova/agent-runtime/core/session-state";
-import {SessionCatalog} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import {BY_RECENT, CATALOG_WINDOW, SessionRows, toRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
+import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
+import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime} from "@tests/support/test-runtime";
 
@@ -16,28 +24,57 @@ const workspace = resolve("/workspace").split(sep).join("/");
 
 describe("listing, searching, pinning, and archiving saved sessions", () => {
   const tempDirs: string[] = [];
-  const opened: Sessions[] = [];
-  const runtimes: {readonly unregister: () => Promise<void>}[] = [];
+  const cleanups: (() => Promise<void>)[] = [];
 
   afterEach(async () => {
-    while (opened.length > 0) opened.pop()!.close();
-    while (runtimes.length > 0) await runtimes.pop()!.unregister();
+    while (cleanups.length > 0) await cleanups.pop()!();
     cleanupTempDirs(tempDirs);
   });
 
+  /** The catalog store as the server serves it, on a store of its own, seeded with `records`. */
   async function sessionsWith(records: readonly SessionRecord[]) {
-    const root = join(await mkdtemp(join(tmpdir(), "supernova-sessions-")), "sessions-v2");
-    tempDirs.push(root);
-    await mkdir(root, {recursive: true});
-    const catalog = await SessionCatalog.open(join(root, "catalog.sqlite"));
-    for (const item of records) catalog.insert(item);
-    catalog.close();
-    const revision = {value: 0, set: (next: number) => void (revision.value = next)};
+    const dir = await mkdtemp(join(tmpdir(), "supernova-sessions-"));
+    tempDirs.push(dir);
     const pi = await createPiTestRuntime();
-    runtimes.push(pi);
-    const sessions = await Sessions.open({root, revision, sdk: pi.sdk, resourceCache: pi.resourceCache});
-    opened.push(sessions);
-    return {sessions, store: {find: async (sessionId: string) => sessions.find(sessionId)}, revision};
+    cleanups.push(() => pi.unregister());
+    const store: Store = await openHostStore(join(dir, "server"), context);
+    const facet = defineFacet<RuntimePrincipal>((host) => {
+      serveNative(host, SessionsNative);
+      host.serve(SessionCatalogStore, (_params, self) => {
+        const table = self.table(SessionRows);
+        const rows = self.query(table, BY_RECENT, CATALOG_WINDOW);
+        const sessions = self.open(
+          async (ctx) => {
+            await self.tx((tx) => records.forEach((item) => tx.put(table, toRow(item))), ctx);
+            return new Sessions(
+              {
+                root: join(dir, "sessions"),
+                table,
+                tx: (fn, at) => self.tx(fn, at),
+                context: ctx,
+                resources: pi.resources,
+                modelRuntime: pi.modelRuntime,
+                piExtensions: {load: async () => undefined},
+              },
+              () => rows.value
+            );
+          },
+          () => undefined
+        );
+        self.contribute(SessionsNative, sessions);
+        return {rows: derivedState(self, [rows], ([value]) => value)};
+      });
+    });
+    const host = createHost<RuntimePrincipal>({principal: {kind: "server"}, store, onError: () => undefined});
+    cleanups.push(async () => {
+      await host.close(context);
+      await store.close(context);
+    });
+    await host.load([{name: "@supernova/test-catalog", facet}], context);
+    const catalog = await host.get(SessionCatalogStore, {}, context);
+    cleanups.push(async () => catalog.release());
+    const sessions = (await host.registry(SessionsNative, context)).value!.value;
+    return {sessions, store: {find: async (sessionId: string) => sessions.find(sessionId)}, catalog};
   }
 
   async function listProject(sessions: Sessions, projectPath: string, depth: number) {
@@ -173,13 +210,18 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
     });
   });
 
-  it("moves the revision views follow on every catalog write", async () => {
-    const {sessions, revision} = await sessionsWith([record({id: "session-1"})]);
+  it("publishes the catalog's rows after every write, before the write resolves", async () => {
+    const {sessions, catalog} = await sessionsWith([record({id: "session-1"})]);
 
     await sessions.rename({sessionId: "session-1", title: "Renamed"});
+    expect(catalog.rows.value.find((row) => row.id === "session-1")?.title).toBe("Renamed");
     await sessions.pin({sessionId: "session-1", pinned: true});
+    expect(catalog.rows.value.find((row) => row.id === "session-1")?.pinned).toBe(true);
     await sessions.archive({projectPath: "/workspace", sessionId: "session-1"});
-
-    expect(revision.value).toBe(3);
+    expect(catalog.rows.value.find((row) => row.id === "session-1")?.archivedAt).toEqual(expect.any(String));
+    // A write that changes nothing writes nothing.
+    const before = catalog.rows.value;
+    await sessions.proposeTitle({sessionId: "session-1", title: "Other"});
+    expect(catalog.rows.value).toBe(before);
   });
 });

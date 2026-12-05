@@ -8,41 +8,56 @@ Chord creates and wires the backend: every feature is a facet that serves object
 
 ```
 src/
-  index.ts        the package entry: startServerHost
-  composition/    creates the hosts and the per-process natives, and lists every facet
-  core/           what composition hands the hosts: start data and shared natives
-  features/       product logic and each feature's Chord objects
-  lib/            helpers without Pi knowledge; lib/chord/ for Chord helpers
-  pi/             Pi adapters several features share: the SDK, resources, settings, models
+  index.ts       the package entry: startServerHost
+  hosts/         starts the server's host and each session's, and gives them the per-process instances
+  migrations/    one-time moves of user data, run before any host, one folder each
+  features/      what Supernova does, one folder per feature, each with its Chord objects
+  lib/           code that knows no feature's domain; lib/chord/ for Chord helpers
 ```
 
-A feature reaches another only through its `contract.ts`: the local objects it serves. ESLint enforces this, keeps features from importing composition, and keeps `pi/` and `lib/` from importing anything above them. Keep each operation in the feature that owns the user action, not in a composition-level workflow factory.
+Each layer imports only the ones after it: `hosts` → `migrations` → `features` → `lib`. A feature reaches another feature only through its `contract.ts`, and the hosts only through `hosts/contract.ts`. ESLint enforces all of it. Keep each operation in the feature that owns the user action, not in a host-level workflow factory.
 
-## Composition
+## Hosts
 
-- `server-host.ts` creates the server host, the per-process natives (the Pi SDK, the resource cache, the checkpoint store, the title generator) and the session hosts, then loads `core` and every feature facet. Closing it closes the session hosts, then the server host, which closes every object and so every class an object opened.
-- `session-hosts.ts` keeps one Chord host per session: starts it on the first hold routed to it, stamps its worker principal and generation, and releases it. No idle eviction: accepted work belongs to the session, not to whoever holds it. It routes before the server host loads, as Chord requires.
-- `core/` serves the start data (`RuntimeConfig`; on a session host also `SessionInfo` with the session's record) and contributes the shared natives to registries (`RuntimeNative`, `SessionHostsNative`). These are one per process because every host shares the model runtime and the checkpoint store's project locks hold only when shared. With one process per session they become per worker.
+- `server.ts` locks the data root (`supernova.lock`, so one server runs on it), opens the server's store, runs the migrations before any host, creates the per-process instances and the session hosts, then loads its own facet and every feature's. Closing it closes the session hosts, then the server host, which closes every object and so every class an object opened, then the store, then the lock.
+- `session.ts` (`SessionHosts`) keeps one Chord host per session over its own store: opens the store and starts the host on the first hold routed to it, stamps its worker principal and generation, and releases both, the host first. No idle eviction: accepted work belongs to the session, not to whoever holds it. It routes before the server host loads, as Chord requires.
+- `contract.ts` is what the hosts own and features read: `RuntimeConfig` (where sessions and worktrees are stored) and `SessionHostsNative` (release a session's host, check a worker's generation).
+- `facet.ts` serves those, and contributes each per-process instance to its owner's registry: the models to `ModelsNative` (providers), the settings files to `SettingsNative` (settings), the checkpoint store, instructions and images to `ChatRuntimeNative` (chat), and Pi extensions to `PiExtensionsNative` (extensions). On a session host it also serves the session's record (`SessionInfo`) and its store (`SessionStoreNative`). These are one per process because every host shares the model runtime, and the checkpoint store's project locks hold only when shared. With one process per session they become per worker.
 
 Shared serializable contracts belong in `@supernova/contracts`. UI and HTTP routing belong outside this package.
+
+## Migrations
+
+`migrations/<name>/` holds one move of user data from an older layout, run by `server.ts` before any host so it is the store's only writer. It may write every feature's tables, which is why it sits above them. A migration records when it is done and is skipped after; it never deletes what it read. `user-data/` is the move from `userdata/agent/` to the stores ([Session runtime](session-runtime.md#the-move-to-stores)).
 
 ## Layout
 
 Where a file goes:
 
-- Used by several features, no Pi knowledge → `lib/`.
-- Wraps or maps Pi for several features → `pi/`. Pi code one feature uses belongs to that feature (chat's engine code is `features/chat/durable/`).
-- Used by one feature → that feature, even if it looks generic.
+- Knows no feature's domain → `lib/`, named for what it does (`file-lock.ts`, `keyed-mutex.ts`, `git-process.ts`), however many callers it has.
+- Knows a feature's domain → that feature, even if it looks generic. Code two features need stays with the one whose domain it is, and the other reads it through that feature's `contract.ts`.
 - Used by exactly one file → that file.
 - Sequences an application operation, including rollback → the owning feature's `operations/`, one file per operation. Accept `(input, deps, ctx)`: `deps` holds the natives its object read, `ctx` reaches other features' objects. Write the steps directly, including Chord calls when needed. Handle wire results explicitly and release acquired references in `finally`; no workflow factory or execution wrapper.
 
 There is no catch-all `shared/`. Establish ownership before adding a new shared stateful layer.
 
+The features:
+
+| Feature      | Owns                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `sessions`   | The session list, a session's record and lifecycle (create, fork, archive), its status, its worktree                  |
+| `chat`       | The conversation in a session: the Durable engine, the system prompt with instructions and skills, checkpoints, tools |
+| `providers`  | Models and their providers: the model runtime, `models.json`, the pi.dev catalog, credentials and sign-ins            |
+| `settings`   | `settings.json`, read live, and what Settings shows (`ConfigurationService`)                                          |
+| `workspace`  | A project's files, Git changes and diffs, and terminals                                                               |
+| `folders`    | Choosing and creating a folder to open as a project, and file search for the composer                                 |
+| `extensions` | Pi extensions and packages, until Chord plugins replace them                                                          |
+
 ## Features
 
 ```
 features/<name>/
-  contract.ts   its local contracts and native registries
+  contract.ts   its local contracts and native registries, and the types other features use from it
   facet.ts      every host.serve of the feature: its stores, its other local objects, its remote services
   natives/      the stateful classes its stores open, one per file, named for the thing
   <name>.ts     plain functions, when the feature's logic needs no class (`workspace.ts`, `folders.ts`)
@@ -53,9 +68,9 @@ features/<name>/
 
 Nothing else sits at a feature root.
 
-**A native** is a stateful class: `Sessions`, `SessionStatus`, `Chat`, `FileCheckpointStore`, `Terminals`, `TerminalProcess`, `Logins`, `Extensions`. Exactly one store opens each with `self.open` and closes it; nobody else calls `new` on it. A feature without state is plain functions (`Workspace`, `Folders`, `Configuration` are). The store passes the class what it needs from other objects, as `self.get` references or values from `core`. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
+**A native** is a stateful class: `Sessions`, `SessionStatus`, `Chat`, `Terminals`, `TerminalProcess`, `Logins`. Exactly one store opens each with `self.open` and closes it; nobody else calls `new` on it. The exception is a per-process instance (`ModelRuntime`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`): `hosts/server.ts` creates it once, and features read it through its owner's registry. A feature without state is plain functions (`Workspace`, `Folders` and the settings screen's `getConfiguration` are). The store passes the class what it needs from other objects, as `self.get` references or values read from registries. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
 
-**`Deps`** is an interface naming what the class needs. Narrow the SDK with `Pick<PiSdk, "modelRuntime">` so tests construct the class with only the methods it calls. The tripwire: if a feature class's test has to construct another feature to run, the boundary is wrong. Operations intentionally span features and are tested over the real server host.
+**`Deps`** is an interface naming what the class needs. Narrow another feature's instance with `Pick` (`Pick<PiExtensions, "load">`) so tests construct the class with only the methods it calls. The tripwire: if a feature class's test has to construct another feature to run, the boundary is wrong. Operations intentionally span features and are tested over the real server host.
 
 **State the rest of the app follows** is set by the class on the `self.writable` its store passes in (typed `Published<T>`), never through listeners on the class. Chord refuses a write once the object ended, so a class whose close still produces changes (`Terminals` ending its shells) stops publishing first.
 
@@ -107,17 +122,15 @@ Accepted session creation, forks and archives are server-owned: `SessionsService
 
 The built-in features are facets that ship and update with the app; nothing reloads or removes them while the server runs. Revisit that when a built-in feature must be switched on and off live; do not add plugin machinery in anticipation.
 
-## `pi/`
+## Pi's libraries
 
-`pi/` holds only what several features need from Pi: `sdk.ts`, `resource-cache.ts`, settings and resource loading (`config/`) and model mapping (`lib/models/`). Pi code that one feature uses lives in that feature: the chat's harness settings, system prompt, coding tools and extension bridge are `features/chat/durable/`, the old session import is `features/sessions/lib/legacy/`.
+`@earendil-works/pi-durable` runs agents and supplies the coding tools and the image processor; `@earendil-works/pi-ai` supplies providers, sign-in flows, request auth and the built-in models. Each feature uses them directly for its own domain: chat the engine, providers the models. What Supernova needed from Pi's application layer is ported into the feature that owns it, and each ported file names its upstream file and commit ([Development](development.md#ported-pi-code)).
 
-Two Pi packages, two roles: `@earendil-works/pi-durable` runs agents; `@earendil-works/pi-coding-agent` supplies model/auth support, settings, resources, and compatibility loading. Reuse them rather than implementing parallel engine behavior.
+The one exception is Pi extensions and packages, which Chord plugins will replace: `features/extensions/` loads, bridges and updates them, and is the only code that imports `@earendil-works/pi-coding-agent`. Removing them is deleting that feature, `ExtensionsService` and the Settings group, every line marked "Pi extensions" (`Chat`, `SessionHosts.reload`, `Sessions.listModels`, `hosts/`), `registerExtensionProvider` and the extension layer of `provider-composer.ts`.
 
-Code ported from Pi because it is not exported (the system prompt in `features/chat/durable/system-prompt.ts`, the HTTP setup in `pi/sdk.ts`) names its upstream file path; replace it with the import if Pi exports it.
+The process's models are made before any host, but credentials and the catalog cache are tables of the server's store, which belong to an object of the server's host: `ModelTablesStore` attaches them to the `ModelTables` bridge once its object is live, and the models forward to it.
 
-Keep extension-source composition in `features/chat/durable/extensions/extensions.ts` and old SDK shapes inside its `legacy/`. `Chat` installs the result without knowing each compatibility source. This keeps migration work isolated instead of spreading legacy assumptions through features. User-visible support and limitations belong in [Pi compatibility](../pi-compatibility.md#extensions).
-
-Inside `pi/` names drop the `Pi` prefix. Outside it, values that hold Pi types keep it (`PiModel`) so the reader knows which side of the boundary they are on.
+Values that hold Pi types keep the `Pi` prefix (`PiModel`, `PiExtensions`) so the reader knows which side of the boundary they are on.
 
 ## `features/sessions` and `features/chat`
 

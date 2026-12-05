@@ -1,32 +1,33 @@
 import {randomUUID} from "node:crypto";
 import type {Context} from "@earendil-works/chord/context";
-import {withoutAbortSignal} from "@earendil-works/chord/context";
-import type {ImageContent, TextContent} from "@earendil-works/pi-ai";
-import type {ModelRuntime, SettingsManager} from "@earendil-works/pi-coding-agent";
+import type {Store} from "@earendil-works/chord";
+import type {ImageContent, Models, TextContent} from "@earendil-works/pi-ai";
 import type {AgentState, CompactionResult, Conversation, ConversationId, EntryId, Harness, Registry} from "@earendil-works/pi-durable";
 import {AgentDoc, ConversationBusy, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
-import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
+import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import type {ForkSeed} from "@supernova/contracts/services/chat/procedures";
 import {CheckpointConflictError, CheckpointInheritedError, CheckpointUncapturedError} from "@supernova/contracts/services/chat/procedures";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
-import type {CheckpointRef, CheckpointStatus, SessionState, TurnCheckpoints, TurnPosition} from "@supernova/agent-runtime/core/session-state";
-import {SessionStateDoc, turnPositions} from "@supernova/agent-runtime/core/session-state";
-import type {SessionExtension} from "@supernova/agent-runtime/features/chat/durable/coding-tools";
+import type {CheckpointRef, CheckpointStatus, SessionState, TurnCheckpoints, TurnPosition} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import {SessionStateDoc, turnPositions} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import type {SessionExtension} from "@supernova/agent-runtime/features/chat/durable/tools";
 import {createCodingTools} from "@supernova/agent-runtime/features/chat/durable/coding-tools";
 import {harnessModels, harnessSettings} from "@supernova/agent-runtime/features/chat/durable/harness-settings";
-import {migrateToTurnEntries} from "@supernova/agent-runtime/features/chat/durable/migrations/turn-entries";
 import {getConversation, getConversationView, getEntries, getFirstEntryId, getLastEntryId, getLastTurn, getState} from "@supernova/agent-runtime/features/chat/durable/reads";
-import type {PromptResources} from "@supernova/agent-runtime/features/chat/durable/system-prompt";
-import {createPromptSections} from "@supernova/agent-runtime/features/chat/durable/system-prompt";
+import type {PromptResources} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
+import {createPromptSections} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import {durableStorage} from "@supernova/agent-runtime/lib/chord/store";
+import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
 
 export interface SessionFileSetup {
   readonly cwd: string;
-  readonly modelRuntime: ModelRuntime;
-  readonly settings: () => SettingsManager;
+  readonly models: Models;
+  readonly settings: () => Settings;
+  readonly images: ImageProcessor | undefined;
   readonly resources: () => PromptResources;
   readonly extensions: () => readonly SessionExtension[];
 }
@@ -54,11 +55,12 @@ export class SessionFile {
   private readonly registry: Registry;
   private readonly env: NodeExecutionEnv;
   private readonly checkpoints: CheckpointStore;
+  private builtIn: readonly SessionExtension[] = [];
 
   private constructor(input: {
     readonly sessionId: string;
     readonly cwd: string;
-    readonly modelRuntime: ModelRuntime;
+    readonly models: Models;
     readonly harness: Harness;
     readonly registry: Registry;
     readonly env: NodeExecutionEnv;
@@ -70,27 +72,27 @@ export class SessionFile {
     this.registry = input.registry;
     this.env = input.env;
     this.checkpoints = input.checkpoints;
-    this.transcript = new Transcript({harness: input.harness, modelRuntime: input.modelRuntime});
+    this.transcript = new Transcript({harness: input.harness, models: input.models});
   }
 
   public static async open(
     input: SessionFileSetup & {
       readonly sessionId: string;
-      readonly path: string;
+      /** The session host's store: one host, so one writer, per session. */
+      readonly store: Store;
       readonly checkpoints: CheckpointStore;
       readonly onReport: (error: unknown) => void;
       readonly onEntriesCommitted?: (at: string) => void;
     },
     context: Context
   ): Promise<SessionFile> {
-    // Once begun, the migration finishes even if the caller leaves.
-    await migrateToTurnEntries(input.path, withoutAbortSignal(context));
-    const env = new NodeExecutionEnv({cwd: input.cwd, shellPath: input.settings().getShellPath()});
+    // The shell is the environment's, chosen once per open: a `shellPath` edit applies when the session opens again.
+    const env = new NodeExecutionEnv({cwd: input.cwd, shellPath: input.settings().shellPath});
     const registry = createRegistry();
     const harness = await HarnessFactory.open(
-      await openNodeSqliteStorage(input.path),
+      await durableStorage(input.store, context),
       {
-        models: harnessModels({modelRuntime: input.modelRuntime, settings: input.settings}),
+        models: harnessModels({models: input.models, settings: input.settings}),
         registry,
         settings: harnessSettings(input.settings),
         env: () => env,
@@ -99,7 +101,7 @@ export class SessionFile {
       context
     );
 
-    const file = new SessionFile({sessionId: input.sessionId, cwd: input.cwd, modelRuntime: input.modelRuntime, harness, registry, env, checkpoints: input.checkpoints});
+    const file = new SessionFile({sessionId: input.sessionId, cwd: input.cwd, models: input.models, harness, registry, env, checkpoints: input.checkpoints});
     file.replaceSetup(input);
 
     await harness.root(context, {agent: {cwd: input.cwd}});
@@ -122,13 +124,17 @@ export class SessionFile {
   }
 
   public replaceSetup(setup: SessionFileSetup): void {
-    // A same-named `install` replaces in place, so this is also how a reload swaps code; running work keeps the old.
-    const extensions: SessionExtension[] = [
-      defineExtension({name: "coding-tools", tools: createCodingTools({cwd: setup.cwd, settings: setup.settings()})}),
+    this.builtIn = [
+      defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
-      ...setup.extensions(),
     ];
+    this.replaceExtensions(setup.extensions());
+  }
 
+  /** Installs `extensions` beside the built-in ones and uninstalls the rest. */
+  public replaceExtensions(more: readonly SessionExtension[]): void {
+    // A same-named `install` replaces in place, so this is also how a reload swaps code; running work keeps the old.
+    const extensions = [...this.builtIn, ...more];
     for (const extension of extensions) this.registry.install(extension);
 
     const names = new Set(extensions.map((extension) => extension.name));

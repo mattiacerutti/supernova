@@ -3,7 +3,7 @@ import type {ArchiveSessionPayload, ArchiveSessionResult} from "@supernova/contr
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
 import {releaseSession} from "@supernova/agent-runtime/features/sessions/operations/release-session";
 import {TerminalsStore} from "@supernova/agent-runtime/features/workspace/contract";
-import {Worktrees} from "@supernova/agent-runtime/features/worktrees/contract";
+import {removeWorktree} from "@supernova/agent-runtime/features/sessions/lib/worktrees";
 
 export async function archiveSession(input: ArchiveSessionPayload, deps: OperationDeps, ctx: Ctx): Promise<ArchiveSessionResult> {
   const worktree = deps.sessions().find(input.sessionId)?.worktree;
@@ -16,7 +16,7 @@ export async function archiveSession(input: ArchiveSessionPayload, deps: Operati
   await releaseSession({sessionId: input.sessionId, projectRoot: worktree?.path ?? input.projectPath}, deps);
 
   if (worktree && input.removeWorktree) {
-    await (await ctx.get(Worktrees, {})).remove({projectPath: input.projectPath, worktree}, ctx);
+    await removeWorktree({projectPath: input.projectPath, worktree});
   }
 
   return result;

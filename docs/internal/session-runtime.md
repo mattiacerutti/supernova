@@ -19,29 +19,39 @@ Client-owned execution, durable client replay of every stream event, and multi-c
 
 ## Ownership and storage
 
-Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its file: `ChatStore` opens `Chat` (file and extensions) and closes it with the host, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
+Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its store: composition opens `sessions/<id>/store.sqlite` before the host and closes it after, `ChatStore` opens `Chat` over it, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
 
-| State                                 | Owner                           | Lifetime       |
-| ------------------------------------- | ------------------------------- | -------------- |
-| Transcript, runs, tasks               | Engine session file             | Durable        |
-| Turn checkpoints and navigation       | Supernova document in that file | Durable        |
-| Project/session metadata              | Session catalog                 | Durable        |
-| Published document, activity, notices | Server runtime                  | Server process |
-| Loaded history and optimistic intent  | Client `ChatHistory`, optimism  | Client process |
+| State                                 | Owner                                | Lifetime       |
+| ------------------------------------- | ------------------------------------ | -------------- |
+| Transcript, runs, tasks               | Durable, in the session's store      | Durable        |
+| Turn checkpoints and navigation       | Supernova document beside it         | Durable        |
+| Project/session metadata              | Catalog table, in the server's store | Durable        |
+| Published document, activity, notices | Server runtime                       | Server process |
+| Loaded history and optimistic intent  | Client `ChatHistory`, optimism       | Client process |
 
-Each session has its own SQLite file. This isolates storage failures and commit contention and allows idle sessions to close. The separate catalog exists because Pi cannot list sessions by project; lookup, listings, and search must not open every session file.
+Each session has its own store. This isolates storage failures and commit contention and allows idle sessions to close. One host writes a store; a reader outside it (a test's check of what was committed) opens a second, read-only connection. The catalog is a separate table because Durable cannot list sessions by project: lookup, listings and search must not open every session.
 
-Page listings and searches on the server, using opaque cursors and deterministic ordering including ties. Do not load the whole catalog to filter or slice a page. The queries and migrations live in [session-catalog.ts](../../packages/agent-runtime/src/features/sessions/natives/session-catalog.ts).
+The catalog is a Chord table served by `SessionCatalogStore`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [session-catalog.ts](../../packages/agent-runtime/src/features/sessions/natives/session-catalog.ts).
 
 ### Persistence changes
 
-These stores are user data across releases. Migrate in place; never require deletion of session files to upgrade.
+These stores are user data across releases. Migrate in place; never require deletion of session data to upgrade.
 
-- Append catalog migrations rather than editing applied ones. Keep them transactional and restartable, and test that records built by earlier migrations survive.
-- Version changes to the persisted Supernova document. Its migration must be pure and return a complete current value. A change that also needs the entries rewritten bumps the version without a `migrate` and rewrites the file when it opens, keeping the old one beside it (`chat/durable/migrations/`): version 2 made each turn's user entry a `supernova.user` entry.
+- Change a table with `evolveTable`, never by editing an applied definition. Store owner names are fixed once written.
+- Version changes to the persisted Supernova document. Its migration must be pure and return a complete current value. A change that also needs the entries rewritten bumps the version without a `migrate` and rewrites the entries in a migration (`migrations/`): version 2 made each turn's user entry a `supernova.user` entry, which files from before stores take during the move below (`migrations/user-data/turn-entries.ts`).
 - Refuse unsupported newer formats rather than guessing; downgrades are not supported.
 
-Legacy JSONL imports remain isolated in `features/sessions/lib/legacy/`. Preserve original files and tolerate interrupted imports. The imported conversation is the branch the user last saw, not every abandoned or undone branch; model context must retain compaction meaning. Imported turns have no workspace snapshots, and unfinished tool calls need interrupted outcomes rather than invented success. Archived sessions remain archived. Read the importer for conversion details rather than reproducing its file traversal here.
+### The move to stores
+
+[`migrations/user-data/`](../../packages/agent-runtime/src/migrations/user-data) moves a data root from the layout before stores (`<root>/userdata/agent/`) at the server's first start, under the root lock and before any host. It follows p2's procedure (`.context/pi/apps/p2/scripts/migrate-*.ts`):
+
+1. `settings.json` and `models.json` are copied to the root unchanged.
+2. The catalog and `auth.json` are written into the server's store, one transaction each, then read back on a host of their own and compared. A table already holding rows is not written again.
+3. `checkpoints/` is renamed, not copied, for its size: its shadow repositories hold no paths into the data folder.
+4. Each session is built in `sessions/.<id>.migrating/` from a copy of its file: the turn-entries step first, then Durable's records replayed into `StoreStorage` in seq order and every record read back through Durable's `Storage` from both and compared. Only then is it renamed into place.
+5. A done marker in the server store skips the scan on later starts, once nothing failed.
+
+The old folder is the backup: apart from the checkpoints, the migration only reads it. A part is skipped by what it wrote (a session's new folder, a table's rows), so a crash redoes only the part it was in. A session that fails is logged and retried at the next start; the others are unaffected. Worktrees stay in the old folder, since their paths are recorded in users' repositories and in checkpoints. A dry run (`migrateDataRoot({dryRun: true})`) builds and verifies everything in a temporary folder and changes nothing. The migration covers production roots only: a development root starts empty.
 
 ## Observation and publication
 

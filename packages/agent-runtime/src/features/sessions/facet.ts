@@ -4,13 +4,17 @@ import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
 import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
-import {RuntimeConfig, RuntimeNative, SessionHostsNative} from "@supernova/agent-runtime/core/contract";
+import {ChatRuntimeNative} from "@supernova/agent-runtime/features/chat/contract";
+import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
+import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
+import {RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
 import {SessionCatalogStore, SessionOperations, SessionsNative, SessionStatusNative, SessionStatusStore} from "@supernova/agent-runtime/features/sessions/contract";
 import {archiveSession} from "@supernova/agent-runtime/features/sessions/operations/archive-session";
 import {createSession} from "@supernova/agent-runtime/features/sessions/operations/create-session";
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
 import {forkSession} from "@supernova/agent-runtime/features/sessions/operations/fork-session";
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
+import {BY_RECENT, CATALOG_WINDOW, SessionRows} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
 import {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/agent-runtime/lib/chord/natives";
@@ -30,16 +34,31 @@ function serveCatalogStore(host: FacetHost<RuntimePrincipal>): void {
 
   host.serve(SessionCatalogStore, (_params, self) => {
     const config = self.get(RuntimeConfig, {});
-    const natives = nativeOf(self, RuntimeNative);
-    const revision = self.writable(0);
+    const models = nativeOf(self, ModelsNative);
+    const chatRuntime = nativeOf(self, ChatRuntimeNative);
+    const piExtensions = nativeOf(self, PiExtensionsNative);
+    const table = self.table(SessionRows);
+    const rows = self.query(table, BY_RECENT, CATALOG_WINDOW);
 
     const sessions = self.open(
-      () => Sessions.open({root: config.paths.value.sessionsRoot, revision: revision, resourceCache: natives().resourceCache, sdk: natives().sdk}),
-      (opened) => opened.close()
+      async (context) =>
+        new Sessions(
+          {
+            root: config.paths.value.sessionsRoot,
+            table,
+            tx: (fn, ctx) => self.tx(fn, ctx),
+            context,
+            resources: chatRuntime().resources,
+            modelRuntime: models().runtime,
+            piExtensions: piExtensions(),
+          },
+          () => rows.value
+        ),
+      () => undefined
     );
     self.contribute(SessionsNative, sessions);
 
-    return {revision: derivedState(self, [revision], ([value]) => value)};
+    return {rows: derivedState(self, [rows], ([value]) => value)};
   });
 }
 
@@ -63,12 +82,14 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
   host.serve(SessionOperations, (_params, self) => {
     self.get(SessionCatalogStore, {});
     self.get(SessionStatusStore, {});
-    const runtime = nativeOf(self, RuntimeNative);
+    const config = self.get(RuntimeConfig, {});
+    const chatRuntime = nativeOf(self, ChatRuntimeNative);
     const deps: OperationDeps = {
       sessions: nativeOf(self, SessionsNative),
       status: nativeOf(self, SessionStatusNative),
       hosts: nativeOf(self, SessionHostsNative),
-      checkpoints: () => runtime().checkpointStore,
+      checkpoints: () => chatRuntime().checkpointStore,
+      worktreesRoot: () => config.paths.value.worktreesRoot,
     };
 
     return {
@@ -148,7 +169,7 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
       return {
         variant: "owner",
         members: {
-          view: derivedState(self, [catalog.revision, shown, status.statuses], ([, value, board]) => {
+          view: derivedState(self, [catalog.rows, shown, status.statuses], ([, value, board]) => {
             const anchors = new Map<string, string>();
             for (const [id, entry] of Object.entries(board.sessions)) {
               if (entry.activeTurnSentAt !== undefined) anchors.set(id, entry.activeTurnSentAt);

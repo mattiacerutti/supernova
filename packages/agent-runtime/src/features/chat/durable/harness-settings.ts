@@ -1,49 +1,49 @@
 import type {Models, ModelsSimpleStreamOptions} from "@earendil-works/pi-ai";
-import type {ModelRuntime, SettingsManager} from "@earendil-works/pi-coding-agent";
 import type {HarnessSettings} from "@earendil-works/pi-durable";
+import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
 
 /** The SDKs treat a timeout of 0 as "time out at once"; Pi's settings mean "disabled". */
 const DISABLED_TIMEOUT_MS = 2_147_483_647;
 
 /** Getters read `settings()` on every use, so a settings change applies to the next request. */
-export function harnessSettings(settings: () => SettingsManager): HarnessSettings {
+export function harnessSettings(settings: () => Settings): HarnessSettings {
   return {
     get stream() {
       const source = settings();
-      const provider = source.getProviderRetrySettings();
-      const idle = source.getHttpIdleTimeoutMs();
+      const provider = source.providerRetry;
+      const idle = source.httpIdleTimeoutMs;
       return {
-        transport: source.getTransport(),
+        transport: source.transport,
         timeoutMs: provider.timeoutMs ?? (idle === 0 ? DISABLED_TIMEOUT_MS : idle),
         maxRetryDelayMs: provider.maxRetryDelayMs,
         ...(provider.maxRetries === undefined ? {} : {maxRetries: provider.maxRetries}),
       };
     },
     get retry() {
-      return settings().getRetrySettings();
+      return settings().retry;
     },
     get compaction() {
       const source = settings();
       return {
-        enabled: source.getCompactionEnabled(),
-        reserveTokens: source.getCompactionReserveTokens(),
-        keepRecentTokens: source.getCompactionKeepRecentTokens(),
+        enabled: source.compactionEnabled,
+        reserveTokens: source.compactionReserveTokens,
+        keepRecentTokens: source.compactionKeepRecentTokens,
         // TODO(pi-durable): off until the timeline can show a compaction overlapping a streaming answer.
         backgroundTokens: 0,
       };
     },
     get steeringMode() {
-      return settings().getSteeringMode();
+      return settings().steeringMode;
     },
     get followUpMode() {
-      return settings().getFollowUpMode();
+      return settings().followUpMode;
     },
   };
 }
 
-function requestOptions(settings: SettingsManager): ModelsSimpleStreamOptions {
-  const budgets = settings.getThinkingBudgets();
-  const websocketConnectTimeoutMs = settings.getWebSocketConnectTimeoutMs();
+function requestOptions(settings: Settings): ModelsSimpleStreamOptions {
+  const budgets = settings.thinkingBudgets;
+  const websocketConnectTimeoutMs = settings.websocketConnectTimeoutMs;
   return {
     // TODO(pi-durable): move to `HarnessSettings.stream` once `ConversationStreamOptions` carries these.
     ...(budgets === undefined ? {} : {thinkingBudgets: budgets}),
@@ -51,9 +51,9 @@ function requestOptions(settings: SettingsManager): ModelsSimpleStreamOptions {
   };
 }
 
-export function harnessModels(input: {readonly modelRuntime: ModelRuntime; readonly settings: () => SettingsManager}): Models {
-  const {modelRuntime, settings} = input;
-  return new Proxy(modelRuntime as unknown as Models, {
+export function harnessModels(input: {readonly models: Models; readonly settings: () => Settings}): Models {
+  const {models, settings} = input;
+  return new Proxy(models, {
     get(target, property, receiver) {
       if (property === "streamSimple" || property === "completeSimple") {
         const call = Reflect.get(target, property, receiver) as Models["streamSimple"];

@@ -5,7 +5,7 @@ import {CreateSessionError} from "@supernova/contracts/services/sessions/procedu
 import type {SessionWorktree} from "@supernova/contracts/services/sessions/schemas";
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
 import {releaseSession} from "@supernova/agent-runtime/features/sessions/operations/release-session";
-import {Worktrees} from "@supernova/agent-runtime/features/worktrees/contract";
+import {createWorktree, removeWorktree} from "@supernova/agent-runtime/features/sessions/lib/worktrees";
 import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
 
@@ -17,17 +17,16 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
     let worktree: SessionWorktree | undefined;
 
     if (selection?.mode === "worktree") {
-      const worktrees = await ctx.get(Worktrees, {});
       deps.status().change(id, {kind: "setup", step: "worktree"});
 
       try {
-        worktree = await worktrees.create({baseRef: selection.baseRef, projectPath}, ctx);
+        worktree = await createWorktree({baseRef: selection.baseRef, projectPath, storageRoot: deps.worktreesRoot()});
       } finally {
         deps.status().change(id, {kind: "setup", step: null});
       }
 
       const created = worktree;
-      undos.push(() => worktrees.remove({projectPath, worktree: created}, ctx));
+      undos.push(() => removeWorktree({projectPath, worktree: created}));
     }
 
     await deps.sessions().create({id, projectPath, ...(worktree ? {worktree} : {})});

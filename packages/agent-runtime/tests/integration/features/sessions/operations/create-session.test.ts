@@ -38,9 +38,7 @@ describe("creating a session with its first turn", () => {
 
   /** Exercises the plain operation over real storage, Git and session execution. */
   async function setup() {
-    const worktreeStorageRoot = await mkdtemp(join(tmpdir(), "supernova-workflow-worktrees-"));
-    tempDirs.push(worktreeStorageRoot);
-    const pi = await createPiTestRuntime({worktreeStorageRoot});
+    const pi = await createPiTestRuntime();
     runtimes.push(pi);
     const createSession = (payload: CreateSessionPayload) => pi.operations.create(payload);
     return {createSession, pi};
@@ -122,6 +120,6 @@ describe("creating a session with its first turn", () => {
     await createSession({id: "empty", projectPath: "/workspace"});
 
     expect(await pi.chat.current("empty")).toMatchObject({id: "empty", entries: {items: []}});
-    expect(existsSync(join(pi.sessionStorageRoot, "empty", "session.sqlite"))).toBe(true);
+    expect(existsSync(join(pi.sessionStorageRoot, "empty", "store.sqlite"))).toBe(true);
   });
 });
