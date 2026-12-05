@@ -1,7 +1,7 @@
 // Ported from Pi's packages/coding-agent/src/core/skills.ts and resource-loader.ts at v1.5.1 (dd30101cf), MIT; tracked
 // (see docs/internal/development.md). Unlike upstream: only the `.agents` locations, and CLAUDE.md without AGENTS.md.
 import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from "node:fs";
-import {basename, dirname, join, relative, resolve, sep} from "node:path";
+import {basename, dirname, join, posix, relative, resolve, sep, win32} from "node:path";
 import ignore from "ignore";
 import {parse as parseYaml} from "yaml";
 import {stripBom} from "@supernova/agent-runtime/lib/json-text";
@@ -278,9 +278,23 @@ function findGitPaths(cwd: string): GitPaths | undefined {
   }
 }
 
+// Pi's utils/paths.ts: Windows paths compare case-insensitively, as its filesystem does.
+function comparisonKey(path: string): string {
+  const api = process.platform === "win32" ? win32 : posix;
+  const resolved = api.resolve(path);
+  return api === win32 ? resolved.toLowerCase() : resolved;
+}
+
+function pathsEqual(left: string, right: string): boolean {
+  return comparisonKey(left) === comparisonKey(right);
+}
+
 function isWithin(parent: string, child: string): boolean {
-  const path = relative(parent, child);
-  return path === "" || (!path.startsWith("..") && !path.startsWith(sep) && path !== "..");
+  const parentKey = comparisonKey(parent);
+  const childKey = comparisonKey(child);
+  if (childKey === parentKey) return true;
+  const separator = process.platform === "win32" ? win32.sep : posix.sep;
+  return childKey.startsWith(parentKey.endsWith(separator) ? parentKey : `${parentKey}${separator}`);
 }
 
 /** A worktree nested in its main repository has its own copy of the repository's AGENTS.md: load only one. */
@@ -290,8 +304,8 @@ function findShadowedContextFile(cwd: string): string | undefined {
   const commonGitDir = realPath(gitPaths.commonGitDir);
   const worktreeRoot = realPath(gitPaths.repoDir);
   const mainRepoRoot = dirname(commonGitDir);
-  if (!isWithin(mainRepoRoot, worktreeRoot) || worktreeRoot === mainRepoRoot) return undefined;
-  if (realPath(join(mainRepoRoot, ".git")) !== commonGitDir) return undefined;
+  if (!isWithin(mainRepoRoot, worktreeRoot) || pathsEqual(worktreeRoot, mainRepoRoot)) return undefined;
+  if (!pathsEqual(realPath(join(mainRepoRoot, ".git")), commonGitDir)) return undefined;
   const worktreeContextFile = loadContextFileFromDir(worktreeRoot);
   return worktreeContextFile ? join(mainRepoRoot, basename(worktreeContextFile.path)) : undefined;
 }
@@ -312,7 +326,7 @@ export function loadContextFiles(input: {readonly cwd: string; readonly home: st
   let dir = cwd;
   for (;;) {
     const file = loadContextFileFromDir(dir);
-    const isShadowed = shadowed !== undefined && file !== undefined && join(realPath(dir), basename(file.path)) === shadowed;
+    const isShadowed = shadowed !== undefined && file !== undefined && pathsEqual(join(realPath(dir), basename(file.path)), shadowed);
     if (file && !isShadowed && !seen.has(file.path)) {
       ancestors.unshift(file);
       seen.add(file.path);

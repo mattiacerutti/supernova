@@ -209,7 +209,7 @@ export class Sessions {
       const next = change(current);
       if (next === current) return;
       if (next.id !== sessionId) throw new Error("A session record keeps its id.");
-      tx.put(this.deps.table, toRow({...next, projectPath: resolveProjectPath(next.projectPath)}));
+      tx.put(this.deps.table, toRow(next));
     }, this.deps.context);
   }
 }
