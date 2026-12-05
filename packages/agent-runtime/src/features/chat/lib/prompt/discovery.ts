@@ -1,5 +1,6 @@
 // Ported from Pi's packages/coding-agent/src/core/skills.ts and resource-loader.ts at v1.5.1 (dd30101cf), MIT; tracked
-// (see docs/internal/development.md). Unlike upstream: only the `.agents` locations, and CLAUDE.md without AGENTS.md.
+// (see docs/internal/development.md). Unlike upstream: only the `.agents` locations, CLAUDE.md without AGENTS.md, and real
+// paths through the native realpath.
 import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {basename, dirname, join, posix, relative, resolve, sep, win32} from "node:path";
 import ignore from "ignore";
@@ -205,9 +206,10 @@ function ancestorSkillDirs(startDir: string): string[] {
   return dirs;
 }
 
+// Native, unlike upstream: it expands Windows short names (`RUNNER~1`), which Git never writes in a worktree's `gitdir:`.
 function realPath(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return path;
   }
