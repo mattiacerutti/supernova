@@ -21,7 +21,7 @@ Each layer imports only the ones after it: `hosts` → `migrations` → `feature
 
 - `server.ts` locks the data root (`supernova.lock`, so one server runs on it), opens the server's store, runs the migrations before any host, creates the per-process instances and the session hosts, then loads its own facet and every feature's. Closing it closes the session hosts, then the server host, which closes every object and so every class an object opened, then the store, then the lock.
 - `session.ts` (`SessionHosts`) keeps one Chord host per session over its own store: opens the store and starts the host on the first hold routed to it, stamps its worker principal and generation, and releases both, the host first. No idle eviction: accepted work belongs to the session, not to whoever holds it. It routes before the server host loads, as Chord requires.
-- `contract.ts` is what the hosts own and features read: `RuntimeConfig` (where sessions and worktrees are stored) and `SessionHostsNative` (release a session's host, check a worker's generation).
+- `contract.ts` is what the hosts own and features read: `RuntimeConfig` (where sessions and worktrees are stored), `SessionHostsNative` (release a session's host, check a worker's generation) and `InstallationData` (this installation's stable id, created at the first start, which some logins send).
 - `facet.ts` serves those, and contributes each per-process instance to its owner's registry: the models to `ModelsNative` (providers), the settings files to `SettingsNative` (settings), the checkpoint store, instructions and images to `ChatRuntimeNative` (chat), and Pi extensions to `PiExtensionsNative` (extensions). On a session host it also serves the session's record (`SessionInfo`) and its store (`SessionStoreNative`). These are one per process because every host shares the model runtime, and the checkpoint store's project locks hold only when shared. With one process per session they become per worker.
 
 Shared serializable contracts belong in `@supernova/contracts`. UI and HTTP routing belong outside this package.
@@ -58,8 +58,8 @@ The features:
 ```
 features/<name>/
   contract.ts   its local contracts and native registries, and the types other features use from it
-  facet.ts      every host.serve of the feature: its stores, its other local objects, its remote services
-  natives/      the stateful classes its stores open, one per file, named for the thing
+  facet.ts      every host.serve of the feature: its Data and State objects, its other local objects, its remote services
+  natives/      the stateful classes its Data and State objects open, one per file, named for the thing
   <name>.ts     plain functions, when the feature's logic needs no class (`workspace.ts`, `folders.ts`)
   lib/          plain helpers, in subfolders named for what they serve (`lib/checkpoints/`, `lib/prompt/`)
   operations/   multi-step work, one (input, deps, ctx) function per file
@@ -68,23 +68,31 @@ features/<name>/
 
 Nothing else sits at a feature root. Do not name a folder for a library (`durable/`) or for its kind (`helpers/`, `lib/` inside `tools/`): a path should read as what it holds, `chat/lib/prompt/resources.ts` as the chat's prompt resources. Inside a folder, a file's name does not repeat the folder's (`transcript/document.ts`, not `transcript/chat-document.ts`).
 
-**A native** is a stateful class: `Sessions`, `SessionStatus`, `Chat`, `Terminals`, `TerminalProcess`, `Logins`. Exactly one store opens each with `self.open` and closes it; nobody else calls `new` on it. The exception is a per-process instance (`ModelRuntime`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`): `hosts/server.ts` creates it once, and features read it through its owner's registry. A feature without state is plain functions (`Workspace`, `Folders` and the settings screen's `getConfiguration` are). The store passes the class what it needs from other objects, as `self.get` references or values read from registries. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
+**A native** is a stateful class: `Sessions`, `SessionStatus`, `Chat`, `Terminals`, `TerminalProcess`, `Logins`. Exactly one `Data` or `State` object opens each with `self.open` and closes it; nobody else calls `new` on it. The exception is a per-process instance (`ModelRuntime`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`): `hosts/server.ts` creates it once, and features read it through its owner's registry. A feature without state is plain functions (`Workspace`, `Folders` and the settings screen's `getConfiguration` are). The store passes the class what it needs from other objects, as `self.get` references or values read from registries. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
 
 **`Deps`** is an interface naming what the class needs. Narrow another feature's instance with `Pick` (`Pick<PiExtensions, "load">`) so tests construct the class with only the methods it calls. The tripwire: if a feature class's test has to construct another feature to run, the boundary is wrong. Operations intentionally span features and are tested over the real server host.
 
-**State the rest of the app follows** is set by the class on the `self.writable` its store passes in (typed `Published<T>`), never through listeners on the class. Chord refuses a write once the object ended, so a class whose close still produces changes (`Terminals` ending its shells) stops publishing first.
+**State the rest of the app follows** is set by the class on the `self.writable` its object passes in (typed `Published<T>`), never through listeners on the class. Chord refuses a write once the object ended, so a class whose close still produces changes (`Terminals` ending its shells) stops publishing first.
 
 Group a folder once it holds more than about five files, by what the files are for. Treat that as a readability guideline, not a reason to split one coherent concern arbitrarily.
 
 **Naming.** Files are kebab-case. A class is named for what it is, not the layer it sits in: `Chat`, `Terminals`, `Sessions`, with no suffix. Files ending in `-utils`, `-helpers`, `-manager`, `-service` are a smell; the path should carry the domain.
 
-Chord objects carry their kind in their name, so a class and its object never share one:
+Chord objects carry their kind in their name, in TypeScript and on the wire, so a class and its object never share one, and a remote and a local contract never collide (Chord refuses two of one name on a host). "Store" means only Chord's: a host's SQLite file.
 
-- A remote contract ends in `Service` (`SessionsService`, `ChatService`, `TerminalService`). It lives in `@supernova/contracts` and is served in the feature's `facet.ts`.
-- A store ends in `Store` (`SessionCatalogStore`, `TerminalsStore`, `ChatStore`) and is named `supernova.store.<name>`: a local object with empty params, so it lives as long as its host, that holds shared state or opens a native. Nothing else is a store.
-- A native registry ends in `Native` (`SessionsNative`, `ChatNative`) and is named `supernova.native.<name>`. Members are JSON, so the other objects on the host reach the class instance through it with `nativeOf(self, Registry)`. Reference the store that opens it first (`self.get`): that orders the reader's close before the native's.
-- Any other local object has no suffix and is named for what it does (`SessionOperations`, `Worktrees`, `RuntimeConfig`, `SessionInfo`), as `supernova.<name>`. It exists when there is no other way in: a local object's calls act as the server (`SessionOperations`), or another feature calls it (`Worktrees`). Never wrap a native in an object only to forward its methods; read the native.
-- A facet is a constant named for its feature (`workspaceFacet`). Only `core`'s facets take arguments.
+| Kind                                                         | TypeScript          | Chord name                 | Persisted               |
+| ------------------------------------------------------------ | ------------------- | -------------------------- | ----------------------- |
+| Remote contract, what clients call                           | `SessionsService`   | `supernova.service.<name>` | no                      |
+| Local object owning data in its host's store                 | `SessionsData`      | `supernova.data.<name>`    | yes: fixed once written |
+| Local object holding host-lifetime state or opening a native | `ChatState`         | `supernova.state.<name>`   | no                      |
+| Native registry                                              | `SessionsNative`    | `supernova.native.<name>`  | no                      |
+| Any other local object                                       | `SessionOperations` | `supernova.<name>`         | no                      |
+
+- A remote contract lives in `@supernova/contracts` and is served in the feature's `facet.ts`. Renaming one is a version bump.
+- A `Data` or `State` object is a local object with empty params, so it lives as long as its host. A `Data` object's name is its data's owner in the store (`"<name>:<table>"`, and its documents): renaming it, or its tables and documents, orphans users' data unless a migration moves it. `tests/integration/hosts/persisted-names.test.ts` pins them. Durable's records in a session's store are owned by `supernova.data.conversations` (`DURABLE_OWNER`), which no object serves.
+- A native registry hands a class instance to the other objects on the host: members are JSON, so they reach it with `nativeOf(self, Registry)`. Reference the object that opens it first (`self.get`): that orders the reader's close before the native's.
+- Any other local object has no suffix and is named for what it does (`SessionOperations`, `RuntimeConfig`, `SessionInfo`). It exists when there is no other way in: a local object's calls act as the server (`SessionOperations`), or it is start data (`RuntimeConfig`). Never wrap a native in an object only to forward its methods; read the native.
+- A facet is a constant named for its feature (`workspaceFacet`). Only the hosts' facets take arguments.
 
 ## Errors
 
@@ -94,7 +102,7 @@ Throw a contract error where the failure is detected, not by classifying causes 
 
 ## Streams
 
-Anything clients follow over time is owned by a class (`SessionStatus`, `Terminals`, the catalog) inside its store, so it outlives every client. A provider login is the exception: `ProvidersService` opens `Logins` itself, so the login ends with the last screen that could answer it. The store passes the class a `self.writable` and exposes it with `self.derive` as a JSON state member; remote objects hand that member on or derive from it. The class sets the whole value; do not edit documents or queue writes. Chord diffs each new value against the last, so a grown string goes out as an append and a grown list as inserts, and a new hold starts from the current value. Do not add a parallel replication protocol.
+Anything clients follow over time is owned by a class (`SessionStatus`, `Terminals`, the catalog) inside its `Data` or `State` object, so it outlives every client. A provider login is the exception: `ProvidersService` opens `Logins` itself, so the login ends with the last screen that could answer it. The store passes the class a `self.writable` and exposes it with `self.derive` as a JSON state member; remote objects hand that member on or derive from it. The class sets the whole value; do not edit documents or queue writes. Chord diffs each new value against the last, so a grown string goes out as an append and a grown list as inserts, and a new hold starts from the current value. Do not add a parallel replication protocol.
 
 A derive diffs, so it does not know a string lost its front: a trimmed buffer goes out whole. Keep values whose every change is large out of a derive.
 
@@ -112,7 +120,7 @@ A terminal's output is the one stream that does not go through Chord state: it i
 
 ### Serving a feature
 
-A feature's `facet.ts` serves its stores and its remote services. Remote members use `method` and `action` from `lib/chord/methods`, which return `null` for a method without a value and log a failure with its cause before rethrowing it, and `forbidden` from `lib/chord/principals` to refuse other principals; keep them thin. State that must survive belongs in a store's class, not in a remote object or a closure.
+A feature's `facet.ts` serves its `Data` and `State` objects and its remote services. Remote members use `method` and `action` from `lib/chord/methods`, which return `null` for a method without a value and log a failure with its cause before rethrowing it, and `forbidden` from `lib/chord/principals` to refuse other principals; keep them thin. State that must survive belongs in a store's class, not in a remote object or a closure.
 
 Keep method bodies direct: assign the new view selection, then refresh it. Avoid higher-order wrappers around a mutation. Separate declarations, subscriptions, and method bindings with blank lines; expand handlers whose control flow would be hidden in a one-liner.
 
@@ -128,7 +136,7 @@ The built-in features are facets that ship and update with the app; nothing relo
 
 The one exception is Pi extensions and packages, which Chord plugins will replace: `features/extensions/` loads, bridges and updates them, and is the only code that imports `@earendil-works/pi-coding-agent`. Removing them is deleting that feature, `ExtensionsService` and the Settings group, every line marked "Pi extensions" (`Chat`, `SessionHosts.reload`, `Sessions.listModels`, `hosts/`), `registerExtensionProvider` and the extension layer of `provider-composer.ts`.
 
-The process's models are made before any host, but credentials and the catalog cache are tables of the server's store, which belong to an object of the server's host: `ModelTablesStore` attaches them to the `ModelTables` bridge once its object is live, and the models forward to it.
+The process's models are made before any host, but credentials and the catalog cache are tables of the server's store, which belong to an object of the server's host: `ProvidersData` attaches them to the `ModelTables` bridge once its object is live, and the models forward to it.
 
 Values that hold Pi types keep the `Pi` prefix (`PiModel`, `PiExtensions`) so the reader knows which side of the boundary they are on.
 

@@ -19,7 +19,7 @@ Client-owned execution, durable client replay of every stream event, and multi-c
 
 ## Ownership and storage
 
-Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its store: composition opens `sessions/<id>/store.sqlite` before the host and closes it after, `ChatStore` opens `Chat` over it, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
+Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its store: the hosts open `sessions/<id>/store.sqlite` before the host and closes it after, `ChatState` opens `Chat` over it, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
 
 | State                                 | Owner                                | Lifetime       |
 | ------------------------------------- | ------------------------------------ | -------------- |
@@ -31,13 +31,13 @@ Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts
 
 Each session has its own store. This isolates storage failures and commit contention and allows idle sessions to close. One host writes a store; a reader outside it (a test's check of what was committed) opens a second, read-only connection. The catalog is a separate table because Durable cannot list sessions by project: lookup, listings and search must not open every session.
 
-The catalog is a Chord table served by `SessionCatalogStore`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [session-catalog.ts](../../packages/agent-runtime/src/features/sessions/natives/session-catalog.ts).
+The catalog is a Chord table served by `SessionsData`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [session-catalog.ts](../../packages/agent-runtime/src/features/sessions/natives/session-catalog.ts).
 
 ### Persistence changes
 
 These stores are user data across releases. Migrate in place; never require deletion of session data to upgrade.
 
-- Change a table with `evolveTable`, never by editing an applied definition. Store owner names are fixed once written.
+- Change a table with `evolveTable`, never by editing an applied definition. Owner names (`supernova.data.*`) are fixed once written.
 - Version changes to the persisted Supernova document. Its migration must be pure and return a complete current value. A change that also needs the entries rewritten bumps the version without a `migrate` and rewrites the entries in a migration (`migrations/`): version 2 made each turn's user entry a `supernova.user` entry, which files from before stores take during the move below (`migrations/user-data/turn-entries.ts`).
 - Refuse unsupported newer formats rather than guessing; downgrades are not supported.
 
@@ -49,7 +49,7 @@ These stores are user data across releases. Migrate in place; never require dele
 2. The catalog and `auth.json` are written into the server's store, one transaction each, then read back on a host of their own and compared. A table already holding rows is not written again.
 3. `checkpoints/` and `npm/` (installed Pi packages, to `extensions/npm/`) are renamed, not copied, for their size: neither holds paths into the data folder.
 4. Each session is built in `sessions/.<id>.migrating/` from a copy of its file (`session.sqlite`, or `session.pre-migration.sqlite` where a crash during main's turn-entries rewrite left only that): the turn-entries step first, which rewrites a version 1 file and leaves a version 2 one as it is, then Durable's records replayed into `StoreStorage` in seq order and every record read back through Durable's `Storage` from both and compared. Only then is it renamed into place.
-5. A done marker in the server store skips the scan on later starts, once nothing failed.
+5. Once nothing failed, `supernova.data.migrations` records `user-data` with when it finished, and later starts skip the scan.
 
 The old folder is the backup: apart from those two renames, the migration only reads it. A part is skipped by what it wrote (a session's new folder, a table's rows), so a crash redoes only the part it was in. A session that fails is logged and retried at the next start; the others are unaffected. Worktrees stay in the old folder, since their paths are recorded in users' repositories and in checkpoints. A dry run (`migrateUserData({dryRun: true})`) builds and verifies everything in a temporary folder and changes nothing. The migration covers production roots only: a development root starts empty.
 
@@ -69,7 +69,7 @@ Status must be available without following every full transcript. A subscription
 
 Chord owns snapshot/delta synchronization. Reconnect from a new authoritative snapshot rather than maintaining hand-written replay counters. A slow client can be disconnected and resynchronize; do not retain unbounded output for it or assume clients saw every intermediate transition.
 
-`ChatStore` follows Durable instead of rebuilding on demand: one `self.follow` over the state document and the view of its current conversation, and a synchronous derive over it builds the document for each commit. Durable's view carries the entries, so the derive needs no read for them; the one routine reads the context usage. Context usage therefore settles a moment after the commit that changed it.
+`ChatState` follows Durable instead of rebuilding on demand: one `self.follow` over the state document and the view of its current conversation, and a synchronous derive over it builds the document for each commit. Durable's view carries the entries, so the derive needs no read for them; the one routine reads the context usage. Context usage therefore settles a moment after the commit that changed it.
 
 Publication must preserve coherence:
 

@@ -16,7 +16,7 @@ interface Attempt {
 export interface LoginsDeps {
   readonly modelRuntime: ModelRuntime;
   /** This installation's stable id, which some logins send. */
-  readonly deviceId: () => Promise<string>;
+  readonly deviceId: () => string;
   readonly login: Published<LoginState | null>;
   readonly credentialsChanged: () => Promise<void>;
 }
@@ -84,8 +84,6 @@ export class Logins {
   private async run(attempt: Attempt, providerId: string, authType: ProviderLoginAuthType): Promise<void> {
     const signal = AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(600_000)]);
     try {
-      // pi-ai asks for it synchronously, during the login.
-      const deviceId = await this.deps.deviceId();
       await this.deps.modelRuntime.login(
         providerId,
         authType,
@@ -96,7 +94,7 @@ export class Logins {
             if (!signal.aborted) this.update(attempt, (login) => ({...login, notices: [...login.notices, toNotice(event)]}));
           },
         },
-        {getDeviceId: () => deviceId}
+        {getDeviceId: this.deps.deviceId}
       );
       // The credential is stored either way; a stale list only shows until the next change.
       if (!this.closed) await this.deps.credentialsChanged().catch((error: unknown) => console.error("[runtime] Listing providers after a login failed:", error));

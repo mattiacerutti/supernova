@@ -8,7 +8,7 @@ import {StoreStorage} from "@earendil-works/pi-durable/storage/store";
 
 export const STORE_FILE = "store.sqlite";
 /** Fixed once written: renaming it orphans every session's records. */
-export const DURABLE_OWNER = "supernova.durable";
+export const DURABLE_OWNER = "supernova.data.conversations";
 
 /** Private (0700 and 0600): the server's store holds credentials. */
 export async function openHostStore(dir: string, context: Context): Promise<Store> {

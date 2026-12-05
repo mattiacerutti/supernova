@@ -53,7 +53,7 @@ One server owns one data root: `SUPERNOVA_HOME`, else `~/.supernova` (`bun run d
   checkpoints/  worktrees/         shadow repositories and Git worktrees
 ```
 
-Each store's owners keep their data apart by name, fixed once written: `supernova.durable` (a session's Durable records), the catalog store's `supernova.store.session-catalog`, the model tables' `supernova.store.model-tables` (credentials, pi.dev catalogs, the installation id). A store is opened before its host and closed after it, by composition; nothing else opens it. Credentials share the server's store with ordinary data, so stores are created private (directories `0700`, files `0600`). The old layout's folder, kept after the move, still holds its `auth.json`.
+Each store's owners keep their data apart by name, fixed once written ([Agent runtime](agent-runtime.md#features), naming): in the server's store `supernova.data.sessions` (the catalog), `supernova.data.providers` (credentials, pi.dev's model catalogs), `supernova.data.installation` (the installation id) and `supernova.data.migrations` (which migrations finished); in each session's `supernova.data.conversations` (its Durable records). A store is opened before its host and closed after it, by composition; nothing else opens it. Credentials share the server's store with ordinary data, so stores are created private (directories `0700`, files `0600`). The old layout's folder, kept after the move, still holds its `auth.json`.
 
 The layout before stores kept everything in `<root>/userdata/agent/`, Pi's folder. `migrations/user-data/` moves a production root at its first start, under the lock and before any host; see [Session runtime](session-runtime.md#the-move-to-stores).
 

@@ -6,7 +6,7 @@ import {ChatService} from "@supernova/contracts/services/chat/services";
 import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
 import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
-import {ChatNative, ChatRuntimeNative, ChatStore, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
+import {ChatNative, ChatRuntimeNative, ChatState, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
 import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
@@ -30,7 +30,7 @@ async function readContext(transcript: Transcript, frame: Pick<TranscriptFrame, 
 export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   serveNative(host, ChatNative);
 
-  host.serve(ChatStore, (_params, self) => {
+  host.serve(ChatState, (_params, self) => {
     const info = self.get(SessionInfo, {});
     const runtime = nativeOf(self, ChatRuntimeNative);
     const models = nativeOf(self, ModelsNative);
@@ -84,7 +84,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
   host.serve(ChatService, (_params, principal, self) => {
     if (principal.kind !== "owner" && principal.kind !== "server") throw forbidden("Only the owner may use a session's chat.");
 
-    const store = self.get(ChatStore, {});
+    const store = self.get(ChatState, {});
     const chat = nativeOf(self, ChatNative);
 
     if (principal.kind === "server") {

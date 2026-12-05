@@ -8,7 +8,7 @@ import {ChatRuntimeNative} from "@supernova/agent-runtime/features/chat/contract
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
 import {RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
-import {SessionCatalogStore, SessionOperations, SessionsNative, SessionStatusNative, SessionStatusStore} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionsData, SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import {archiveSession} from "@supernova/agent-runtime/features/sessions/operations/archive-session";
 import {createSession} from "@supernova/agent-runtime/features/sessions/operations/create-session";
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
@@ -22,17 +22,17 @@ import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals"
 import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
 
 export const sessionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
-  serveCatalogStore(host);
-  serveStatusStore(host);
+  serveSessionsData(host);
+  serveStatusState(host);
   serveOperations(host);
   serveStatusService(host);
   serveSessionsService(host);
 });
 
-function serveCatalogStore(host: FacetHost<RuntimePrincipal>): void {
+function serveSessionsData(host: FacetHost<RuntimePrincipal>): void {
   serveNative(host, SessionsNative);
 
-  host.serve(SessionCatalogStore, (_params, self) => {
+  host.serve(SessionsData, (_params, self) => {
     const config = self.get(RuntimeConfig, {});
     const models = nativeOf(self, ModelsNative);
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
@@ -62,10 +62,10 @@ function serveCatalogStore(host: FacetHost<RuntimePrincipal>): void {
   });
 }
 
-function serveStatusStore(host: FacetHost<RuntimePrincipal>): void {
+function serveStatusState(host: FacetHost<RuntimePrincipal>): void {
   serveNative(host, SessionStatusNative);
 
-  host.serve(SessionStatusStore, (_params, self) => {
+  host.serve(SessionStatusState, (_params, self) => {
     const statuses = self.writable<SessionStatuses>({sessions: {}});
 
     const status = self.open(
@@ -80,8 +80,8 @@ function serveStatusStore(host: FacetHost<RuntimePrincipal>): void {
 
 function serveOperations(host: FacetHost<RuntimePrincipal>): void {
   host.serve(SessionOperations, (_params, self) => {
-    self.get(SessionCatalogStore, {});
-    self.get(SessionStatusStore, {});
+    self.get(SessionsData, {});
+    self.get(SessionStatusState, {});
     const config = self.get(RuntimeConfig, {});
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
     const deps: OperationDeps = {
@@ -107,8 +107,8 @@ function serveStatusService(host: FacetHost<RuntimePrincipal>): void {
   host.serve(SessionStatusService, (_params, principal, self) => {
     if (principal.kind === "worker") {
       const {generation, sessionId} = principal;
-      self.get(SessionCatalogStore, {});
-      self.get(SessionStatusStore, {});
+      self.get(SessionsData, {});
+      self.get(SessionStatusState, {});
       const hosts = nativeOf(self, SessionHostsNative);
       const sessions = nativeOf(self, SessionsNative);
       const status = nativeOf(self, SessionStatusNative);
@@ -139,7 +139,7 @@ function serveStatusService(host: FacetHost<RuntimePrincipal>): void {
 
     if (!isOwner(principal)) throw forbidden("Only the owner reads session status.");
 
-    return {variant: "owner", members: {statuses: self.get(SessionStatusStore, {}).statuses}};
+    return {variant: "owner", members: {statuses: self.get(SessionStatusState, {}).statuses}};
   });
 }
 
@@ -154,8 +154,8 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
     (_params, principal, self) => {
       if (!isOwner(principal)) throw forbidden("Only the owner manages sessions.");
 
-      const catalog = self.get(SessionCatalogStore, {});
-      const status = self.get(SessionStatusStore, {});
+      const catalog = self.get(SessionsData, {});
+      const status = self.get(SessionStatusState, {});
       const operations = self.get(SessionOperations, {});
       const sessions = nativeOf(self, SessionsNative);
       const shown = self.writable<Shown>({projects: {}, openId: null});

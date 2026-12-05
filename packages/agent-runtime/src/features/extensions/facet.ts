@@ -3,14 +3,14 @@ import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ExtensionsService} from "@supernova/contracts/services/extensions/services";
 import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
-import {ExtensionsStore, PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
+import {ExtensionsState, PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {Extensions} from "@supernova/agent-runtime/features/extensions/natives/extensions";
 import {action} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf} from "@supernova/agent-runtime/lib/chord/natives";
 import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals";
 
 export const extensionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
-  host.serve(ExtensionsStore, (_params, self) => {
+  host.serve(ExtensionsState, (_params, self) => {
     const piExtensions = nativeOf(self, PiExtensionsNative);
     const hosts = nativeOf(self, SessionHostsNative);
 
@@ -35,7 +35,7 @@ export const extensionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrinc
   host.serve(ExtensionsService, (_params, principal, self) => {
     if (!isOwner(principal)) throw forbidden("Only the owner manages extensions.");
 
-    const extensions = self.get(ExtensionsStore, {});
+    const extensions = self.get(ExtensionsState, {});
 
     return {variant: "owner", members: {update: action((ctx) => extensions.update(ctx))}};
   });

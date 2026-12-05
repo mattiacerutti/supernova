@@ -13,8 +13,8 @@ import type {Errors} from "@supernova/contracts/lib/errors";
 import {json, serverHost} from "@supernova/contracts/lib/protocol";
 
 /** Its end cancels a running login, so hold it only while a screen can answer the login. */
-export const ProvidersService = remote("supernova.providers", {
-  version: 4,
+export const ProvidersService = remote("supernova.service.providers", {
+  version: 5,
   params: {},
   hostAddress: serverHost,
   variants: {

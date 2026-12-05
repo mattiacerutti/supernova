@@ -4,8 +4,8 @@ import {UpdateExtensionsError} from "@supernova/contracts/services/extensions/pr
 import type {Errors} from "@supernova/contracts/lib/errors";
 import {serverHost} from "@supernova/contracts/lib/protocol";
 
-export const ExtensionsService = remote("supernova.extensions", {
-  version: 2,
+export const ExtensionsService = remote("supernova.service.extensions", {
+  version: 3,
   params: {},
   hostAddress: serverHost,
   variants: {

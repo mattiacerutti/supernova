@@ -1,6 +1,6 @@
 import type {CredentialStore, ModelsStore} from "@earendil-works/pi-ai";
 
-/** The models exist before any host, the tables only once `ModelTablesStore` opens: these forward to them then. */
+/** The models exist before any host, the tables only once `ProvidersData` opens: these forward to them then. */
 export class ModelTables {
   private target: {readonly credentials: CredentialStore; readonly modelsStore: ModelsStore} | undefined;
 

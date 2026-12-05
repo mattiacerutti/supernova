@@ -24,10 +24,10 @@ export interface SessionRecord {
 // As the host started: title and pin change only in the catalog.
 export const SessionInfo = local("supernova.session-info", {version: 1, params: {}, members: {record: json<SessionRecord>()}});
 
-export const SessionCatalogStore = local("supernova.store.session-catalog", {version: 2, params: {}, members: {rows: json<readonly SessionRow[]>()}});
+export const SessionsData = local("supernova.data.sessions", {version: 2, params: {}, members: {rows: json<readonly SessionRow[]>()}});
 export const SessionsNative = nativeRegistry<Sessions>("supernova.native.sessions");
 
-export const SessionStatusStore = local("supernova.store.session-status", {version: 1, params: {}, members: {statuses: json<SessionStatuses>()}});
+export const SessionStatusState = local("supernova.state.session-status", {version: 1, params: {}, members: {statuses: json<SessionStatuses>()}});
 export const SessionStatusNative = nativeRegistry<SessionStatus>("supernova.native.session-status");
 
 // A local object's calls act as the server, which the session's chat serves its server variant to.
