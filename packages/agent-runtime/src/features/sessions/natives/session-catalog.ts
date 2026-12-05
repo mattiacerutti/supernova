@@ -1,5 +1,6 @@
 import type {RowOf, Table, TableOf} from "@earendil-works/chord";
-import {bool, defineTable, int, opt, query, str} from "@earendil-works/chord";
+import {bool, defineTable, json, opt, query, str} from "@earendil-works/chord";
+import {SessionWorktree} from "@supernova/contracts/services/sessions/schemas";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 
 // `Sessions` is the only writer.
@@ -8,13 +9,11 @@ export const SessionRows = defineTable("catalog", {
   columns: {
     id: str(),
     projectPath: str(),
-    worktreeBranch: opt(str()),
-    worktreePath: opt(str()),
+    // One value, so a field it gains later is a cell version, not a table step.
+    worktree: opt(json(SessionWorktree, {version: 1})),
     title: opt(str()),
     forkedFrom: opt(str()),
     pinned: bool(),
-    // An index column cannot be `opt`: `archived` says whether `archivedAt` is set.
-    archived: int(),
     archivedAt: opt(str()),
     createdAt: str(),
     updatedAt: str(),
@@ -36,11 +35,10 @@ export function toRow(record: SessionRecord): SessionRow {
   return {
     id: record.id,
     projectPath: record.projectPath,
-    ...(record.worktree ? {worktreeBranch: record.worktree.branch, worktreePath: record.worktree.path} : {}),
+    ...(record.worktree ? {worktree: record.worktree} : {}),
     ...(record.title !== undefined ? {title: record.title} : {}),
     ...(record.forkedFrom !== undefined ? {forkedFrom: record.forkedFrom} : {}),
     pinned: record.pinned,
-    archived: record.archivedAt === undefined ? 0 : 1,
     ...(record.archivedAt !== undefined ? {archivedAt: record.archivedAt} : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -51,7 +49,7 @@ export function toRecord(row: SessionRow): SessionRecord {
   return {
     id: row.id,
     projectPath: row.projectPath,
-    ...(row.worktreeBranch !== undefined && row.worktreePath !== undefined ? {worktree: {branch: row.worktreeBranch, path: row.worktreePath}} : {}),
+    ...(row.worktree ? {worktree: row.worktree} : {}),
     ...(row.title !== undefined ? {title: row.title} : {}),
     ...(row.forkedFrom !== undefined ? {forkedFrom: row.forkedFrom} : {}),
     pinned: row.pinned,

@@ -160,11 +160,10 @@ function readOldCatalog(path: string): SessionRow[] {
         id: String(row.id),
         // Version 2 resolved project paths in SQL; version 1's are resolved here.
         projectPath: resolveProjectPath(String(row.project_path)),
-        ...(branch !== undefined && worktreePath !== undefined ? {worktreeBranch: branch, worktreePath} : {}),
+        ...(branch !== undefined && worktreePath !== undefined ? {worktree: {branch, path: worktreePath}} : {}),
         ...(title !== undefined ? {title} : {}),
         ...(forkedFrom !== undefined ? {forkedFrom} : {}),
         pinned: row.pinned === 1,
-        archived: archivedAt === undefined ? 0 : 1,
         ...(archivedAt !== undefined ? {archivedAt} : {}),
         createdAt: String(row.created_at),
         updatedAt: String(row.updated_at),

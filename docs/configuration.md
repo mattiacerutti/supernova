@@ -16,7 +16,7 @@ Sign-ins are kept in Supernova's server store, not in a file. Connect and discon
 
 ## Settings
 
-`~/.supernova/settings.json` holds the global settings, and `<project>/.supernova/settings.json` a project's, which override the global ones key by key. Both may contain `//` comments and trailing commas. A change applies to the next turn of every open session, without reopening it, except `httpProxy` and `httpIdleTimeoutMs`, which apply after restarting the server, and `shellPath`, which applies when a session opens. If an edit breaks a file, Supernova keeps the last settings it read and logs the error.
+`~/.supernova/settings.json` holds the global settings, and `<project>/.supernova/settings.json` a project's, which override the global ones key by key. Both may contain `//` comments and trailing commas. A change applies to the next turn of every open session, without reopening it, except `httpProxy` and `httpIdleTimeoutMs`, which apply after restarting the server, and `shellPath`, which applies when a session opens. A setting Supernova reads must have the type Pi gives it, and other keys, Pi's included, are ignored. If an edit breaks a file, by its syntax or such a type, Supernova keeps the last settings it read and logs the error; a file that is invalid when the server starts stops the start, naming the setting.
 
 The keys and their meanings are Pi's ([settings reference](https://pi.dev/docs/latest/settings.md)). Supernova reads these, and not the older names Pi still accepts (`queueMode`, `websockets`, `retry.maxDelayMs`):
 
