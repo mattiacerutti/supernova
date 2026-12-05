@@ -2,15 +2,15 @@ import {local, method, nul} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
 import type {TerminalOpenResult} from "@supernova/contracts/services/workspace/procedures";
 import {TerminalClosePayload, TerminalOpenPayload} from "@supernova/contracts/services/workspace/procedures";
-import type {TerminalsState} from "@supernova/contracts/services/workspace/services";
+import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import type {Terminals} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminals";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 
-export const TerminalsStore = local("supernova.store.terminals", {
+export const TerminalsState = local("supernova.state.terminals", {
   version: 1,
   params: {},
   members: {
-    list: json<TerminalsState>(),
+    list: json<TerminalList>(),
     open: method(TerminalOpenPayload, json<TerminalOpenResult>()),
     close: method(TerminalClosePayload, nul()),
     closeSession: method(json<{readonly sessionId: string}>(), nul()),

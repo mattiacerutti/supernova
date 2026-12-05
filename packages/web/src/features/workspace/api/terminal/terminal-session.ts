@@ -4,7 +4,7 @@ import {useWatch} from "@earendil-works/chord/react";
 import type {Terminal, TerminalChannelAck, TerminalChannelEvent} from "@supernova/contracts/services/workspace/schemas";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
 import type {TerminalThemePayload} from "@supernova/contracts/services/workspace/procedures";
-import type {TerminalsState} from "@supernova/contracts/services/workspace/services";
+import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import {TerminalErrors, TerminalService} from "@supernova/contracts/services/workspace/services";
 import type {RuntimeClient} from "@/runtime/client";
 import type {OwnerOf} from "@/runtime/references";
@@ -235,6 +235,6 @@ export function useCloseTerminal(): (id: string) => void {
   return (id) => void runtime.workspace.closeTerminal({id}, context).catch(() => undefined);
 }
 
-export function useServerTerminals(): TerminalsState | undefined {
+export function useServerTerminals(): TerminalList | undefined {
   return useWatch(useRuntime().workspace.terminals);
 }

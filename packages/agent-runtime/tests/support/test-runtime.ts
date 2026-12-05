@@ -22,7 +22,7 @@ import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
 import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
-import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusStore} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import type {StatusChange} from "@supernova/agent-runtime/features/sessions/natives/session-status";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import type {
@@ -227,7 +227,7 @@ export async function createPiTestRuntime(input?: {
   const catalog = (await host.registry(SessionsNative, ctx)).value!.value;
   const statusNative = (await host.registry(SessionStatusNative, ctx)).value!.value;
   const sessionHosts = (await host.registry(SessionHostsNative, ctx)).value!.value;
-  const status = await host.get(SessionStatusStore, {}, ctx);
+  const status = await host.get(SessionStatusState, {}, ctx);
   const sessionOperations = await host.get(SessionOperations, {}, ctx);
 
   // The operations as the server runs them, without a browser's call.

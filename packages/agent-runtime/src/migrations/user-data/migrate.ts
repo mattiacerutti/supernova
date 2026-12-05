@@ -7,7 +7,7 @@ import {dirname, join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {isDeepStrictEqual} from "node:util";
 import type {Columns, Store, Table, TableDefinition, Tx} from "@earendil-works/chord";
-import {createHost, defineFacet, defineTable, int, local, query, str} from "@earendil-works/chord";
+import {createHost, defineFacet, defineState, local, map, query, str} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {Credential} from "@earendil-works/pi-ai";
 import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -15,8 +15,8 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {DurableCounts} from "@supernova/agent-runtime/migrations/user-data/durable";
 import {convertDurable, verifyDurable} from "@supernova/agent-runtime/migrations/user-data/durable";
 import {migrateToTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
-import {ModelTablesStore} from "@supernova/agent-runtime/features/providers/contract";
-import {SessionCatalogStore} from "@supernova/agent-runtime/features/sessions/contract";
+import {ProvidersData} from "@supernova/agent-runtime/features/providers/contract";
+import {SessionsData} from "@supernova/agent-runtime/features/sessions/contract";
 import type {SessionRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
 import {SessionRows} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
 import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
@@ -50,8 +50,44 @@ export interface MigrationSummary {
 type Moved = {readonly kind: "migrated"; readonly count: number} | {readonly kind: "done"} | {readonly kind: "absent"};
 
 // Once nothing failed: later starts skip the scan.
-const MigrationRows = defineTable("migrations", {version: 1, columns: {name: str(), done: int()}, key: ["name"]});
-const MIGRATION_OWNER = "supernova.store.migration";
+// When each migration finished, by name; later starts skip what is here.
+const CompletedDoc = defineState("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
+const MigrationsData = local("supernova.data.migrations", {version: 1, params: {}, members: {}});
+const USER_DATA = "user-data";
+
+/** Reads, then optionally changes, the completed migrations, on a host of `store` of its own. */
+async function withCompleted<T>(store: Store, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
+  let outcome: {readonly ok: true; readonly value: T} | {readonly ok: false; readonly error: unknown} | undefined;
+  const facet = defineFacet<RuntimePrincipal>((host) =>
+    host.serve(MigrationsData, (_params, self) => {
+      const doc = self.state(CompletedDoc);
+      self.open(
+        async () => {
+          try {
+            const mark = async (name: string) => void (await self.tx(async (tx) => void ((await tx.draft(doc))[name] = new Date().toISOString()), context));
+            outcome = {ok: true, value: await fn(doc.value, mark)};
+          } catch (error) {
+            outcome = {ok: false, error};
+          }
+          return null;
+        },
+        () => undefined
+      );
+      return {};
+    })
+  );
+  const host = createHost<RuntimePrincipal>({principal: {kind: "server"}, store, onError: () => undefined});
+  try {
+    const report = await host.load([{name: "@supernova/migrations", facet}], context);
+    if (report.failed.length > 0) throw report.failed[0]!.error;
+    (await host.get(MigrationsData, {}, context)).release();
+  } finally {
+    await host.close(context);
+  }
+  if (!outcome) throw new Error("The migration could not open its record.");
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
+}
 
 type Run = <R>(fn: (tx: Tx) => R | Promise<R>) => Promise<R>;
 
@@ -234,7 +270,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
   const dryRun = input.dryRun ?? false;
   const oldRoot = join(root, OLD_FOLDER);
   if (!existsSync(oldRoot)) return undefined;
-  const finished = await withTable(serverStore, MIGRATION_OWNER, MigrationRows, async (table) => (await table.get({name: "stores"}, context))?.done === 1);
+  const finished = await withCompleted(serverStore, async (completed) => completed[USER_DATA] !== undefined);
   if (finished && !dryRun) return undefined;
 
   const work = dryRun ? await mkdtemp(join(tmpdir(), "supernova-migrate-dry-run-")) : root;
@@ -258,13 +294,13 @@ export async function migrateUserData(input: {readonly root: string; readonly se
         copySqlite(catalogPath, join(work, ".catalog", "catalog.sqlite"));
         const rows = readOldCatalog(join(work, ".catalog", "catalog.sqlite"));
         rmSync(join(work, ".catalog"), {recursive: true, force: true});
-        const moved = await moveRows(store, SessionCatalogStore.name, SessionRows, rows, (row) => row.id);
+        const moved = await moveRows(store, SessionsData.name, SessionRows, rows, (row) => row.id);
         catalog = moved === "done" ? {kind: "done"} : {kind: "migrated", count: rows.length};
       }
       const authPath = join(oldRoot, "auth.json");
       if (existsSync(authPath)) {
         const rows = [...readOldCredentials(authPath)].map(([provider, credential]) => ({provider, credential}));
-        const moved = await moveRows(store, ModelTablesStore.name, CredentialRows, rows, (row) => row.provider);
+        const moved = await moveRows(store, ProvidersData.name, CredentialRows, rows, (row) => row.provider);
         credentials = moved === "done" ? {kind: "done"} : {kind: "migrated", count: rows.length};
       }
     } finally {
@@ -310,7 +346,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
     }
 
     if (!dryRun && sessions.failed.length === 0) {
-      await withTable(serverStore, MIGRATION_OWNER, MigrationRows, (table, run) => run((tx) => tx.put(table, {name: "stores", done: 1})));
+      await withCompleted(serverStore, (_completed, mark) => mark(USER_DATA));
     }
     return {root, dryRun, configuration, catalog, credentials, checkpoints, sessions, entries, documents};
   } finally {

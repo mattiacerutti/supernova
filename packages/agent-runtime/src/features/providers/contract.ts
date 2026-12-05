@@ -6,12 +6,7 @@ import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 export type {ModelRuntime, PiModel} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
 export type {ProviderConfigInput} from "@supernova/agent-runtime/features/providers/lib/models/provider-composer";
 
-export interface ModelTablesValue {
-  readonly deviceId: () => Promise<string>;
-}
-
-export const ModelTablesStore = local("supernova.store.model-tables", {version: 1, params: {}, members: {}});
-export const ModelTablesNative = nativeRegistry<ModelTablesValue>("supernova.native.model-tables");
+export const ProvidersData = local("supernova.data.providers", {version: 1, params: {}, members: {}});
 
 export interface Models {
   readonly runtime: ModelRuntime;

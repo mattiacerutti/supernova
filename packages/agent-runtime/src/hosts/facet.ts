@@ -12,9 +12,9 @@ import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
 import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
 import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 import type {RuntimePaths, SessionHostsControl} from "@supernova/agent-runtime/hosts/contract";
-import {RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
+import {InstallationData, InstallationDoc, RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
 import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
-import {constantState} from "@supernova/agent-runtime/lib/chord/state";
+import {constantState, derivedState} from "@supernova/agent-runtime/lib/chord/state";
 
 /** One per process: every host shares the model runtime, and the checkpoint store's locks hold only when shared. */
 export interface ProcessInstances {
@@ -46,6 +46,19 @@ export function serverHostFacet(paths: RuntimePaths, instances: ProcessInstances
 
     serveNative(host, SessionHostsNative);
     self.contribute(SessionHostsNative, {value: hosts});
+
+    host.serve(InstallationData, (_params, data) => {
+      const doc = data.state(InstallationDoc);
+      // Written at the first start: until then the document reads its `initial()`.
+      data.open(
+        async (context) => {
+          if (!doc.value.id) await data.tx(async (tx) => void ((await tx.draft(doc)).id = crypto.randomUUID()), context);
+          return null;
+        },
+        () => undefined
+      );
+      return {id: derivedState(data, [doc], ([value]) => value.id)};
+    });
   });
 }
 

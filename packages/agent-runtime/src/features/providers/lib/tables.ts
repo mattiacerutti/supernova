@@ -11,17 +11,10 @@ export const CredentialRows = defineTable("credentials", {
   key: ["provider"],
 });
 
-export const ModelCatalogRows = defineTable("catalogs", {
+export const ModelCatalogRows = defineTable("model-catalogs", {
   version: 1,
   columns: {provider: str(), entry: json(unknown(), {version: 1})},
   key: ["provider"],
-});
-
-// pi-ai's `getDeviceId`: a login that sends it (OpenAI's agent host id) must get the same id every time.
-export const InstallationRows = defineTable("installation", {
-  version: 1,
-  columns: {key: str(), id: str()},
-  key: ["key"],
 });
 
 const ALL_CREDENTIALS = query(CredentialRows);

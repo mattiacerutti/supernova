@@ -3,7 +3,7 @@ import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {LiveState, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {LoginState} from "@supernova/contracts/services/providers/schemas";
 import type {ListedSession, SessionStatuses, SessionsView} from "@supernova/contracts/services/sessions/services";
-import type {TerminalsState} from "@supernova/contracts/services/workspace/services";
+import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import type {Facet} from "@earendil-works/chord";
 import {defineFacet, PluginError} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
@@ -41,7 +41,7 @@ class TimelineServer {
   private readonly statuses = new Published<SessionStatuses>({sessions: {}});
   private readonly view = new Published<SessionsView>({projects: {}, open: null});
   private readonly login = new Published<LoginState | null>(null);
-  private readonly terminals = new Published<TerminalsState>({terminals: {}});
+  private readonly terminals = new Published<TerminalList>({terminals: {}});
   private openId: string | null = null;
   private activeSessionId = TIMELINE_SESSION_ID;
   private lineCount = 0;

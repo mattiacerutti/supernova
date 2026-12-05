@@ -3,7 +3,7 @@ import {bool, defineTable, int, opt, query, str} from "@earendil-works/chord";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 
 // `Sessions` is the only writer.
-export const SessionRows = defineTable("sessions", {
+export const SessionRows = defineTable("catalog", {
   version: 1,
   columns: {
     id: str(),

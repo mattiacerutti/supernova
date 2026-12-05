@@ -2,7 +2,7 @@ import {randomBytes} from "node:crypto";
 import type {TerminalClosePayload, TerminalOpenPayload, TerminalOpenResult, TerminalResizePayload, TerminalThemePayload} from "@supernova/contracts/services/workspace/procedures";
 import type {Terminal} from "@supernova/contracts/services/workspace/schemas";
 import {TERMINAL_CLOSED_CODE, TERMINAL_RETRY_CODE, TerminalError, TerminalNotFoundError} from "@supernova/contracts/services/workspace/schemas";
-import type {TerminalsState} from "@supernova/contracts/services/workspace/services";
+import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import type {Published} from "@supernova/agent-runtime/lib/chord/state";
 import type {SpawnPty} from "@supernova/agent-runtime/features/workspace/lib/terminal/pty";
 import {TerminalProcess} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminal-process";
@@ -17,7 +17,7 @@ const SCREEN_BACKLOG = 1024 * 1024;
 
 export interface TerminalsDeps {
   readonly spawnPty: SpawnPty;
-  readonly list: Published<TerminalsState>;
+  readonly list: Published<TerminalList>;
 }
 
 export type TerminalAdmission = {readonly kind: "admitted"} | {readonly kind: "refused"; readonly status: 403 | 404};

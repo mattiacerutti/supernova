@@ -2,9 +2,9 @@ import type {Facet, FacetHost} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {TerminalNotFoundError} from "@supernova/contracts/services/workspace/schemas";
-import type {TerminalsState} from "@supernova/contracts/services/workspace/services";
+import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
-import {TerminalsNative, TerminalsStore} from "@supernova/agent-runtime/features/workspace/contract";
+import {TerminalsNative, TerminalsState} from "@supernova/agent-runtime/features/workspace/contract";
 import {spawnPty} from "@supernova/agent-runtime/features/workspace/lib/terminal/pty";
 import {Terminals} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminals";
 import {getChanges, getDiffContents, listBranches, listFiles, listRepositories, readFile} from "@supernova/agent-runtime/features/workspace/workspace";
@@ -14,16 +14,16 @@ import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals"
 import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
 
 export const workspaceFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
-  serveTerminalsStore(host);
+  serveTerminalsState(host);
   serveWorkspaceService(host);
   serveTerminalService(host);
 });
 
-function serveTerminalsStore(host: FacetHost<RuntimePrincipal>): void {
+function serveTerminalsState(host: FacetHost<RuntimePrincipal>): void {
   serveNative(host, TerminalsNative);
 
-  host.serve(TerminalsStore, (_params, self) => {
-    const list = self.writable<TerminalsState>({terminals: {}});
+  host.serve(TerminalsState, (_params, self) => {
+    const list = self.writable<TerminalList>({terminals: {}});
 
     const terminals = self.open(
       async () => new Terminals({spawnPty, list}),
@@ -50,7 +50,7 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
   host.serve(WorkspaceService, (_params, principal, self) => {
     if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
 
-    const terminals = self.get(TerminalsStore, {});
+    const terminals = self.get(TerminalsState, {});
 
     return {
       variant: "owner",
@@ -73,7 +73,7 @@ function serveTerminalService(host: FacetHost<RuntimePrincipal>): void {
   host.serve(TerminalService, ({terminalId}, principal, self) => {
     if (!isOwner(principal)) throw forbidden("Only the owner uses terminals.");
 
-    self.get(TerminalsStore, {});
+    self.get(TerminalsState, {});
     const terminals = nativeOf(self, TerminalsNative);
 
     // Holds of one terminal share this object, so its end closes every viewer it admitted.

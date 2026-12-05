@@ -14,7 +14,7 @@ export type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/
 export type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 
 // The session host's one chat: it owns the session's running work, whoever holds `ChatService`.
-export const ChatStore = local("supernova.store.chat", {version: 1, params: {}, members: {document: json<ChatDocument>()}});
+export const ChatState = local("supernova.state.chat", {version: 1, params: {}, members: {document: json<ChatDocument>()}});
 export const ChatNative = nativeRegistry<Chat>("supernova.native.chat");
 
 /** Shared by every session's host: the checkpoint store's project locks hold only when shared. */

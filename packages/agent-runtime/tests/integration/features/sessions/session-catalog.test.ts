@@ -6,7 +6,7 @@ import {createHost, defineFacet} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {afterEach, describe, expect, it} from "vitest";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {SessionCatalogStore, SessionsNative} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionsData, SessionsNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {BY_RECENT, CATALOG_WINDOW, SessionRows, toRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
@@ -40,7 +40,7 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
     const store: Store = await openHostStore(join(dir, "server"), context);
     const facet = defineFacet<RuntimePrincipal>((host) => {
       serveNative(host, SessionsNative);
-      host.serve(SessionCatalogStore, (_params, self) => {
+      host.serve(SessionsData, (_params, self) => {
         const table = self.table(SessionRows);
         const rows = self.query(table, BY_RECENT, CATALOG_WINDOW);
         const sessions = self.open(
@@ -71,7 +71,7 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
       await store.close(context);
     });
     await host.load([{name: "@supernova/test-catalog", facet}], context);
-    const catalog = await host.get(SessionCatalogStore, {}, context);
+    const catalog = await host.get(SessionsData, {}, context);
     cleanups.push(async () => catalog.release());
     const sessions = (await host.registry(SessionsNative, context)).value!.value;
     return {sessions, store: {find: async (sessionId: string) => sessions.find(sessionId)}, catalog};
