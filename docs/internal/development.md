@@ -11,6 +11,8 @@ bun run dev:server   # Local API and Vite browser UI
 bun run build
 ```
 
+The development server keeps its data in `~/.supernova-dev`, never in the installed app's `~/.supernova`; set `SUPERNOVA_HOME` to use another folder. One server runs per data folder: a second one on the same folder refuses to start.
+
 ## Verification
 
 Choose checks that prove the changed behavior. Start with affected tests and broaden for shared boundaries or cross-package changes. Fix regressions introduced by the task, rerun affected checks, and report unrelated failures separately.
@@ -39,3 +41,15 @@ bun run test           # unit and integration
 bun run test:e2e       # behavior E2E
 bun run test:timeline  # timeline visual, only after timeline changes
 ```
+
+## Ported Pi code
+
+Supernova depends on Pi's coding agent only to load Pi extensions (`features/extensions/`), which Chord plugins will replace. Elsewhere, where it needs what that package does, it ports the code into the feature that owns it: `models.json` (`providers/lib/models/model-config.ts`, `provider-composer.ts`, `config-value.ts`), the model runtime (`providers/natives/model-runtime.ts`), the pi.dev catalog (`providers/lib/models/remote-catalog.ts`), the HTTP dispatcher (`providers/lib/http-dispatcher.ts`), settings (`settings/natives/settings-files.ts`), skill and instruction discovery (`chat/lib/prompt/discovery.ts`), the system prompt (`chat/lib/prompt/system-prompt.ts`), and the coding tools' prompt text. Each file's header names its upstream file, the Pi version and commit it matches, and what it leaves out.
+
+The ported code tracks upstream. When you bump `@earendil-works/pi-ai` and `@earendil-works/pi-durable`:
+
+1. In `.context/pi`, diff each upstream file between the recorded tag and the new one: `git diff v1.5.1 v<new> -- packages/coding-agent/src/core/model-config.ts`, and so on for each header.
+2. Port the changes that apply, leaving out what each header says is left out, and move the headers' version and commit.
+3. Run the suites; `models.json` behavior is covered by `tests/integration/features/providers/`.
+
+pi.dev serves the catalog for the version in the User-Agent, which is the bundled `pi-ai`'s, so a `pi-ai` bump is also what moves Supernova to newer catalogs.

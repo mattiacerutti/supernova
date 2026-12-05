@@ -1,4 +1,4 @@
-const SERVER_ONLY_VARIABLES = ["ELECTRON_RUN_AS_NODE", "PI_CODING_AGENT_DIR", "PI_PACKAGE_DIR", "SUPERNOVA_SERVER_DEV"];
+const SERVER_ONLY_VARIABLES = ["ELECTRON_RUN_AS_NODE", "SUPERNOVA_HOME"];
 
 export function userProcessEnv(): Record<string, string> {
   const env: Record<string, string> = {};

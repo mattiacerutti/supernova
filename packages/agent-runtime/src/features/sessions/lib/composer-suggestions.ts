@@ -1,7 +1,6 @@
-import {basename} from "node:path";
-import type {PromptTemplate, Skill} from "@earendil-works/pi-coding-agent";
-import type {ComposerSuggestionItem} from "@supernova/contracts/services/sessions/procedures";
 import {generateStableId} from "@supernova/agent-runtime/lib/id-generator";
+import type {ComposerSuggestionItem} from "@supernova/contracts/services/sessions/procedures";
+import type {Skill} from "@supernova/agent-runtime/features/chat/contract";
 
 function titleCase(kebab: string): string {
   return kebab
@@ -11,21 +10,12 @@ function titleCase(kebab: string): string {
     .join(" ");
 }
 
-export function toComposerSuggestions(skills: readonly Skill[], templates: readonly PromptTemplate[]): ComposerSuggestionItem[] {
-  return [
-    ...skills.map((skill) => ({
-      id: generateStableId("skl", [skill.name, skill.filePath]),
-      kind: "skill" as const,
-      name: skill.name,
-      subtitle: skill.description,
-      title: titleCase(skill.name),
-    })),
-    ...templates.map((template) => ({
-      id: generateStableId("pmt", [template.name, template.filePath]),
-      kind: "prompt-template" as const,
-      prompt: template.content,
-      subtitle: template.description,
-      title: template.name || basename(template.filePath, ".md"),
-    })),
-  ];
+export function toComposerSuggestions(skills: readonly Skill[]): ComposerSuggestionItem[] {
+  return skills.map((skill) => ({
+    id: generateStableId("skl", [skill.name, skill.filePath]),
+    kind: "skill" as const,
+    name: skill.name,
+    subtitle: skill.description,
+    title: titleCase(skill.name),
+  }));
 }

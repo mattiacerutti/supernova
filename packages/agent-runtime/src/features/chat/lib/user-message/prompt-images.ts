@@ -1,38 +1,56 @@
 import type {ImageContent, Model} from "@earendil-works/pi-ai";
-import {convertToPng, formatDimensionNote, resizeImage} from "@earendil-works/pi-coding-agent";
+import type {ImageLimits, ImageProcessor} from "@earendil-works/pi-durable/tools";
+import {DEFAULT_IMAGE_LIMITS} from "@earendil-works/pi-durable/tools";
 
-const SUPPORTED_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** Formats every provider takes inline (pi-durable's `INLINE_IMAGE_TYPES`, which its tools entry does not export). */
+const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
-/** Mirrors pi-coding-agent's unexported `utils/image-process.ts`. */
+function limitsOf(model: Model<never> | undefined): ImageLimits {
+  const resize = model?.inputLimits?.images?.resize;
+  return {
+    maxWidth: resize?.maxWidth ?? DEFAULT_IMAGE_LIMITS.maxWidth,
+    maxHeight: resize?.maxHeight ?? DEFAULT_IMAGE_LIMITS.maxHeight,
+    maxBytes: resize?.maxBytes ?? DEFAULT_IMAGE_LIMITS.maxBytes,
+  };
+}
+
+/**
+ * The images of a message as the model takes them: through the engine's image processor, which converts formats
+ * providers do not take inline and fits the model's limits. The hints tell the model what changed, as Pi's do.
+ */
 export async function preparePromptImages(
   images: readonly ImageContent[],
-  options: {readonly autoResize: boolean; readonly model: Model<never> | undefined}
+  options: {readonly autoResize: boolean; readonly model: Model<never> | undefined; readonly processor: ImageProcessor | undefined}
 ): Promise<{readonly images: ImageContent[]; readonly hints: string[]}> {
   const prepared: ImageContent[] = [];
   const hints: string[] = [];
   for (const image of images) {
-    let {data, mimeType} = image;
-    const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? mimeType;
-    if (!SUPPORTED_MIME_TYPES.has(base === "image/jpg" ? "image/jpeg" : base)) {
-      const converted = await convertToPng(data, mimeType);
-      if (!converted) {
-        hints.push("[Image omitted: could not be converted to a supported inline image format.]");
-        continue;
-      }
-      hints.push(`[Image converted from ${base} to image/png.]`);
-      ({data, mimeType} = converted);
+    const base = image.mimeType.split(";")[0]?.trim().toLowerCase() ?? image.mimeType;
+    const mimeType = base === "image/jpg" ? "image/jpeg" : base;
+    const inline = INLINE_IMAGE_TYPES.has(mimeType);
+    if (!options.processor || (inline && !options.autoResize)) {
+      if (inline) prepared.push({type: "image", data: image.data, mimeType});
+      else hints.push("[Image omitted: could not be converted to a supported inline image format.]");
+      continue;
     }
-    if (options.autoResize) {
-      const resized = await resizeImage(Buffer.from(data, "base64"), mimeType, options.model?.inputLimits?.images?.resize);
-      if (!resized) {
-        hints.push("[Image omitted: could not be resized below the inline image size limit.]");
-        continue;
-      }
-      const note = formatDimensionNote(resized);
-      if (note) hints.push(note);
-      ({data, mimeType} = resized);
+    const limits = options.autoResize ? limitsOf(options.model) : {maxWidth: Number.MAX_SAFE_INTEGER, maxHeight: Number.MAX_SAFE_INTEGER, maxBytes: Number.MAX_SAFE_INTEGER};
+    // A copy in its own memory: the worker takes the bytes' buffer, and a small Buffer shares Node's pool.
+    const bytes = new Uint8Array(Buffer.from(image.data, "base64"));
+    const result = await options.processor.prepare(bytes, mimeType, limits).catch(() => undefined);
+    if (!result) {
+      hints.push(
+        inline ? "[Image omitted: could not be resized below the inline image size limit.]" : "[Image omitted: could not be converted to a supported inline image format.]"
+      );
+      continue;
     }
-    prepared.push({type: "image", data, mimeType});
+    if (result.convertedFrom && !inline) hints.push(`[Image converted from ${result.convertedFrom} to ${result.mimeType}.]`);
+    if (result.resized) {
+      const {from, to} = result.resized;
+      hints.push(
+        `[Image: original ${from.width}x${from.height}, displayed at ${to.width}x${to.height}. Multiply coordinates by ${(from.width / to.width).toFixed(2)} to map to original image.]`
+      );
+    }
+    prepared.push({type: "image", data: result.data, mimeType: result.mimeType});
   }
   return {images: prepared, hints};
 }

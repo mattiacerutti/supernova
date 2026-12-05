@@ -19,7 +19,7 @@ describe("sessions", () => {
 
     expect(session).toMatchObject({id: "client-chosen-id", entries: {items: []}});
     expect(await pi.sessions.record({sessionId: "client-chosen-id"})).toMatchObject({projectPath, title: "Untitled session"});
-    expect(existsSync(join(pi.sessionStorageRoot, "client-chosen-id", "session.sqlite"))).toBe(true);
+    expect(existsSync(join(pi.sessionStorageRoot, "client-chosen-id", "store.sqlite"))).toBe(true);
     expect(await pi.store.find("client-chosen-id")).toMatchObject({projectPath});
     expect((await pi.list(join(projectPath, "."), 5)).map((item) => item.id)).toEqual(["client-chosen-id"]);
     await expect(pi.sessions.create({id: "client-chosen-id", projectPath})).rejects.toMatchObject({

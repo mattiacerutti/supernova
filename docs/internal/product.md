@@ -30,11 +30,11 @@ Minimalism here means fewer concepts, fewer competing workflows, and less chrome
 
 ### Pi under the hood
 
-Pi is one of the strongest agent harnesses available. Supernova uses it as an execution engine instead of rebuilding one.
+Pi is one of the strongest agent harnesses available. Supernova uses its libraries as an execution engine instead of rebuilding one: `pi-durable` runs agents and their coding tools, and `pi-ai` owns provider protocols, sign-in flows, request auth and the built-in model catalog. Chord connects clients to the server.
 
-Provider protocols, model execution, durable session storage, resource loading, and coding tools remain Pi responsibilities. Supernova builds above that foundation: remote runtime ownership, session workflows, Git-backed checkpoint navigation, project workflows, recovery policy, and the graphical interaction model.
+Supernova is its own product, not a front end for the Pi CLI. It owns what an application decides: its data folder and stores, how sign-ins are kept, which settings it reads, where instructions and skills come from, and its system prompt. Where Pi's coding agent already solved one of those (the `models.json` format, the pi.dev catalog, skill discovery), Supernova ports that code, names its upstream file, and keeps it in step when it bumps `pi-ai`, rather than depending on Pi's application layer. Pi extensions are the exception, loaded through Pi's coding agent until Supernova's own plugins replace them.
 
-The boundary is deliberate. Supernova should reuse Pi wherever Pi already owns the problem, then add product behavior where an opinionated development environment needs stronger workflow guarantees.
+The boundary is deliberate. Supernova should reuse Pi's libraries wherever they own the problem, keep provider-specific work out of its own code, and add product behavior where an opinionated development environment needs stronger workflow guarantees.
 
 ### Remote control is architectural
 
@@ -59,7 +59,7 @@ Visual quality is not decoration applied after the workflow works. The interface
 
 ## Why use Supernova
 
-- **Pi as a foundation, not a UI constraint** — Use Pi's harness, providers, models, sessions, and tools inside a broader development workflow with remote control, Git checkpoints, and explicit recovery.
+- **Pi as a foundation, not a UI constraint** — Use Pi's engine, providers, models, and tools inside a broader development workflow with remote control, Git checkpoints, and explicit recovery.
 - **Fast session work** — Navigate projects and long-running streams without the interface degrading as history grows.
 - **A polished development surface** — Read messages, reasoning, tool activity, code, and diffs in an interface designed for sustained use.
 - **Remote control by design** — Run the agent and project environment on one machine and control them from a browser or desktop client without transferring execution ownership to the client.
@@ -70,7 +70,7 @@ Visual quality is not decoration applied after the workflow works. The interface
 
 ### Projects
 
-A project is a client-owned record for one exact directory on the server machine. Projects are grouped in a resizable sidebar and expanded to show Pi sessions whose working directory matches that path.
+A project is a client-owned record for one exact directory on the server machine. Projects are grouped in a resizable sidebar and expanded to show sessions whose working directory matches that path.
 
 Users can browse and create server-host folders, organize projects locally, search sessions, and see activity from sessions running in the background. Project organization lives in the browser or Electron profile; the server does not maintain a synchronized project registry. Session pinning is stored on the server.
 
@@ -88,7 +88,7 @@ Different sessions can run concurrently. One session accepts one mutating comman
 
 ### Providers and models
 
-Pi's model runtime is the authority for providers, authentication, and available models. Supernova presents provider-defined OAuth and API-key flows, distinguishes Pi-stored credentials from externally managed credentials, and lets users select currently available models and supported thinking levels.
+`pi-ai` is the authority for providers, sign-in flows, and the built-in models; Supernova keeps the credentials in its server store, adds `models.json` and the pi.dev catalog, and lets users select currently available models and supported thinking levels. It presents provider-defined OAuth and API-key flows and distinguishes credentials it stores from ones the environment supplies.
 
 Supernova adapts this state into one consistent interface; it does not implement provider protocols.
 

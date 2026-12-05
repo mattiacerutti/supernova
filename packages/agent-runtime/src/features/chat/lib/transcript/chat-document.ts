@@ -1,6 +1,7 @@
 import type {AgentState, ConversationView, EntryRecord, LiveState, UsageState} from "@earendil-works/pi-durable";
 import type {ChatContextUsage, ChatDocument} from "@supernova/contracts/services/chat/schemas";
-import type {SessionRecord, SessionState, TurnCheckpoints} from "@supernova/agent-runtime/core/session-state";
+import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {historyPage, withoutSystemEntries} from "@supernova/agent-runtime/features/chat/lib/transcript/history-page";
 
 const copiedTurnIds = new WeakMap<Readonly<Record<string, TurnCheckpoints>>, readonly number[]>();

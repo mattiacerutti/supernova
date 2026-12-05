@@ -1,11 +1,11 @@
 import {compile} from "@earendil-works/pi-schema";
-import {estimateTokens} from "@earendil-works/pi-coding-agent";
+import {estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import type {AssistantMessage, Message, Usage} from "@earendil-works/pi-ai";
 import type {EntryRecord} from "@earendil-works/pi-durable";
 import {ChatDocument, USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import {describe, expect, it} from "vitest";
 import type {ConversationId, ConversationView} from "@earendil-works/pi-durable";
-import type {SessionState} from "@supernova/agent-runtime/core/session-state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/durable/session-state";
 import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/chat-document";
 import {estimateContextUsage} from "@supernova/agent-runtime/features/chat/lib/transcript/context-usage";
 import {historyPage} from "@supernova/agent-runtime/features/chat/lib/transcript/history-page";
@@ -47,7 +47,7 @@ function assistantMessage(totalTokens: number, stopReason: AssistantMessage["sto
   };
 }
 
-const estimate = (message: Message) => estimateTokens(message as Parameters<typeof estimateTokens>[0]);
+const estimate = (message: Message) => estimateMessageTokens(message);
 
 describe("session entries", () => {
   it("passes Pi's entries through as they are, without the session's checkpoints", () => {

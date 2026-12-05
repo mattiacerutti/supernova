@@ -2,8 +2,8 @@ import type {Facet} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ExtensionsService} from "@supernova/contracts/services/extensions/services";
-import {RuntimeNative, SessionHostsNative} from "@supernova/agent-runtime/core/contract";
-import {ExtensionsStore} from "@supernova/agent-runtime/features/extensions/contract";
+import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
+import {ExtensionsStore, PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {Extensions} from "@supernova/agent-runtime/features/extensions/natives/extensions";
 import {action} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf} from "@supernova/agent-runtime/lib/chord/natives";
@@ -11,11 +11,11 @@ import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals"
 
 export const extensionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   host.serve(ExtensionsStore, (_params, self) => {
-    const natives = nativeOf(self, RuntimeNative);
+    const piExtensions = nativeOf(self, PiExtensionsNative);
     const hosts = nativeOf(self, SessionHostsNative);
 
     const extensions = self.open(
-      async () => new Extensions(natives()),
+      async () => new Extensions({piExtensions: piExtensions()}),
       () => undefined
     );
 

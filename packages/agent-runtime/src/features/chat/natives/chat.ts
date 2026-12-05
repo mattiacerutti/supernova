@@ -1,8 +1,7 @@
-import {join} from "node:path";
+import type {Store} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {LiveState} from "@earendil-works/pi-durable";
-import type {SettingsManager} from "@earendil-works/pi-coding-agent";
 import type {
   CompactSessionPayload,
   ForkSeed,
@@ -15,26 +14,30 @@ import type {
 } from "@supernova/contracts/services/chat/procedures";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/sessions/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
-import type {RuntimeNatives} from "@supernova/agent-runtime/core/contract";
-import type {SessionRecord} from "@supernova/agent-runtime/core/session-state";
-import type {LoadedExtensions} from "@supernova/agent-runtime/features/chat/durable/extensions/extensions";
-import {loadExtensions} from "@supernova/agent-runtime/features/chat/durable/extensions/extensions";
+import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
+import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/contract";
+import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {prepareSendMessageContext} from "@supernova/agent-runtime/features/chat/lib/send-message-context";
 import {generateSessionTitle} from "@supernova/agent-runtime/features/chat/lib/session-title";
 import {preparePromptImages} from "@supernova/agent-runtime/features/chat/lib/user-message/prompt-images";
-import type {SessionFileSetup, SessionModel} from "@supernova/agent-runtime/features/chat/natives/session-file";
+import type {SessionModel} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
+import type {PiExtensions, SessionExtensions} from "@supernova/agent-runtime/features/extensions/contract";
 import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript/history-page";
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
-import {findSelectedModel} from "@supernova/agent-runtime/pi/lib/models/selected-model";
-import {toPiThinkingLevel} from "@supernova/agent-runtime/pi/lib/models/thinking-levels";
-import type {PiSdk} from "@supernova/agent-runtime/pi/sdk";
+import {findSelectedModel} from "@supernova/agent-runtime/features/chat/lib/selected-model";
+import {toPiThinkingLevel} from "@supernova/agent-runtime/features/chat/lib/thinking-levels";
 
-export interface ChatDeps extends Pick<RuntimeNatives, "checkpointStore" | "resourceCache" | "extensions" | "settings"> {
+export interface ChatDeps extends ChatRuntime {
+  readonly modelRuntime: ModelRuntime;
+  readonly settings: SettingsFiles;
+  /** Pi extensions and packages, until Chord plugins replace them. */
+  readonly piExtensions: PiExtensions;
   readonly record: SessionRecord;
-  readonly sessionsRoot: string;
-  readonly sdk: Pick<PiSdk, "modelRuntime">;
+  /** The session host's store. */
+  readonly store: Store;
 }
 
 export interface ChatPorts {
@@ -55,8 +58,7 @@ export class Chat {
   private readonly file: SessionFile;
   private readonly cwd: string;
 
-  private extensions: LoadedExtensions;
-  private settings: SettingsManager;
+  private piExtensions: SessionExtensions;
   private titled: boolean;
   private activity: SessionActivity | undefined;
 
@@ -64,84 +66,63 @@ export class Chat {
   private commandRunning = false;
   private cancelled = false;
 
-  private constructor(input: {
-    readonly deps: ChatDeps;
-    readonly ports: ChatPorts;
-    readonly file: SessionFile;
-    readonly extensions: LoadedExtensions;
-    readonly settings: SettingsManager;
-  }) {
+  private constructor(input: {readonly deps: ChatDeps; readonly ports: ChatPorts; readonly file: SessionFile; readonly piExtensions: SessionExtensions}) {
     this.deps = input.deps;
     this.ports = input.ports;
     this.file = input.file;
+    this.piExtensions = input.piExtensions;
     this.transcript = input.file.transcript;
-    this.extensions = input.extensions;
-    this.settings = input.settings;
     this.cwd = cwdOf(input.deps.record);
     this.titled = input.deps.record.title !== undefined;
   }
 
   public static async open(deps: ChatDeps, ports: ChatPorts, context: Context): Promise<Chat> {
-    const {id} = deps.record;
-
-    const settings = deps.settings(cwdOf(deps.record));
-    const {extensions, setup} = await Chat.prepare(deps, ports, settings);
+    const cwd = cwdOf(deps.record);
+    // Read when the session opens: an edit to AGENTS.md or a skill shows in a session opened after it.
+    const resources = await deps.resources.load(cwd);
+    const piExtensions = await Chat.loadPiExtensions(deps, ports);
 
     const file = await SessionFile.open(
       {
-        ...setup,
-        sessionId: id,
-        path: join(deps.sessionsRoot, id, "session.sqlite"),
+        cwd,
+        models: deps.modelRuntime,
+        settings: () => deps.settings.for(cwd),
+        images: deps.images,
+        resources: () => resources,
+        extensions: () => [...deps.extensions, ...piExtensions.extensions],
+        sessionId: deps.record.id,
+        store: deps.store,
         checkpoints: deps.checkpointStore,
         onEntriesCommitted: (at) => void ports.report({kind: "entries", at}).catch(() => undefined),
         onReport: (error) => void ports.report({kind: "notice", notice: {level: "warning", message: errorMessage(error, String(error))}}).catch(() => undefined),
       },
       context
     );
-
     try {
-      await extensions.start();
-      return new Chat({deps, ports, file, extensions, settings});
+      await piExtensions.start();
+      return new Chat({deps, ports, file, piExtensions});
     } catch (error) {
       await file.close(withoutAbortSignal(context));
       throw error;
     }
   }
 
-  private static async prepare(deps: ChatDeps, ports: ChatPorts, settings: SettingsManager): Promise<{extensions: LoadedExtensions; setup: SessionFileSetup}> {
-    const cwd = cwdOf(deps.record);
-    const resources = await deps.resourceCache.load(cwd);
-    const extensions = loadExtensions({
-      cwd,
-      resources,
-      modelRuntime: deps.sdk.modelRuntime,
-      report: (notice) => void ports.report({kind: "notice", notice: {level: "warning", ...notice}}).catch(() => undefined),
-    });
-
-    return {
-      extensions,
-      setup: {
-        cwd,
-        modelRuntime: deps.sdk.modelRuntime,
-        settings: () => settings,
-        resources: () => ({contextFiles: resources.contextFiles, skills: resources.skills}),
-        extensions: () => [...deps.extensions, ...extensions.extensions],
-      },
-    };
+  // Pi extensions: loaded per project, their notices reported in the session.
+  private static loadPiExtensions(deps: ChatDeps, ports: ChatPorts): Promise<SessionExtensions> {
+    return deps.piExtensions.forSession(cwdOf(deps.record), (notice) => void ports.report({kind: "notice", notice: {level: "warning", ...notice}}).catch(() => undefined));
   }
 
+  // Pi extensions: an update replaces this session's with the new ones; running work keeps the old code.
   public async reload(): Promise<void> {
-    await this.extensions.stop("reload");
-    this.settings = this.deps.settings(this.cwd);
-    const {extensions, setup} = await Chat.prepare(this.deps, this.ports, this.settings);
-
-    this.file.replaceSetup(setup);
-    this.extensions = extensions;
-    await extensions.start();
+    await this.piExtensions.stop("reload");
+    const piExtensions = await Chat.loadPiExtensions(this.deps, this.ports);
+    this.file.replaceExtensions([...this.deps.extensions, ...piExtensions.extensions]);
+    this.piExtensions = piExtensions;
+    await piExtensions.start();
   }
 
   public async close(context: Context): Promise<void> {
-    await this.extensions.stop("quit");
+    await this.piExtensions.stop("quit");
     await this.file.close(context);
   }
 
@@ -179,18 +160,22 @@ export class Chat {
     if (this.commandRunning) throw new Error(BUSY);
     this.cancelled = false;
 
-    const model = findSelectedModel(this.deps.sdk, input.modelReference);
-    if (!(await this.deps.sdk.modelRuntime.checkAuth(model.provider))) throw new Error(`No API key for ${model.provider}/${model.id}`);
+    const model = findSelectedModel(this.deps.modelRuntime, input.modelReference);
+    if (!(await this.deps.modelRuntime.checkAuth(model.provider))) throw new Error(`No API key for ${model.provider}/${model.id}`);
 
     if (!this.titled) {
       this.titled = true;
-      generateSessionTitle(this.deps.sdk.modelRuntime, {contentParts: input.contentParts, model})
+      generateSessionTitle(this.deps.modelRuntime, {contentParts: input.contentParts, model})
         .then((title) => this.ports.report({kind: "title", title}))
         .catch(() => undefined);
     }
 
-    const message = await prepareSendMessageContext(input, {projectPath: this.cwd, resourceCache: this.deps.resourceCache});
-    const {images, hints} = await preparePromptImages(message.images, {autoResize: this.settings.getImageAutoResize(), model: model as never});
+    const message = await prepareSendMessageContext(input, {projectPath: this.cwd, resources: this.deps.resources});
+    const {images, hints} = await preparePromptImages(message.images, {
+      autoResize: this.deps.settings.for(this.cwd).imageAutoResize,
+      model: model as never,
+      processor: this.deps.images,
+    });
     const text = hints.length > 0 ? `${message.prompt}\n\n${hints.join("\n")}` : message.prompt;
 
     if (this.cancelled) throw new Error("Session was cancelled.");
@@ -282,7 +267,7 @@ export class Chat {
   }
 
   private model(reference: CompactSessionPayload["modelReference"]): SessionModel {
-    const model = findSelectedModel(this.deps.sdk, reference);
+    const model = findSelectedModel(this.deps.modelRuntime, reference);
     return {provider: model.provider, modelId: model.id, thinkingLevel: toPiThinkingLevel(reference.thinkingLevel)};
   }
 

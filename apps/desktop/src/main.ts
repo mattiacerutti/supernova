@@ -99,7 +99,7 @@ async function startDesktop(): Promise<void> {
     server = await startServerProcess({
       entry: app.isPackaged ? join(process.resourcesPath, "server/cli.js") : SUPERNOVA_SERVER_ENTRY,
       execPath: process.execPath,
-      env: {ELECTRON_RUN_AS_NODE: "1", SUPERNOVA_SERVER_DEV: "0"},
+      env: {ELECTRON_RUN_AS_NODE: "1"},
     });
     serverUrl = server.url;
 

@@ -1,7 +1,6 @@
-import type {AssistantMessage, Context} from "@earendil-works/pi-ai";
+import type {AssistantMessage, Context, Models} from "@earendil-works/pi-ai";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {ModelRuntime} from "@earendil-works/pi-coding-agent";
-import type {PiModel} from "@supernova/agent-runtime/pi/sdk";
+import type {PiModel} from "@supernova/agent-runtime/features/providers/contract";
 
 const sessionTitleSystemPrompt = `Generate a concise title for this coding session based on the user's first message.
 
@@ -50,9 +49,9 @@ function titleFromResponse(response: AssistantMessage): string {
 }
 
 export async function generateSessionTitle(
-  modelRuntime: Pick<ModelRuntime, "completeSimple">,
+  models: Pick<Models, "completeSimple">,
   input: {readonly contentParts: readonly UserMessageContentPart[]; readonly model: PiModel}
 ): Promise<string> {
-  const response = await modelRuntime.completeSimple(input.model, sessionTitleContext(input), {maxTokens: sessionTitleMaxTokens});
+  const response = await models.completeSimple(input.model, sessionTitleContext(input), {maxTokens: sessionTitleMaxTokens});
   return titleFromResponse(response);
 }

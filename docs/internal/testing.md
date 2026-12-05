@@ -16,7 +16,8 @@ A user-facing feature needs a behavior test for its main flow and for each failu
 ## Fakes and data
 
 - The model is the only fake: Pi's faux provider in integration tests, the scripted HTTP model in the behavior suite.
-- Use Pi's real `ModelRuntime` with an `InMemoryCredentialStore` and a provider the test defines, and `startServerHost` with the real SDK for resource loading. Do not rebuild them from `vi.fn()` or `{} as`.
+- Use the real `ModelRuntime` (`features/providers/natives/model-runtime.ts`) with the providers a test defines (`createPiTestRuntime({providers})`, `pi-ai`'s `fauxProvider`), over the server's credential table or an `InMemoryCredentialStore`, and `startServerHost` over a temporary data root. Do not rebuild them from `vi.fn()` or `{} as`.
+- A test of the move to stores writes the old layout with `tests/support/old-layout.ts` and starts the server on it, as a user's first start does.
 - Seed history by running turns against the model, not by writing entries.
 - Client tests build chat documents with `packages/web/tests/support/session.ts`, never with cast literals.
 - Client tests and the timeline suite talk to the server they need through `packages/web/tests/support/test-server.ts`: a real Chord server host and session hosts, over memory links, serving the contracts from test facets. `Published` is a value the test changes and the facets serve. Do not fake references or the runtime client.
@@ -26,7 +27,7 @@ A user-facing feature needs a behavior test for its main flow and for each failu
 
 `tests/e2e/harness` owns the system under test. Specs never start processes or write app state.
 
-- Each Playwright worker runs its own production server, scripted model, and `HOME` on free ports. The server reaches the model through Pi's `models.json`.
+- Each Playwright worker runs its own production server, scripted model, and `HOME` on free ports. The server reaches the model through the data root's `models.json`.
 - Script each model turn before the message that causes it: `reply`, `useTools`, `fail`, or `hold`. `model.requests` is what the model received. An unscripted request, or a scripted turn never used, fails the test.
 - Every test gets a fresh project opened through the UI. Set its contents with `test.use({projectFiles, projectGit, projectSkills})`.
 - Locate elements by role, label, or text. A control that has no accessible name is an accessibility bug in the component.

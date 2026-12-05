@@ -1,6 +1,6 @@
 import {defineExtension, defineTool} from "@earendil-works/pi-durable";
 import {Type} from "typebox";
-import type {PromptedTool, SessionExtension} from "@supernova/agent-runtime/features/chat/durable/coding-tools";
+import type {PromptedTool, SessionExtension} from "@supernova/agent-runtime/features/chat/durable/tools";
 import {fetchWebContent} from "@supernova/agent-runtime/features/chat/tools/lib/web-fetch-content";
 import type {FetchWebContentResult} from "@supernova/agent-runtime/features/chat/tools/lib/web-fetch-content";
 

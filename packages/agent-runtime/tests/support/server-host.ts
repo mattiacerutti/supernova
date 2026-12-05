@@ -2,8 +2,8 @@ import type {Host, Link} from "@earendil-works/chord";
 import {createHost, memoryLinkPair} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import type {ServerHostHandle, ServerHostOptions} from "@supernova/agent-runtime/composition/server-host";
-import {startServerHost} from "@supernova/agent-runtime/composition/server-host";
+import type {ServerHostHandle, ServerHostOptions} from "@supernova/agent-runtime/hosts/server";
+import {startServerHost} from "@supernova/agent-runtime/hosts/server";
 
 export interface TestClient {
   readonly host: Host<RuntimePrincipal>;

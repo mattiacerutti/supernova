@@ -1,9 +1,8 @@
 import type {Provider, ProviderAuthType} from "@supernova/contracts/services/providers/schemas";
 import {normalizeAuthSource} from "@supernova/agent-runtime/features/providers/lib/auth-source";
-import type {PiSdk} from "@supernova/agent-runtime/pi/sdk";
+import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
 
-export async function listProviders(sdk: Pick<PiSdk, "modelRuntime">): Promise<readonly Provider[]> {
-  const {modelRuntime} = sdk;
+export async function listProviders(modelRuntime: ModelRuntime): Promise<readonly Provider[]> {
   await modelRuntime.refresh({allowNetwork: false});
   const storedProviderIds = new Set((await modelRuntime.listCredentials()).map((credential) => credential.providerId));
 

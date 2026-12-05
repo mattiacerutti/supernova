@@ -1,51 +1,37 @@
-import type {SettingsManager} from "@earendil-works/pi-coding-agent";
-import {createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition} from "@earendil-works/pi-coding-agent";
-import type {ToolDefinition} from "@earendil-works/pi-coding-agent";
-import type {Extension, ToolRegistration} from "@earendil-works/pi-durable";
+import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import {createBashTool, createEditTool, createReadTool, createWriteTool} from "@earendil-works/pi-durable/tools";
 import {userProcessEnv} from "@supernova/agent-runtime/lib/user-process-env";
+import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
+import type {PromptedTool, ToolPrompt} from "@supernova/agent-runtime/features/chat/durable/tools";
 
-interface ToolPrompt {
-  readonly snippet?: string;
-  readonly guidelines: readonly string[];
-}
+// From Pi's packages/coding-agent/src/core/tools/*.ts at v1.5.1, without bash's PI_* guideline: none are exposed.
+const READ_PROMPT: ToolPrompt = {snippet: "Read file contents", guidelines: ["Use read to examine files instead of cat or sed."]};
+const BASH_PROMPT: ToolPrompt = {snippet: "Execute bash commands (ls, grep, find, etc.)", guidelines: []};
+const EDIT_PROMPT: ToolPrompt = {
+  snippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
+  guidelines: [
+    "Use edit for targeted changes. Batch changes to one file in a single call.",
+    "Each edits[].oldText must exactly and uniquely match the original file. Keep matches short and non-overlapping; merge nearby changes without including large unchanged regions.",
+  ],
+};
+const WRITE_PROMPT: ToolPrompt = {snippet: "Create or overwrite files", guidelines: ["Use write only for new files or complete rewrites."]};
 
-/**
- * The engine has no field for how the prompt describes a tool, so the text rides on the tool. Use the engine's if it
- * adds one.
- */
-export type PromptedTool = ToolRegistration & {readonly prompt: ToolPrompt};
-
-export type SessionExtension = Extension<PromptedTool>;
-
-export function createCodingTools(input: {readonly cwd: string; readonly settings: SettingsManager}): PromptedTool[] {
-  const {cwd, settings} = input;
-
-  const read = createReadToolDefinition(cwd);
-  const bash = createBashToolDefinition(cwd, {exposeSessionEnvironment: false});
-  const edit = createEditToolDefinition(cwd);
-  const write = createWriteToolDefinition(cwd);
-
-  const commandPrefix = settings.getShellCommandPrefix();
-
-  const promptOf = (definition: Pick<ToolDefinition, "promptGuidelines" | "promptSnippet">): ToolPrompt => {
-    return {snippet: definition.promptSnippet, guidelines: definition.promptGuidelines ?? []};
-  };
-
+export function createCodingTools(input: {readonly settings: () => Settings; readonly images: ImageProcessor | undefined}): PromptedTool[] {
   return [
-    {...createReadTool(), prompt: promptOf(read)},
+    {...createReadTool(input.images ? {images: input.images} : undefined), prompt: READ_PROMPT},
     {
       ...createBashTool({
-        commandPrefix,
-        // The engine's default inherits all of process.env; pass the filtered environment instead.
         prepare: (execution) => {
+          const prefix = input.settings().shellCommandPrefix;
+          if (prefix) execution.command = `${prefix}\n${execution.command}`;
+          // The engine's default inherits all of process.env; pass the filtered environment instead.
           execution.env = {...userProcessEnv(), ...execution.env};
           execution.inheritEnv = false;
         },
       }),
-      prompt: promptOf(bash),
+      prompt: BASH_PROMPT,
     },
-    {...createEditTool(), prompt: promptOf(edit)},
-    {...createWriteTool(), prompt: promptOf(write)},
+    {...createEditTool(), prompt: EDIT_PROMPT},
+    {...createWriteTool(), prompt: WRITE_PROMPT},
   ];
 }

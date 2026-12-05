@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  The fast, opinionated development environment for the <a href="https://github.com/earendil-works/pi">Pi coding agent</a>.
+  The fast, opinionated development environment built on <a href="https://github.com/earendil-works/pi">Pi</a>.
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@ Supernova is built for developers who want to move quickly without giving up con
 
 - **Performance first** — A virtualized timeline and streaming UI stay responsive, even in long sessions.
 - **Sleek by design** — A calm, focused interface without the feature sprawl of a general-purpose agent environment.
-- **Pi, not a replacement** — Pi remains the execution engine for models, providers, credentials, sessions, and tools.
+- **Built on Pi** — Pi's libraries run the agent: its engine, tools, providers, and models.
 - **Git-backed navigation** — Move across conversation checkpoints and restore turn-level workspace changes without moving `HEAD` or resetting staged work.
 - **Remote-first** — Supernova is designed to run agents where the code lives and control them from anywhere. Remote access is coming soon.
 
@@ -41,9 +41,9 @@ bun install
 bun run dev:desktop
 ```
 
-## Pi compatibility
+## Configuration
 
-See the [Pi compatibility guide](docs/pi-compatibility.md) for supported settings, skills, extensions, packages, and current limitations.
+See the [configuration guide](docs/configuration.md) for where Supernova keeps its data, the settings, models, instructions and skills it reads, and what it does not support.
 
 ## Development
 
@@ -60,7 +60,7 @@ Supernova is a Bun/Turborepo workspace:
 - `apps/server` — CLI, server, Pi runtime composition, and host capabilities
 - `apps/desktop` — Electron shell
 - `packages/web` — React browser client
-- `packages/agent-runtime` — Pi SDK integration and runtime services
+- `packages/agent-runtime` — Pi integration and runtime services
 - `packages/contracts` — shared RPC contracts
 
 For architecture and development guidance, see [internal documentation](docs/internal/README.md). User guides live in [`docs/`](docs/README.md).
