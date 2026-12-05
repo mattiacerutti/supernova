@@ -1,5 +1,5 @@
-// Trimmed port of Pi's packages/coding-agent/src/core/model-runtime.ts at v1.5.1 (dd30101cf), MIT; tracked (see
-// docs/internal/development.md). Unlike upstream: no virtual models, runtime API keys or OpenRouter per-key catalog.
+// Ported from Pi (packages/coding-agent/src/core/model-runtime.ts, v1.5.1 dd30101cf), trimmed: no virtual models,
+// runtime API keys or OpenRouter per-key catalog.
 import type {
   AnyModel,
   Api,

@@ -1,5 +1,5 @@
-// Ported whole from Pi's packages/coding-agent/src/core/provider-composer.ts at v1.5.1 (dd30101cf), MIT; tracked (see
-// docs/internal/development.md). Its extension layer goes with Pi extensions.
+// Ported from Pi (packages/coding-agent/src/core/provider-composer.ts, v1.5.1 dd30101cf), whole. Its extension layer
+// goes with Pi extensions.
 import {
   type AnyModel,
   type Api,

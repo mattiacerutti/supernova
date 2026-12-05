@@ -1,6 +1,5 @@
-// Ported from Pi's packages/coding-agent/src/core/skills.ts and resource-loader.ts at v1.5.1 (dd30101cf), MIT; tracked
-// (see docs/internal/development.md). Unlike upstream: only the `.agents` locations, CLAUDE.md without AGENTS.md, and real
-// paths through the native realpath.
+// Ported from Pi (packages/coding-agent/src/core/skills.ts and resource-loader.ts, v1.5.1 dd30101cf). Unlike upstream:
+// only the `.agents` locations, CLAUDE.md without AGENTS.md, and real paths through the native realpath.
 import {existsSync, readdirSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {basename, dirname, join, posix, relative, resolve, sep, win32} from "node:path";
 import ignore from "ignore";

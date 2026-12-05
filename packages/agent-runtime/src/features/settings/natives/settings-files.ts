@@ -1,5 +1,5 @@
-// Key names and defaults from Pi's packages/coding-agent/src/core/settings-manager.ts and settings-defaults.ts at
-// v1.5.1 (dd30101cf), MIT; only the keys Supernova reads.
+// Ported from Pi (packages/coding-agent/src/core/settings-manager.ts and settings-defaults.ts, v1.5.1 dd30101cf):
+// key names and defaults, only the keys Supernova reads.
 import {readFileSync, statSync} from "node:fs";
 import {join} from "node:path";
 import type {ModelThinkingLevel, ThinkingBudgets, Transport} from "@earendil-works/pi-ai";

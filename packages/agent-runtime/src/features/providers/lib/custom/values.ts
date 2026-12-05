@@ -1,5 +1,5 @@
-// Ported from Pi's packages/coding-agent/src/core/resolve-config-value.ts at v1.5.1 (dd30101cf), MIT; tracked (see
-// docs/internal/development.md). Unlike upstream, Windows runs `!command` with the platform shell, not Git Bash.
+// Ported from Pi (packages/coding-agent/src/core/resolve-config-value.ts, v1.5.1 dd30101cf). Unlike upstream, Windows
+// runs `!command` with the platform shell, not Git Bash.
 import {execSync} from "node:child_process";
 
 const commandResultCache = new Map<string, string | undefined>();
