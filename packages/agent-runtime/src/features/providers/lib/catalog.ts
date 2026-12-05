@@ -1,5 +1,5 @@
-// Ported from Pi's packages/coding-agent/src/core/remote-catalog-provider.ts at v1.5.1 (dd30101cf), MIT; tracked (see
-// docs/internal/development.md). Unlike upstream, as p3: a catalog never sets a model's endpoint; no OpenRouter catalog.
+// Ported from Pi (packages/coding-agent/src/core/remote-catalog-provider.ts, v1.5.1 dd30101cf). Unlike upstream, as p3:
+// a catalog never sets a model's endpoint; no OpenRouter catalog.
 import type {AnyModel, ModelsStoreEntry, ModelType, Provider} from "@earendil-works/pi-ai";
 import {formatUserAgent, getModelType, isModelType} from "@earendil-works/pi-ai";
 

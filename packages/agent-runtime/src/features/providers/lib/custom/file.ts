@@ -1,5 +1,5 @@
-// Ported from Pi's packages/coding-agent/src/core/model-config.ts at v1.5.1 (dd30101cf), MIT; tracked (see
-// docs/internal/development.md). Objects stay open, as TypeBox's are, so every file Pi accepts loads here too.
+// Ported from Pi (packages/coding-agent/src/core/model-config.ts, v1.5.1 dd30101cf). Objects stay open, as TypeBox's
+// are, so every file Pi accepts loads here too.
 import {readFile} from "node:fs/promises";
 import type {Static} from "@earendil-works/pi-schema";
 import {arr, bool, compile, lit, map, num, obj, opt, str, unknown} from "@earendil-works/pi-schema";

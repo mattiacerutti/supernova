@@ -32,7 +32,7 @@ export function applyHttpProxySettings(httpProxy: string | undefined): void {
   process.env.HTTPS_PROXY ??= proxy;
 }
 
-/** Ported from Pi's packages/coding-agent/src/core/http-dispatcher.ts: without it some provider streams end early. */
+/** Ported from Pi (packages/coding-agent/src/core/http-dispatcher.ts, v1.5.1 dd30101cf): without it some provider streams end early. */
 export function configureHttpDispatcher(timeoutMs: number): void {
   const dispatcher = withUndiciErrorListener(
     new undici.EnvHttpProxyAgent({
