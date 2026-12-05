@@ -7,6 +7,8 @@ import {ProviderCompatSchema} from "@earendil-works/pi-ai/providers/compat-schem
 import {ModelCostSchema, ModelInputLimitsSchema, ModelInputModalitySchema, ModelPromptCacheSchema, ThinkingLevelMapSchema} from "@earendil-works/pi-ai/providers/model-schema";
 import {stripBom, stripJsonComments} from "@supernova/agent-runtime/lib/json-text";
 
+export const MODELS_FILE = "models.json";
+
 const SamplingParamsSchema = map(unknown());
 const SamplingParamsByThinkingLevelSchema = obj(
   {

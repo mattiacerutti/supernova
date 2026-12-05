@@ -3,7 +3,7 @@ import type {AddressInfo} from "node:net";
 import {afterEach, describe, expect, it} from "vitest";
 import type {Provider} from "@earendil-works/pi-ai";
 import {fauxProvider, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
-import {withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/models/remote-catalog";
+import {withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/catalog";
 import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
 
 describe("the pi.dev catalog", () => {

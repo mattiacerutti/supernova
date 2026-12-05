@@ -21,7 +21,7 @@ import type {SessionRow} from "@supernova/agent-runtime/features/sessions/native
 import {SessionRows} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
 import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {resolveProjectPath} from "@supernova/agent-runtime/lib/project-path";
-import {CredentialRows, isCredential} from "@supernova/agent-runtime/features/providers/lib/tables";
+import {CredentialRows, isCredential} from "@supernova/agent-runtime/features/providers/lib/storage";
 
 export const OLD_FOLDER = join("userdata", "agent");
 const OLD_SESSION_FILE = "session.sqlite";
