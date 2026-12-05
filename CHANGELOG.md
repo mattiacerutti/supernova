@@ -6,6 +6,18 @@ All notable changes to Supernova are documented in this file.
 
 ### Breaking Changes
 
+### Added
+
+### Changed
+
+### Fixed
+
+### Removed
+
+## [0.8.0]
+
+### Breaking Changes
+
 - Changed Supernova to run on Pi 1.5.1, which migrates a session's file to its storage format the first time the session opens.
 
 ### Added
@@ -36,8 +48,6 @@ All notable changes to Supernova are documented in this file.
 - Fixed undo sometimes leaving a file unchanged when the agent edited it without changing its size, within a second of the last Git index update. The checkpoint missed the edit, so there was nothing to restore.
 - Fixed the timeline moving what you were reading when a response with reasoning or several messages finished, or when earlier messages loaded.
 - Fixed the timeline jumping or scrolling to the bottom while you were scrolled up and the message box grew, after sending a few messages in the same session.
-
-### Removed
 
 ## [0.7.0]
 
