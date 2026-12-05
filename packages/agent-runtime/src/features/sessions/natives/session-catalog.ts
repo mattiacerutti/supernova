@@ -2,6 +2,7 @@ import type {RowOf, Table, TableOf} from "@earendil-works/chord";
 import {bool, defineTable, json, opt, query, str} from "@earendil-works/chord";
 import {SessionWorktree} from "@supernova/contracts/services/sessions/schemas";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import {resolveProjectPath} from "@supernova/agent-runtime/lib/project-path";
 
 // `Sessions` is the only writer.
 export const SessionRows = defineTable("catalog", {
@@ -31,10 +32,11 @@ export const BY_RECENT = query(SessionRows).orderBy((row) => row.updatedAt, "des
 /** Every row stays live, archived ones too, and each write re-reads them: revisit with per-project windows past ~10k. */
 export const CATALOG_WINDOW = 100_000;
 
+/** Rows hold resolved paths only: lookups compare them as stored. */
 export function toRow(record: SessionRecord): SessionRow {
   return {
     id: record.id,
-    projectPath: record.projectPath,
+    projectPath: resolveProjectPath(record.projectPath),
     ...(record.worktree ? {worktree: record.worktree} : {}),
     ...(record.title !== undefined ? {title: record.title} : {}),
     ...(record.forkedFrom !== undefined ? {forkedFrom: record.forkedFrom} : {}),
