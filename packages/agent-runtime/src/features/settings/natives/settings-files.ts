@@ -28,33 +28,32 @@ const count = (minimum: number) => opt(int({minimum}));
 /** A string ("disabled", or a number) is checked by `parseTimeout`. */
 const timeout = opt(union([num({minimum: 0}), str()]));
 
-/** Open: the file also holds keys Supernova does not read (`packages`, `extensions`). */
+/** Open, its groups too: the keys Supernova reads are checked, Pi's others (`packages`, `images.blockImages`) ignored. */
+const group = <P extends Parameters<typeof obj>[0]>(properties: P) => opt(obj(properties, {open: true}));
 const SettingsSchema = obj(
   {
     defaultProvider: opt(str({minLength: 1})),
     defaultModel: opt(str({minLength: 1})),
     defaultThinkingLevel: opt(ModelThinkingLevelSchema),
     modelThinkingLevels: opt(map(ModelThinkingLevelSchema)),
-    thinkingBudgets: opt(obj({minimal: count(0), low: count(0), medium: count(0), high: count(0)})),
+    thinkingBudgets: group({minimal: count(0), low: count(0), medium: count(0), high: count(0)}),
     transport: opt(StringEnum(TRANSPORTS)),
     steeringMode: opt(StringEnum(QUEUE_MODES)),
     followUpMode: opt(StringEnum(QUEUE_MODES)),
-    compaction: opt(obj({enabled: opt(bool()), reserveTokens: count(1), keepRecentTokens: count(1)})),
-    retry: opt(
-      obj({
-        enabled: opt(bool()),
-        maxRetries: count(0),
-        baseDelayMs: count(0),
-        maxAgentDelayMs: count(0),
-        provider: opt(obj({timeoutMs: count(1), maxRetries: count(0), maxRetryDelayMs: count(0)})),
-      })
-    ),
+    compaction: group({enabled: opt(bool()), reserveTokens: count(1), keepRecentTokens: count(1)}),
+    retry: group({
+      enabled: opt(bool()),
+      maxRetries: count(0),
+      baseDelayMs: count(0),
+      maxAgentDelayMs: count(0),
+      provider: group({timeoutMs: count(1), maxRetries: count(0), maxRetryDelayMs: count(0)}),
+    }),
     httpProxy: opt(str()),
     httpIdleTimeoutMs: timeout,
     websocketConnectTimeoutMs: timeout,
     shellPath: opt(str()),
     shellCommandPrefix: opt(str()),
-    images: opt(obj({autoResize: opt(bool())})),
+    images: group({autoResize: opt(bool())}),
   },
   {open: true}
 );

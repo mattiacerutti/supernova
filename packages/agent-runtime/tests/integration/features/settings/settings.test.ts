@@ -105,15 +105,25 @@ describe("client-safe configuration", () => {
     {name: "a string that is a number", settings: {defaultModel: 42}, key: "defaultModel"},
     {name: "an unknown thinking level", settings: {defaultThinkingLevel: "huge"}, key: "defaultThinkingLevel"},
     {name: "an unknown transport", settings: {transport: "carrier-pigeon"}, key: "transport"},
-    {name: "an unknown key inside a group", settings: {compaction: {enabeld: true}}, key: "compaction"},
   ])("refuses $name at start, naming the key", async ({settings, key}) => {
     await writeFile(globalFile, JSON.stringify(settings));
     expect(() => new SettingsFiles(dataRoot)).toThrow(new RegExp(`Invalid settings: .*${key.replaceAll(".", "\\.")}`));
   });
 
-  it("accepts the keys Supernova does not read", async () => {
-    await writeFile(globalFile, JSON.stringify({packages: ["npm:x"], npmCommand: ["npm"], theme: "dark", compaction: {reserveTokens: 1000}}));
-    expect(new SettingsFiles(dataRoot).current().compactionReserveTokens).toBe(1000);
+  it("accepts the keys Supernova does not read, inside its groups too, as Pi writes them", async () => {
+    await writeFile(
+      globalFile,
+      JSON.stringify({
+        packages: ["npm:x"],
+        npmCommand: ["npm"],
+        theme: "dark",
+        compaction: {reserveTokens: 1000, modelOverrides: {"anthropic/claude": {reserveTokens: 5}}},
+        images: {autoResize: false, blockImages: true},
+        retry: {provider: {maxRetries: 1, someLaterKey: true}},
+      })
+    );
+    const settings = new SettingsFiles(dataRoot).current();
+    expect([settings.compactionReserveTokens, settings.imageAutoResize, settings.providerRetry.maxRetries]).toEqual([1000, false, 1]);
   });
 
   it("merges a project's nested settings over the global ones key by key", async () => {
