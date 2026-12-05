@@ -6,13 +6,14 @@ import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {ExtensionsService} from "@supernova/contracts/services/extensions/services";
 import {ProvidersService} from "@supernova/contracts/services/providers/services";
 import {SessionsService} from "@supernova/contracts/services/sessions/services";
-import {createPiTestRuntime, fauxAssistantMessage} from "@tests/support/test-runtime";
+import {assistantTexts, createPiTestRuntime, waitUntil} from "@tests/support/test-runtime";
 
 /**
  * A provider as Pi packages register one (`pi-provider-kiro`): its own API through `streamSimple`, an OAuth login and
  * an API key from the environment.
  */
 const PROVIDER_EXTENSION = String.raw`
+import {createAssistantMessageEventStream} from "@earendil-works/pi-ai";
 export default function (pi) {
   pi.registerProvider("acme-ext", {
     name: "Acme (extension)",
@@ -26,9 +27,16 @@ export default function (pi) {
       refreshToken: async (credential) => credential,
       getApiKey: (credential) => credential.access,
     },
+    // Its own API, answering with the key it was given, as a provider package's stream does.
     streamSimple: (model, _context, options) => {
-      globalThis.__acmeExtKey = options?.apiKey;
-      return globalThis.__acmeStream(model);
+      const stream = createAssistantMessageEventStream();
+      const message = {role: "assistant", content: [{type: "text", text: "Key: " + options?.apiKey}], api: model.api, provider: model.provider, model: model.id,
+        usage: {input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0}}, stopReason: "stop", timestamp: Date.now()};
+      queueMicrotask(() => {
+        stream.push({type: "start", partial: message});
+        stream.push({type: "done", reason: "stop", message});
+      });
+      return stream;
     },
   });
 }
@@ -56,8 +64,6 @@ describe("providers from Pi extensions", () => {
   it("lists an extension's provider and models once the project's extensions load, and streams through its own API", async () => {
     process.env.ACME_EXT_KEY = "env-key";
     const pi = await runtime();
-    (globalThis as Record<string, unknown>).__acmeStream = (model: unknown) => pi.faux.provider.streamSimple(model as never, {messages: []} as never, undefined);
-    pi.faux.setResponses([fauxAssistantMessage("From the extension.")]);
 
     const sessions = await pi.server.client.get(SessionsService, {clientId: "extension-models"}, context);
     if (sessions.variant !== "owner") throw new Error("The owner's variant did not bind.");
@@ -71,8 +77,7 @@ describe("providers from Pi extensions", () => {
       sessionId: info.id,
       captureCheckpoints: false,
     });
-    expect(JSON.stringify(session.entries.items.at(-1))).toContain("From the extension.");
-    expect((globalThis as Record<string, unknown>).__acmeExtKey).toBe("env-key");
+    expect(assistantTexts(session).at(-1)).toBe("Key: env-key");
   });
 
   it("offers the extension's OAuth login and stores its credential in the server's store", async () => {
@@ -84,19 +89,11 @@ describe("providers from Pi extensions", () => {
     const providers = await pi.server.client.get(ProvidersService, {}, context);
     if (providers.variant !== "owner") throw new Error("The owner's variant did not bind.");
     cleanups.push(async () => providers.release());
-    const waitFor = async <T>(read: () => T | undefined): Promise<T> => {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const value = read();
-        if (value !== undefined) return value;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      throw new Error("Timed out.");
-    };
-    await waitFor(() => providers.providers.value.find((provider) => provider.id === "acme-ext"));
+    await waitUntil(() => expect(providers.providers.value.map((provider) => provider.id)).toContain("acme-ext"));
     const {attemptId} = await providers.start({providerId: "acme-ext", authType: "oauth"}, context);
-    const prompt = await waitFor(() => providers.login.value?.prompt ?? undefined);
-    await providers.answer({attemptId, promptId: prompt.id, value: "token-1"}, context);
-    await waitFor(() => (providers.login.value?.status === "success" ? true : undefined));
+    await waitUntil(() => expect(providers.login.value?.prompt).toBeTruthy());
+    await providers.answer({attemptId, promptId: providers.login.value!.prompt!.id, value: "token-1"}, context);
+    await waitUntil(() => expect(providers.login.value?.status).toBe("success"));
 
     expect(await pi.modelRuntime.listCredentials()).toEqual(expect.arrayContaining([{providerId: "acme-ext", type: "oauth"}]));
   });

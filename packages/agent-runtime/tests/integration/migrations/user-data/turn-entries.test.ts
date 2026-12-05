@@ -1,4 +1,4 @@
-import {existsSync, mkdtempSync} from "node:fs";
+import {existsSync, mkdtempSync, renameSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it} from "vitest";
@@ -7,7 +7,8 @@ import {createModels} from "@earendil-works/pi-ai/models";
 import type {Conversation, JsonObject} from "@earendil-works/pi-durable";
 import {createRegistry, defineDoc, Harness} from "@earendil-works/pi-durable";
 import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
-import {oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
+import {migrateToTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
+import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel, turnContents, undoneContents} from "@tests/support/test-runtime";
 
@@ -54,11 +55,13 @@ describe("a version 1 session file", () => {
   });
 
   // A Pi 1.2.0 file in the layout before stores: the start converts it, then moves it into the session's store.
-  async function opened(build: Parameters<typeof writeVersionOne>[1]) {
+  async function opened(build: Parameters<typeof writeVersionOne>[1], options?: {readonly crashedRewrite?: boolean}) {
     const root = mkdtempSync(join(tmpdir(), "supernova-turn-entries-"));
     const projectPath = mkdtempSync(join(tmpdir(), "supernova-turn-entries-project-")).split(sep).join("/");
     tempDirs.push(root, projectPath);
     await writeVersionOne(oldSessionFile(root, SESSION_ID), build);
+    // Main's rewrite renamed the file aside first; a crash before the second rename left only that one.
+    if (options?.crashedRewrite) renameSync(oldSessionFile(root, SESSION_ID), join(oldFolder(root), "sessions", SESSION_ID, "session.pre-migration.sqlite"));
     const now = new Date().toISOString();
     writeOldCatalog(root, [{id: SESSION_ID, projectPath, title: "Old session", pinned: false, createdAt: now, updatedAt: now}]);
     const pi = await createPiTestRuntime({root});
@@ -122,5 +125,47 @@ describe("a version 1 session file", () => {
     const {session: continued} = await pi.sendMessage({message: "Again", modelReference: selectedModelReference, sessionId: SESSION_ID, captureCheckpoints: false});
     expect(turnContents(continued)).toEqual([[{type: "text", text: "Again"}]]);
     expect(continued.undone.items).toEqual([]);
+  });
+
+  it("moves a root whose sessions are partly rewritten already: each file by its own version", async () => {
+    const root = mkdtempSync(join(tmpdir(), "supernova-mixed-"));
+    const projectPath = mkdtempSync(join(tmpdir(), "supernova-mixed-project-")).split(sep).join("/");
+    tempDirs.push(root, projectPath);
+    await writeVersionOne(oldSessionFile(root, "version-one"), async (_harness, conversation) => {
+      const [id] = await appendTurns(conversation, ["Old format"]);
+      return {branch: conversation.id, turns: turnRecords("version-one", {[id!]: "Old format"})};
+    });
+    // Opened once on main: rewritten in place, its version 1 file kept beside it.
+    await writeVersionOne(oldSessionFile(root, "version-two"), async (_harness, conversation) => {
+      const [id] = await appendTurns(conversation, ["Rewritten on main"]);
+      return {branch: conversation.id, turns: turnRecords("version-two", {[id!]: "Rewritten on main"})};
+    });
+    await migrateToTurnEntries(oldSessionFile(root, "version-two"), ctx);
+    const now = new Date().toISOString();
+    writeOldCatalog(root, [
+      {id: "version-one", projectPath, pinned: false, createdAt: now, updatedAt: now},
+      {id: "version-two", projectPath, pinned: false, createdAt: now, updatedAt: now},
+    ]);
+
+    const pi = await createPiTestRuntime({root});
+    runtimes.push(pi);
+
+    expect(turnContents(await pi.chat.current("version-one"))).toEqual([[{type: "text", text: "Old format"}]]);
+    expect(turnContents(await pi.chat.current("version-two"))).toEqual([[{type: "text", text: "Rewritten on main"}]]);
+  });
+
+  it("moves a session a crash on main left as only its pre-migration file", async () => {
+    const {pi, root} = await opened(
+      async (_harness, conversation) => {
+        const [id] = await appendTurns(conversation, ["Survived the crash"]);
+        return {branch: conversation.id, turns: turnRecords(SESSION_ID, {[id!]: "Survived the crash"})};
+      },
+      {crashedRewrite: true}
+    );
+
+    expect(turnContents(await pi.chat.current(SESSION_ID))).toEqual([[{type: "text", text: "Survived the crash"}]]);
+    // Still the backup, as it was.
+    expect(existsSync(join(oldFolder(root), "sessions", SESSION_ID, "session.pre-migration.sqlite"))).toBe(true);
+    expect(existsSync(oldSessionFile(root, SESSION_ID))).toBe(false);
   });
 });

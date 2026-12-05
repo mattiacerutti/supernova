@@ -12,7 +12,7 @@ import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/
 import {createResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import {SupernovaTools} from "@supernova/agent-runtime/features/chat/tools/web-fetch";
+import {SupernovaTools} from "@supernova/agent-runtime/features/chat/tools/web-fetch/tool";
 import {extensionsFacet} from "@supernova/agent-runtime/features/extensions/facet";
 import {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
 import {foldersFacet} from "@supernova/agent-runtime/features/folders/facet";

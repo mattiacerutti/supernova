@@ -25,6 +25,8 @@ import {CredentialRows, isCredential} from "@supernova/agent-runtime/features/pr
 
 export const OLD_FOLDER = join("userdata", "agent");
 const OLD_SESSION_FILE = "session.sqlite";
+// Main's turn-entries rewrite renamed the file here first: a crash before its second rename left only this one.
+const OLD_SESSION_BACKUP = "session.pre-migration.sqlite";
 const JOURNAL = ["", "-wal", "-shm"];
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const CONFIGURATION_FILES = ["settings.json", "models.json"];
@@ -181,7 +183,7 @@ async function migrateSession(oldRoot: string, work: string, id: string, dryRun:
   // What a crash left of an earlier attempt is built again.
   rmSync(staging, {recursive: true, force: true});
   const copy = join(staging, ".old", OLD_SESSION_FILE);
-  copySqlite(join(oldDir, OLD_SESSION_FILE), copy);
+  copySqlite(oldSessionPath(oldDir)!, copy);
   // The Pi 1.2.0 format first, on the copy: the conversion reads only the current one.
   await migrateToTurnEntries(copy, context);
 
@@ -213,11 +215,15 @@ async function migrateSession(oldRoot: string, work: string, id: string, dryRun:
   return counts;
 }
 
+function oldSessionPath(dir: string): string | undefined {
+  return [OLD_SESSION_FILE, OLD_SESSION_BACKUP].map((name) => join(dir, name)).find((path) => existsSync(path));
+}
+
 function sessionIds(oldRoot: string): string[] {
   const sessions = join(oldRoot, "sessions");
   if (!existsSync(sessions)) return [];
   return readdirSync(sessions, {withFileTypes: true})
-    .filter((entry) => entry.isDirectory() && SESSION_ID.test(entry.name) && existsSync(join(sessions, entry.name, OLD_SESSION_FILE)))
+    .filter((entry) => entry.isDirectory() && SESSION_ID.test(entry.name) && oldSessionPath(join(sessions, entry.name)) !== undefined)
     .map((entry) => entry.name)
     .sort();
 }

@@ -1,7 +1,7 @@
 // Ported from Pi's packages/coding-agent/src/core/system-prompt.ts at v1.5.1, without its section on Pi's own docs.
 import type {PromptInput, PromptSection} from "@earendil-works/pi-durable";
 import {section} from "@earendil-works/pi-durable";
-import type {PromptedTool} from "@supernova/agent-runtime/features/chat/durable/tools";
+import type {PromptedTool} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 import type {ProjectResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {formatSkillsForPrompt} from "@supernova/agent-runtime/features/chat/lib/prompt/discovery";
 

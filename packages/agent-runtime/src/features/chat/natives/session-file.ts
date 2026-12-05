@@ -10,12 +10,12 @@ import type {ForkSeed} from "@supernova/contracts/services/chat/procedures";
 import {CheckpointConflictError, CheckpointInheritedError, CheckpointUncapturedError} from "@supernova/contracts/services/chat/procedures";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
-import type {CheckpointRef, CheckpointStatus, SessionState, TurnCheckpoints, TurnPosition} from "@supernova/agent-runtime/features/chat/durable/session-state";
-import {SessionStateDoc, turnPositions} from "@supernova/agent-runtime/features/chat/durable/session-state";
-import type {SessionExtension} from "@supernova/agent-runtime/features/chat/durable/tools";
-import {createCodingTools} from "@supernova/agent-runtime/features/chat/durable/coding-tools";
-import {harnessModels, harnessSettings} from "@supernova/agent-runtime/features/chat/durable/harness-settings";
-import {getConversation, getConversationView, getEntries, getFirstEntryId, getLastEntryId, getLastTurn, getState} from "@supernova/agent-runtime/features/chat/durable/reads";
+import type {CheckpointRef, CheckpointStatus, SessionState, TurnCheckpoints, TurnPosition} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {SessionStateDoc, turnPositions} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
+import {createCodingTools} from "@supernova/agent-runtime/features/chat/tools/coding";
+import {engineModels, engineSettings} from "@supernova/agent-runtime/features/chat/lib/engine-settings";
+import {getConversation, getConversationView, getEntries, getFirstEntryId, getLastEntryId, getLastTurn, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import type {PromptResources} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
@@ -92,9 +92,9 @@ export class SessionFile {
     const harness = await HarnessFactory.open(
       await durableStorage(input.store, context),
       {
-        models: harnessModels({models: input.models, settings: input.settings}),
+        models: engineModels({models: input.models, settings: input.settings}),
         registry,
-        settings: harnessSettings(input.settings),
+        settings: engineSettings(input.settings),
         env: () => env,
         onReport: input.onReport,
       },

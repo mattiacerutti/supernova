@@ -17,9 +17,9 @@ import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/sto
 import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
 import type {ModelTables} from "@supernova/agent-runtime/features/providers/natives/model-tables";
 import type {SettingsData} from "@supernova/agent-runtime/features/settings/natives/settings-files";
-import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
 import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
 import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusStore} from "@supernova/agent-runtime/features/sessions/contract";

@@ -7,8 +7,8 @@ import {AgentDoc, createRegistry, Harness, ROOT_CONVERSATION_ID, UsageDoc} from 
 import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
-import type {CheckpointRef, SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/durable/session-state";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import type {CheckpointRef, SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 
 interface OldTurnRecord extends TurnCheckpoints {
   readonly contentParts: UserMessageContentPart[];

@@ -99,10 +99,19 @@ describe("client-safe configuration", () => {
     expect(JSON.stringify(error)).not.toContain("private");
   });
 
-  it("rejects a key Supernova reads with the wrong type, naming the key, and accepts keys it does not read", async () => {
-    await writeFile(globalFile, JSON.stringify({compaction: true, retry: {provider: {maxRetries: -1}}}));
-    expect(() => new SettingsFiles(dataRoot)).toThrow(/compaction: .*retry\.provider\.maxRetries: /);
+  it.each([
+    {name: "a group that is not an object", settings: {compaction: true}, key: "compaction"},
+    {name: "a count below its bound", settings: {retry: {provider: {maxRetries: -1}}}, key: "retry.provider.maxRetries"},
+    {name: "a string that is a number", settings: {defaultModel: 42}, key: "defaultModel"},
+    {name: "an unknown thinking level", settings: {defaultThinkingLevel: "huge"}, key: "defaultThinkingLevel"},
+    {name: "an unknown transport", settings: {transport: "carrier-pigeon"}, key: "transport"},
+    {name: "an unknown key inside a group", settings: {compaction: {enabeld: true}}, key: "compaction"},
+  ])("refuses $name at start, naming the key", async ({settings, key}) => {
+    await writeFile(globalFile, JSON.stringify(settings));
+    expect(() => new SettingsFiles(dataRoot)).toThrow(new RegExp(`Invalid settings: .*${key.replaceAll(".", "\\.")}`));
+  });
 
+  it("accepts the keys Supernova does not read", async () => {
     await writeFile(globalFile, JSON.stringify({packages: ["npm:x"], npmCommand: ["npm"], theme: "dark", compaction: {reserveTokens: 1000}}));
     expect(new SettingsFiles(dataRoot).current().compactionReserveTokens).toBe(1000);
   });

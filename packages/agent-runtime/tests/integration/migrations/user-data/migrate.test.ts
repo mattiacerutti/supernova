@@ -9,7 +9,7 @@ import {createRegistry, Harness} from "@earendil-works/pi-durable";
 import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
 import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/migrate";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/durable/session-state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {cleanupTempDirs} from "@tests/support/async";
 import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel, turnContents} from "@tests/support/test-runtime";
