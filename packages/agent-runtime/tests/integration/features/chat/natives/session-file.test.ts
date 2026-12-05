@@ -7,7 +7,7 @@ import {afterEach, describe, expect, it} from "vitest";
 import type {SessionFileSetup} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/chat-document";
+import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";

@@ -61,12 +61,12 @@ features/<name>/
   facet.ts      every host.serve of the feature: its stores, its other local objects, its remote services
   natives/      the stateful classes its stores open, one per file, named for the thing
   <name>.ts     plain functions, when the feature's logic needs no class (`workspace.ts`, `folders.ts`)
-  lib/          plain helpers, by topic in subfolders when they grow (`lib/checkpoints/`)
+  lib/          plain helpers, in subfolders named for what they serve (`lib/checkpoints/`, `lib/prompt/`)
   operations/   multi-step work, one (input, deps, ctx) function per file
-  tools/        Durable tools the feature contributes
+  tools/        the engine tools the feature contributes, a folder per tool once it has helpers (`tools/web-fetch/`)
 ```
 
-Nothing else sits at a feature root.
+Nothing else sits at a feature root. Do not name a folder for a library (`durable/`) or for its kind (`helpers/`, `lib/` inside `tools/`): a path should read as what it holds, `chat/lib/prompt/resources.ts` as the chat's prompt resources. Inside a folder, a file's name does not repeat the folder's (`transcript/document.ts`, not `transcript/chat-document.ts`).
 
 **A native** is a stateful class: `Sessions`, `SessionStatus`, `Chat`, `Terminals`, `TerminalProcess`, `Logins`. Exactly one store opens each with `self.open` and closes it; nobody else calls `new` on it. The exception is a per-process instance (`ModelRuntime`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`): `hosts/server.ts` creates it once, and features read it through its owner's registry. A feature without state is plain functions (`Workspace`, `Folders` and the settings screen's `getConfiguration` are). The store passes the class what it needs from other objects, as `self.get` references or values read from registries. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
 
@@ -142,7 +142,7 @@ The chat has three natives, split by who writes:
 - `Transcript` reads what the timeline shows and writes nothing. It `follow`s the state with Durable's view of the current conversation from its newest turns and the drawer's first page of undone turns, reads the context usage at the conversation's end (`contextUsage`), and older pages from storage (`loadHistory`). `SessionFile` creates it with a read-only harness.
 - `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the busy guard, the title, message preparation, extensions, reports to the server).
 
-Keep workspace recovery in `FileCheckpointStore` and `chat/lib/checkpoints/` (`SessionFile` calls it), and Supernova's tools in `chat/tools/`. Native engine tools do not go through the old-SDK bridge. Undo, redo, and revert must share the restore-then-show path; see [Checkpoint system](checkpoint-system.md).
+Keep workspace recovery in `FileCheckpointStore` and `chat/lib/checkpoints/` (`SessionFile` calls it), the session's persisted state and its reads in `chat/lib/storage/`, and the engine's tools in `chat/tools/`. Native engine tools do not go through the old-SDK bridge. Undo, redo, and revert must share the restore-then-show path; see [Checkpoint system](checkpoint-system.md).
 
 ## Testing
 

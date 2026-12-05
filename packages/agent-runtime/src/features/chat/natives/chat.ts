@@ -1,6 +1,7 @@
 import type {Store} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
+import type {ImageContent, ModelThinkingLevel} from "@earendil-works/pi-ai";
 import type {LiveState} from "@earendil-works/pi-durable";
 import type {
   CompactSessionPayload,
@@ -12,23 +13,23 @@ import type {
   SendMessagePayload,
   UndoCheckpointPayload,
 } from "@supernova/contracts/services/chat/procedures";
+import type {UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/sessions/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
 import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {ModelRuntime, PiModel} from "@supernova/agent-runtime/features/providers/contract";
 import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/contract";
+import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
-import {prepareSendMessageContext} from "@supernova/agent-runtime/features/chat/lib/send-message-context";
 import {generateSessionTitle} from "@supernova/agent-runtime/features/chat/lib/session-title";
-import {preparePromptImages} from "@supernova/agent-runtime/features/chat/lib/user-message/prompt-images";
+import {prepareImages} from "@supernova/agent-runtime/features/chat/lib/user-message/images";
+import {messageText} from "@supernova/agent-runtime/features/chat/lib/user-message/text";
 import type {SessionModel} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import type {PiExtensions, SessionExtensions} from "@supernova/agent-runtime/features/extensions/contract";
-import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript/history-page";
+import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
-import {findSelectedModel} from "@supernova/agent-runtime/features/chat/lib/selected-model";
-import {toPiThinkingLevel} from "@supernova/agent-runtime/features/chat/lib/thinking-levels";
 
 export interface ChatDeps extends ChatRuntime {
   readonly modelRuntime: ModelRuntime;
@@ -45,6 +46,24 @@ export interface ChatPorts {
 }
 
 const BUSY = "Session already has active work.";
+const PI_THINKING_LEVELS = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"] satisfies ModelThinkingLevel[]);
+
+function toPiThinkingLevel(value: string | undefined): ModelThinkingLevel {
+  return value && PI_THINKING_LEVELS.has(value) ? (value as ModelThinkingLevel) : "off";
+}
+
+/** The full catalog, not the availability snapshot, which lags provider registration: credentials are checked at send. */
+function findSelectedModel(modelRuntime: ModelRuntime, modelReference: ModelReference): PiModel {
+  const model = modelRuntime.getModel(modelReference.providerId, modelReference.id);
+  if (!model) throw new Error("Selected model is not available.");
+  return model;
+}
+
+function imagesOf(contentParts: readonly UserMessageContentPart[]): ImageContent[] {
+  return contentParts
+    .filter((part): part is UserMessageAttachmentPart => part.type === "attachment" && part.kind === "image" && Boolean(part.contentBase64))
+    .map((part) => ({data: part.contentBase64 ?? "", mimeType: part.mime, type: "image"}));
+}
 
 function cwdOf(record: SessionRecord): string {
   return record.worktree?.path ?? record.projectPath;
@@ -170,13 +189,15 @@ export class Chat {
         .catch(() => undefined);
     }
 
-    const message = await prepareSendMessageContext(input, {projectPath: this.cwd, resources: this.deps.resources});
-    const {images, hints} = await preparePromptImages(message.images, {
+    const prompt = await messageText({contentParts: input.contentParts, projectPath: this.cwd, resources: this.deps.resources});
+    // Kept without their bytes: images are shown from the entry's content, other attachments are in the text.
+    const contentParts = input.contentParts.map((part) => (part.type === "attachment" ? {...part, contentBase64: undefined} : part));
+    const {images, hints} = await prepareImages(imagesOf(input.contentParts), {
       autoResize: this.deps.settings.for(this.cwd).imageAutoResize,
       model: model as never,
       processor: this.deps.images,
     });
-    const text = hints.length > 0 ? `${message.prompt}\n\n${hints.join("\n")}` : message.prompt;
+    const text = hints.length > 0 ? `${prompt}\n\n${hints.join("\n")}` : prompt;
 
     if (this.cancelled) throw new Error("Session was cancelled.");
 
@@ -184,7 +205,7 @@ export class Chat {
     const sent = await this.file.send(
       {
         content: images.length > 0 ? [{type: "text", text}, ...images] : text,
-        contentParts: message.contentParts,
+        contentParts,
         captureCheckpoint: input.captureCheckpoints ?? true,
         model: {provider: model.provider, modelId: model.id, thinkingLevel: toPiThinkingLevel(input.modelReference.thinkingLevel)},
       },

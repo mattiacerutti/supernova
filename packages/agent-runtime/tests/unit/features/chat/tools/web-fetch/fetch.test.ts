@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {fetchWebContent, MAX_RESPONSE_BYTES, MAX_TIMEOUT_SECONDS} from "@supernova/agent-runtime/features/chat/tools/lib/web-fetch-content";
+import {fetchWebContent, MAX_RESPONSE_BYTES, MAX_TIMEOUT_SECONDS} from "@supernova/agent-runtime/features/chat/tools/web-fetch/fetch";
 
 function response(body: BodyInit, init?: ResponseInit): Response {
   return new Response(body, init);

@@ -15,7 +15,7 @@ import {
   verifyCheckpointRef,
 } from "@supernova/agent-runtime/features/chat/lib/checkpoints/shadow-repository";
 import type {RepositoryCheckpointState, RepositoryRestorePlan} from "@supernova/agent-runtime/features/chat/lib/checkpoints/shadow-repository";
-import {checkpointRefName, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/checkpoint-keys";
+import {checkpointRefName, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/ref-names";
 import {isWithin} from "@supernova/agent-runtime/features/chat/lib/checkpoints/git-paths";
 
 const HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;

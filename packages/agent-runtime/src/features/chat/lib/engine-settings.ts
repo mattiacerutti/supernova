@@ -6,7 +6,7 @@ import type {Settings} from "@supernova/agent-runtime/features/settings/contract
 const DISABLED_TIMEOUT_MS = 2_147_483_647;
 
 /** Getters read `settings()` on every use, so a settings change applies to the next request. */
-export function harnessSettings(settings: () => Settings): HarnessSettings {
+export function engineSettings(settings: () => Settings): HarnessSettings {
   return {
     get stream() {
       const source = settings();
@@ -51,7 +51,7 @@ function requestOptions(settings: Settings): ModelsSimpleStreamOptions {
   };
 }
 
-export function harnessModels(input: {readonly models: Models; readonly settings: () => Settings}): Models {
+export function engineModels(input: {readonly models: Models; readonly settings: () => Settings}): Models {
   const {models, settings} = input;
   return new Proxy(models, {
     get(target, property, receiver) {

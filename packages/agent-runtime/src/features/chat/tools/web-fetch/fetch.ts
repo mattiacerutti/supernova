@@ -1,4 +1,4 @@
-import {convertHtmlToMarkdown, extractTextFromHtml} from "@supernova/agent-runtime/features/chat/tools/lib/html-content";
+import {convertHtmlToMarkdown, extractTextFromHtml} from "@supernova/agent-runtime/features/chat/tools/web-fetch/html";
 
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_TIMEOUT_SECONDS = 30;

@@ -18,7 +18,7 @@ function limitsOf(model: Model<never> | undefined): ImageLimits {
  * The images of a message as the model takes them: through the engine's image processor, which converts formats
  * providers do not take inline and fits the model's limits. The hints tell the model what changed, as Pi's do.
  */
-export async function preparePromptImages(
+export async function prepareImages(
   images: readonly ImageContent[],
   options: {readonly autoResize: boolean; readonly model: Model<never> | undefined; readonly processor: ImageProcessor | undefined}
 ): Promise<{readonly images: ImageContent[]; readonly hints: string[]}> {

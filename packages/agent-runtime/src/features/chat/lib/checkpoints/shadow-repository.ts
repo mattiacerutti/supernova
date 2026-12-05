@@ -25,7 +25,7 @@ import {
   writeTree,
 } from "@supernova/agent-runtime/features/chat/lib/checkpoints/git-commands";
 import type {GitObjectFormat, GitTarget} from "@supernova/agent-runtime/features/chat/lib/checkpoints/git-commands";
-import {checkpointRefName, checkpointSessionRefPrefix, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/checkpoint-keys";
+import {checkpointRefName, checkpointSessionRefPrefix, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/ref-names";
 import {isExcludedPath, isWithin, slashPath, topmostPaths, validateGitPath} from "@supernova/agent-runtime/features/chat/lib/checkpoints/git-paths";
 
 const MAX_UNTRACKED_FILE_BYTES = 2 * 1024 * 1024;

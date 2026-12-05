@@ -168,6 +168,44 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
     expect(await sessions.search({text: "login", projectPaths: [], limit: 10})).toEqual({sessions: [], nextCursor: null});
   });
 
+  it.each([
+    {name: "is case-insensitive", text: "LOGIN", expected: ["b", "a"]},
+    {name: "treats `%` and `_` as themselves, as the old catalog's escaped LIKE did", text: "0% done_", expected: ["c"]},
+    {name: "matches a lone `%` only where the title holds one", text: "%", expected: ["c"]},
+    {name: "lists every unarchived session for an empty query, newest first", text: "", expected: ["d", "b", "c", "a"]},
+  ])("search $name", async ({text, expected}) => {
+    const {sessions} = await sessionsWith([
+      record({id: "a", title: "Fix the Login bug", updatedAt: "2026-01-01T00:00:00.000Z"}),
+      record({id: "b", title: "login page", projectPath: "/other", updatedAt: "2026-01-03T00:00:00.000Z"}),
+      record({id: "c", title: "100% done_now", updatedAt: "2026-01-02T00:00:00.000Z"}),
+      record({id: "d", title: "Unrelated", updatedAt: "2026-01-04T00:00:00.000Z"}),
+      record({id: "e", title: "login archived", archivedAt: "2026-01-05T00:00:00.000Z"}),
+      record({id: "f", title: "login elsewhere", projectPath: "/ignored"}),
+    ]);
+    const found = await sessions.search({text, projectPaths: ["/workspace", "/other"], limit: 10});
+    expect(found.sessions.map((session) => session.id)).toEqual(expected);
+  });
+
+  it.runIf(process.platform === "win32").each([
+    {stored: "C:\\Users\\Alice\\app", requested: "C:/Users/Alice/app"},
+    {stored: "C:/Users/Alice/app", requested: "C:\\Users\\Alice\\app"},
+    {stored: "C:\\Users/Alice\\app", requested: "C:/Users/Alice/app"},
+    {stored: "C:/Users/Alice/app/./src/..", requested: "C:/Users/Alice/app/"},
+    {stored: "\\\\server\\share\\app", requested: "//server/share/app"},
+    {stored: "//server/share/app", requested: "\\\\server\\share\\app"},
+  ])("matches Windows project separators: $stored → $requested", async ({stored, requested}) => {
+    const {sessions} = await sessionsWith([record({projectPath: stored, title: "Old session"}), record({id: "other", projectPath: `${stored}-other`, title: "Old session"})]);
+    expect((await listProject(sessions, requested, 5)).items.map((session) => session.id)).toEqual(["session-1"]);
+    expect((await sessions.search({text: "Old", projectPaths: [requested], limit: 5})).sessions.map((session) => session.id)).toEqual(["session-1"]);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps literal backslashes in POSIX project names distinct from separators", async () => {
+    const {sessions} = await sessionsWith([record({projectPath: "/workspace/a\\b", title: "Backslash"})]);
+    expect((await listProject(sessions, "/workspace/a\\b", 5)).items.map((session) => session.id)).toEqual(["session-1"]);
+    expect((await listProject(sessions, "/workspace/a/b", 5)).items).toEqual([]);
+    expect((await sessions.search({text: "Backslash", projectPaths: ["/workspace/a/b"], limit: 5})).sessions).toEqual([]);
+  });
+
   it("pins and unpins a session without changing its activity time", async () => {
     const {sessions, store} = await sessionsWith([record({id: "newer", updatedAt: "2026-01-02T00:00:00.000Z"}), record({id: "older"})]);
     const order = async () => (await listProject(sessions, "/workspace", 10)).items.map((session) => session.id);

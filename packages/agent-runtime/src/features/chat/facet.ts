@@ -5,7 +5,7 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
-import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/chat-document";
+import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {ChatNative, ChatRuntimeNative, ChatStore, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";

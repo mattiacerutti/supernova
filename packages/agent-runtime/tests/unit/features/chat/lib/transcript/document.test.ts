@@ -5,10 +5,10 @@ import type {EntryRecord} from "@earendil-works/pi-durable";
 import {ChatDocument, USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import {describe, expect, it} from "vitest";
 import type {ConversationId, ConversationView} from "@earendil-works/pi-durable";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/durable/session-state";
-import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/chat-document";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {estimateContextUsage} from "@supernova/agent-runtime/features/chat/lib/transcript/context-usage";
-import {historyPage} from "@supernova/agent-runtime/features/chat/lib/transcript/history-page";
+import {historyPage} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
 
 function turnEntry(id: number, turnIndex: number, text = ""): EntryRecord {
   const data = {contentParts: [{type: "text", text}], turnIndex};

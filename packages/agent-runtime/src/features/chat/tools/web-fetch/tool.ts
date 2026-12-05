@@ -1,8 +1,8 @@
 import {defineExtension, defineTool} from "@earendil-works/pi-durable";
 import {Type} from "typebox";
-import type {PromptedTool, SessionExtension} from "@supernova/agent-runtime/features/chat/durable/tools";
-import {fetchWebContent} from "@supernova/agent-runtime/features/chat/tools/lib/web-fetch-content";
-import type {FetchWebContentResult} from "@supernova/agent-runtime/features/chat/tools/lib/web-fetch-content";
+import type {PromptedTool, SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
+import {fetchWebContent} from "@supernova/agent-runtime/features/chat/tools/web-fetch/fetch";
+import type {FetchWebContentResult} from "@supernova/agent-runtime/features/chat/tools/web-fetch/fetch";
 
 const parameters = Type.Object({
   format: Type.Optional(

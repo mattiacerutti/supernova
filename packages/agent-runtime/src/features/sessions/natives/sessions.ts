@@ -165,7 +165,7 @@ export class Sessions {
     const after = input.cursor === undefined ? undefined : decodeCursor(input.cursor);
     const query = input.text.trim().toLowerCase();
     const projects = new Set(input.projectPaths.map(resolveProjectPath));
-    // As the old catalog's LIKE: case-insensitive for ASCII only.
+    // A plain substring: `%` and `_` match themselves, as in the old catalog's escaped LIKE.
     const records = [...this.records().values()]
       .filter((record) => record.archivedAt === undefined && projects.has(record.projectPath) && (record.title ?? "").toLowerCase().includes(query))
       .sort(compareRecent)

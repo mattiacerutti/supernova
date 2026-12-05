@@ -2,7 +2,7 @@ import {test, expect} from "bun:test";
 import {fork} from "node:child_process";
 import {once} from "node:events";
 import {connect} from "node:net";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {resolve, join} from "node:path";
 import {startServerProcess} from "@/process";
@@ -134,6 +134,24 @@ test("a second server on the same data root is refused without disturbing the fi
   const next = await startServerProcess({entry, ...runtime, env});
   await next.close();
   await rm(home, {recursive: true, force: true});
+}, 30_000);
+
+test("an invalid settings.json stops the start, naming the file and the key", async () => {
+  const home = await mkdtemp(join(tmpdir(), "supernova-invalid-settings-"));
+  await writeFile(join(home, "settings.json"), JSON.stringify({compaction: true}));
+  const child = fork(entry, ["--host", "127.0.0.1", "--port", "0"], {...runtime, silent: true, env: {...process.env, SUPERNOVA_HOME: home, PI_OFFLINE: "1"}});
+  let stderr = "";
+  child.stderr?.on("data", (chunk) => {
+    stderr += String(chunk);
+  });
+  try {
+    const [code] = await once(child, "exit");
+    expect(code).toBe(1);
+    expect(stderr).toContain("Invalid settings: compaction");
+  } finally {
+    child.kill("SIGKILL");
+    await rm(home, {recursive: true, force: true});
+  }
 }, 30_000);
 
 test("a server started after its predecessor was killed takes over its data root", async () => {

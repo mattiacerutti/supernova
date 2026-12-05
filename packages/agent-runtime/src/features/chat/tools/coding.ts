@@ -2,7 +2,7 @@ import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import {createBashTool, createEditTool, createReadTool, createWriteTool} from "@earendil-works/pi-durable/tools";
 import {userProcessEnv} from "@supernova/agent-runtime/lib/user-process-env";
 import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
-import type {PromptedTool, ToolPrompt} from "@supernova/agent-runtime/features/chat/durable/tools";
+import type {PromptedTool, ToolPrompt} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 
 // From Pi's packages/coding-agent/src/core/tools/*.ts at v1.5.1, without bash's PI_* guideline: none are exposed.
 const READ_PROMPT: ToolPrompt = {snippet: "Read file contents", guidelines: ["Use read to examine files instead of cat or sed."]};

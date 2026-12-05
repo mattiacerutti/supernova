@@ -1,6 +1,15 @@
 import type {UserMessageAttachmentPart, UserMessageContentPart, UserMessageReferencePart} from "@supernova/contracts/services/chat/schemas";
 import type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
-import {contentFromParts} from "@supernova/agent-runtime/features/chat/lib/user-message/content-parts";
+
+function contentFromParts(contentParts: readonly UserMessageContentPart[]): string {
+  return contentParts
+    .map((part) => {
+      if (part.type === "text") return part.text;
+      if (part.type === "reference") return part.value;
+      return "";
+    })
+    .join("");
+}
 
 function escapeXml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
@@ -47,7 +56,7 @@ async function skillBlocks(input: {contentParts: readonly UserMessageContentPart
   return blocks;
 }
 
-export async function buildPrompt(input: {contentParts: readonly UserMessageContentPart[]; projectPath: string; resources: Resources}): Promise<string> {
+export async function messageText(input: {contentParts: readonly UserMessageContentPart[]; projectPath: string; resources: Resources}): Promise<string> {
   const content = contentFromParts(input.contentParts);
 
   const skills = await skillBlocks(input);
