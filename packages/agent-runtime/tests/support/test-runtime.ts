@@ -15,7 +15,7 @@ import {createModels} from "@earendil-works/pi-ai/models";
 import {createRegistry, Harness} from "@earendil-works/pi-durable";
 import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/store";
 import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-import type {ModelTables} from "@supernova/agent-runtime/features/providers/natives/model-tables";
+import type {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
 import type {SettingsData} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
@@ -163,7 +163,7 @@ export async function createPiTestRuntime(input?: {
   // A test stubs `titles.next` to change the generated title or make it fail.
   const titles = {next: async (): Promise<string> => "Generated title"};
   let modelRuntime: ModelRuntime | undefined;
-  const modelRuntimeOf = (modelTables: ModelTables): ModelRuntime => {
+  const modelRuntimeOf = (modelTables: StoredModels): ModelRuntime => {
     const runtime = new ModelRuntime({
       credentials: modelTables.credentials,
       modelsStore: new InMemoryModelsStore(),

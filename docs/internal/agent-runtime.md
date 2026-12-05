@@ -134,9 +134,9 @@ The built-in features are facets that ship and update with the app; nothing relo
 
 `@earendil-works/pi-durable` runs agents and supplies the coding tools and the image processor; `@earendil-works/pi-ai` supplies providers, sign-in flows, request auth and the built-in models. Each feature uses them directly for its own domain: chat the engine, providers the models. What Supernova needed from Pi's application layer is ported into the feature that owns it, and each ported file names its upstream file and commit ([Development](development.md#ported-pi-code)).
 
-The one exception is Pi extensions and packages, which Chord plugins will replace: `features/extensions/` loads, bridges and updates them, and is the only code that imports `@earendil-works/pi-coding-agent`. Removing them is deleting that feature, `ExtensionsService` and the Settings group, every line marked "Pi extensions" (`Chat`, `SessionHosts.reload`, `Sessions.listModels`, `hosts/`), `registerExtensionProvider` and the extension layer of `provider-composer.ts`.
+The one exception is Pi extensions and packages, which Chord plugins will replace: `features/extensions/` loads, bridges and updates them, and is the only code that imports `@earendil-works/pi-coding-agent`. Removing them is deleting that feature, `ExtensionsService` and the Settings group, every line marked "Pi extensions" (`Chat`, `SessionHosts.reload`, `Sessions.listModels`, `hosts/`), `registerExtensionProvider` and the extension layer of `providers/lib/custom/apply.ts`.
 
-The process's models are made before any host, but credentials and the catalog cache are tables of the server's store, which belong to an object of the server's host: `ProvidersData` attaches them to the `ModelTables` bridge once its object is live, and the models forward to it.
+The process's models are made before any host, but credentials and the catalog cache are tables of the server's store, which belong to an object of the server's host: `ProvidersData` attaches them to `StoredModels` (`providers/lib/storage.ts`) once its object is live, and the models forward to it.
 
 Values that hold Pi types keep the `Pi` prefix (`PiModel`, `PiExtensions`) so the reader knows which side of the boundary they are on.
 

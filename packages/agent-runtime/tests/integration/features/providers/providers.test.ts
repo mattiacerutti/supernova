@@ -11,7 +11,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {afterEach, describe, expect, it} from "vitest";
 import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-import type {ModelTables} from "@supernova/agent-runtime/features/providers/natives/model-tables";
+import type {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
 import {waitUntil} from "@tests/support/async";
 import {startTestServerHost} from "@tests/support/server-host";
 
@@ -84,7 +84,7 @@ describe("provider authentication over the wire", () => {
   async function connect(scripts: Parameters<typeof acmeProviders>[0] = {}) {
     const root = await mkdtemp(join(tmpdir(), "supernova-providers-"));
     let modelRuntime!: ModelRuntime;
-    const runtimeOf = (modelTables: ModelTables) => {
+    const runtimeOf = (modelTables: StoredModels) => {
       modelRuntime = new ModelRuntime({credentials: modelTables.credentials, modelsStore: new InMemoryModelsStore(), providers: acmeProviders(scripts), allowNetwork: false});
       return modelRuntime;
     };

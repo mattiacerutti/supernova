@@ -44,11 +44,11 @@ bun run test:timeline  # timeline visual, only after timeline changes
 
 ## Ported Pi code
 
-Supernova depends on Pi's coding agent only to load Pi extensions (`features/extensions/`), which Chord plugins will replace. Elsewhere, where it needs what that package does, it ports the code into the feature that owns it: `models.json` (`providers/lib/models/model-config.ts`, `provider-composer.ts`, `config-value.ts`), the model runtime (`providers/natives/model-runtime.ts`), the pi.dev catalog (`providers/lib/models/remote-catalog.ts`), the HTTP dispatcher (`providers/lib/http-dispatcher.ts`), settings (`settings/natives/settings-files.ts`), skill and instruction discovery (`chat/lib/prompt/discovery.ts`), the system prompt (`chat/lib/prompt/system-prompt.ts`), and the coding tools' prompt text (`chat/tools/coding.ts`). Each file's header names its upstream file, the Pi version and commit it matches, and what it leaves out.
+Supernova depends on Pi's coding agent only to load Pi extensions (`features/extensions/`), which Chord plugins will replace. Elsewhere, where it needs what that package does, it ports the code into the feature that owns it: the user's providers and models in `models.json` (`providers/lib/custom/`), the model runtime (`providers/natives/model-runtime.ts`), the pi.dev catalog (`providers/lib/catalog.ts`), the HTTP dispatcher (`lib/http.ts`), settings (`settings/natives/settings-files.ts`), skill and instruction discovery (`chat/lib/prompt/discovery.ts`), the system prompt (`chat/lib/prompt/system-prompt.ts`), and the coding tools' prompt text (`chat/tools/coding.ts`). A port is named for what it does here, not after its upstream file: each file's header names its upstream file, the Pi version and commit it matches, and what it leaves out.
 
 The ported code tracks upstream. When you bump `@earendil-works/pi-ai` and `@earendil-works/pi-durable`:
 
-1. In `.context/pi`, diff each upstream file between the recorded tag and the new one: `git diff v1.5.1 v<new> -- packages/coding-agent/src/core/model-config.ts`, and so on for each header.
+1. List the ports with `grep -rl "packages/coding-agent/src" packages/agent-runtime/src`: every header names its upstream path. In `.context/pi`, diff the upstream file each header names between the recorded tag and the new one: `git diff v1.5.1 v<new> -- packages/coding-agent/src/core/model-config.ts`, and so on.
 2. Port the changes that apply, leaving out what each header says is left out, and move the headers' version and commit.
 3. Run the suites; `models.json` behavior is covered by `tests/integration/features/providers/`.
 

@@ -44,19 +44,17 @@ import type {
 } from "@earendil-works/pi-ai";
 import {createModels} from "@earendil-works/pi-ai";
 import {builtinProviders, getBuiltinModelDataGeneratedAt, radiusProvider} from "@earendil-works/pi-ai/providers/all";
-import {ModelConfig} from "@supernova/agent-runtime/features/providers/lib/models/model-config";
-import type {AuthStatus, ProviderConfigInput} from "@supernova/agent-runtime/features/providers/lib/models/provider-composer";
+import {ModelConfig} from "@supernova/agent-runtime/features/providers/lib/custom/file";
+import type {AuthStatus, ProviderConfigInput} from "@supernova/agent-runtime/features/providers/lib/custom/apply";
 import {
   composeModelProvider,
   configuredRequestAuthStatus,
   resolveConfiguredModelHeaders,
   validateExtensionProvider,
-} from "@supernova/agent-runtime/features/providers/lib/models/provider-composer";
-import {DEFAULT_CATALOG_BASE_URL, withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/models/remote-catalog";
+} from "@supernova/agent-runtime/features/providers/lib/custom/apply";
+import {DEFAULT_CATALOG_BASE_URL, withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/catalog";
 
 export type {AuthStatus};
-
-export const MODELS_FILE = "models.json";
 
 export type PiModel = ReturnType<ModelRuntime["getModels"]>[number];
 

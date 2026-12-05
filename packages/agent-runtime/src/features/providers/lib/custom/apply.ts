@@ -30,7 +30,7 @@ import {
 } from "@earendil-works/pi-ai";
 import {getApiProvider} from "@earendil-works/pi-ai/compat";
 import {classifierErrorResult, imageErrorResult} from "@earendil-works/pi-ai/utils/model-operations";
-import type {ModelConfig, ModelsJsonModel, ModelsJsonModelOverride, ModelsJsonProvider} from "@supernova/agent-runtime/features/providers/lib/models/model-config";
+import type {ModelConfig, ModelsJsonModel, ModelsJsonModelOverride, ModelsJsonProvider} from "@supernova/agent-runtime/features/providers/lib/custom/file";
 import {
   clearConfigValueCache,
   getConfigValueEnvVarNames,
@@ -38,7 +38,7 @@ import {
   isConfigValueConfigured,
   resolveConfigValueOrThrow,
   resolveHeadersOrThrow,
-} from "@supernova/agent-runtime/features/providers/lib/models/config-value";
+} from "@supernova/agent-runtime/features/providers/lib/custom/values";
 
 export interface ExtensionOAuthConfig {
   name: string;

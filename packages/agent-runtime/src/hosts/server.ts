@@ -17,9 +17,10 @@ import {extensionsFacet} from "@supernova/agent-runtime/features/extensions/face
 import {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
 import {foldersFacet} from "@supernova/agent-runtime/features/folders/facet";
 import {providersFacet} from "@supernova/agent-runtime/features/providers/facet";
-import {applyHttpProxySettings, configureHttpDispatcher} from "@supernova/agent-runtime/features/providers/lib/http-dispatcher";
-import {MODELS_FILE, ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-import {ModelTables} from "@supernova/agent-runtime/features/providers/natives/model-tables";
+import {applyHttpProxySettings, configureHttpDispatcher} from "@supernova/agent-runtime/lib/http";
+import {MODELS_FILE} from "@supernova/agent-runtime/features/providers/lib/custom/file";
+import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
+import {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {SessionsNative, SessionStatusNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {sessionsFacet} from "@supernova/agent-runtime/features/sessions/facet";
@@ -40,7 +41,7 @@ import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/mig
 export interface ServerHostOptions {
   readonly root: string;
   /** Tests only. */
-  readonly modelRuntime?: (tables: ModelTables) => ModelRuntime;
+  readonly modelRuntime?: (stored: StoredModels) => ModelRuntime;
   readonly checkpointStore?: CheckpointStore;
   readonly resources?: Resources;
   readonly home?: () => string;
@@ -124,11 +125,11 @@ async function startServer(options: ServerHostOptions, serverStore: Store, unloc
   applyHttpProxySettings(global.httpProxy);
   configureHttpDispatcher(global.httpIdleTimeoutMs);
 
-  const tables = new ModelTables();
-  const modelRuntime = options.modelRuntime?.(tables) ?? new ModelRuntime({credentials: tables.credentials, modelsStore: tables.modelsStore, modelsPath: join(root, MODELS_FILE)});
+  const stored = new StoredModels();
+  const modelRuntime = options.modelRuntime?.(stored) ?? new ModelRuntime({credentials: stored.credentials, modelsStore: stored.modelsStore, modelsPath: join(root, MODELS_FILE)});
   const home = options.home ?? (() => process.env.HOME || process.env.USERPROFILE || "");
   const instances: ProcessInstances = {
-    models: {runtime: modelRuntime, tables},
+    models: {runtime: modelRuntime, stored},
     settings,
     chat: {
       resources: options.resources ?? createResources({home}),
