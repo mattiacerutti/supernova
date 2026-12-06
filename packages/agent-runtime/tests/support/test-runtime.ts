@@ -1,28 +1,29 @@
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {isDeepStrictEqual} from "node:util";
-import type {PromptTemplate, Skill} from "@earendil-works/pi-coding-agent";
-import {discoverAndLoadExtensions, ModelRuntime, SettingsManager} from "@earendil-works/pi-coding-agent";
-import type {Api, FauxProviderRegistration} from "@earendil-works/pi-ai/compat";
-import {fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall, registerFauxProvider} from "@earendil-works/pi-ai/compat";
-import type {ResourceCache} from "@supernova/agent-runtime/pi/resource-cache";
+import type {Api, AssistantMessage as PiAssistantMessage, Context as PiContext, FauxProviderHandle, Model, ModelsSimpleStreamOptions, Provider} from "@earendil-works/pi-ai";
+import {fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, InMemoryModelsStore} from "@earendil-works/pi-ai";
+import type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {Watchable} from "@earendil-works/chord";
+import {openStore, sqliteBackend} from "@earendil-works/chord";
+import {openNodeSqliteDatabase} from "@earendil-works/chord/sqlite/node";
 import {createModels} from "@earendil-works/pi-ai/models";
 import {createRegistry, Harness} from "@earendil-works/pi-durable";
-import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
-import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/core/session-state";
+import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/store";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
+import type {SettingsData} from "@supernova/agent-runtime/features/settings/lib/schema";
+import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
-import {SessionStateDoc} from "@supernova/agent-runtime/core/session-state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
-import {SessionHostsNative} from "@supernova/agent-runtime/core/contract";
-import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusStore} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
+import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import type {StatusChange} from "@supernova/agent-runtime/features/sessions/natives/session-status";
-import type {SessionRecord} from "@supernova/agent-runtime/core/session-state";
-import type {PiSdk} from "@supernova/agent-runtime/pi/sdk";
+import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import type {
   CompactSessionPayload,
   LoadHistoryPayload,
@@ -53,6 +54,7 @@ import {waitUntil} from "@tests/support/async";
 import {startTestServerHost} from "@tests/support/server-host";
 
 export {fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall, waitUntil};
+export type {PiAssistantMessage, PiContext};
 
 async function follow<T>(source: Watchable<T>, listener: (value: T) => void): Promise<() => void> {
   const watch = await source.watch(BACKGROUND_CONTEXT);
@@ -115,44 +117,32 @@ export const imageAttachment = {
   type: "attachment" as const,
 };
 
-async function registerFauxModel(input: {faux: FauxProviderRegistration; modelRuntime: ModelRuntime}): Promise<void> {
-  const model = input.faux.getModel();
-  input.modelRuntime.registerProvider(model.provider, {
-    api: input.faux.api as Api,
-    apiKey: "faux-key",
-    baseUrl: model.baseUrl,
-    models: input.faux.models.map((candidate) => ({
-      api: candidate.api,
-      baseUrl: candidate.baseUrl,
-      contextWindow: candidate.contextWindow,
-      cost: candidate.cost,
-      id: candidate.id,
-      input: candidate.input,
-      maxTokens: candidate.maxTokens,
-      name: candidate.name,
-      reasoning: candidate.reasoning === true,
-    })),
-    name: "Anthropic",
-  });
-  await input.modelRuntime.refresh({allowNetwork: false});
+/** The faux provider as the provider a test's models list it: its models, a stored key, and a name. */
+function fauxAnthropic(faux: FauxProviderHandle): Provider {
+  return {...faux.provider, name: "Anthropic", auth: {apiKey: {name: "Anthropic API key", resolve: async () => ({auth: {apiKey: "faux-key"}})}}};
 }
 
 export async function createPiTestRuntime(input?: {
   readonly checkpointStore?: CheckpointStore;
   readonly tokensPerSecond?: number;
-  readonly promptTemplates?: readonly PromptTemplate[];
-  readonly settings?: Parameters<typeof SettingsManager.inMemory>[0];
+  /** The global settings.json; `setSettings` changes it as a user edits the file. */
+  readonly settings?: SettingsData;
   readonly skillContentByPath?: Readonly<Record<string, string>>;
   readonly skills?: readonly Skill[];
-  readonly sessionStorageRoot?: string;
+  /** The data root; a test that restarts the server passes the same one twice. */
+  readonly root?: string;
+  /** More providers besides the faux Anthropic, as built-in ones. */
+  readonly providers?: readonly Provider[];
+  /** Pi extension files, as the global settings' `extensions` list. */
   readonly extensionPaths?: readonly string[];
-  readonly worktreeStorageRoot?: string;
 }) {
-  const checkpointStorageRoot = mkdtempSync(join(tmpdir(), "supernova-checkpoint-storage-"));
-  const sessionStorageRoot = input?.sessionStorageRoot ?? mkdtempSync(join(tmpdir(), "supernova-session-storage-"));
+  const root = input?.root ?? mkdtempSync(join(tmpdir(), "supernova-root-"));
+  const sessionStorageRoot = join(root, "sessions");
   const defaultProjectRoot = mkdtempSync(join(tmpdir(), "supernova-test-project-")).split(sep).join("/");
-  const modelRuntime = await ModelRuntime.create({modelsPath: null});
-  const faux = registerFauxProvider({
+  const setSettings = (settings: SettingsData) =>
+    writeFileSync(join(root, "settings.json"), JSON.stringify({...settings, ...(input?.extensionPaths ? {extensions: input.extensionPaths} : {})}));
+  if (input?.settings || input?.extensionPaths) setSettings(input?.settings ?? {});
+  const faux = fauxProvider({
     api: selectedPiModel.api,
     models: [
       {
@@ -169,43 +159,34 @@ export async function createPiTestRuntime(input?: {
     ...(input?.tokensPerSecond ? {tokenSize: {max: 8, min: 4}, tokensPerSecond: input.tokensPerSecond} : {}),
   });
   let refreshCount = 0;
-  await registerFauxModel({faux, modelRuntime});
-
   // A test stubs `titles.next` to change the generated title or make it fail.
   const titles = {next: async (): Promise<string> => "Generated title"};
-  const sdk = {
-    modelRuntime: new Proxy(modelRuntime, {
-      get(target, property, receiver) {
-        // Tests never reach the network; the refresh that would is counted and downgraded.
-        if (property === "refresh") {
-          return async (options: Parameters<ModelRuntime["refresh"]>[0]) => {
-            if (options?.allowNetwork) refreshCount++;
-            return target.refresh({...options, allowNetwork: false});
-          };
-        }
-        // The title request would take the faux response a test scripted for its first turn.
-        if (property === "completeSimple") {
-          return async (...args: Parameters<ModelRuntime["completeSimple"]>) =>
-            args[1].systemPrompt?.startsWith("Generate a concise title") ? fauxAssistantMessage(await titles.next()) : target.completeSimple(...args);
-        }
-        return Reflect.get(target, property, receiver);
-      },
-    }),
+  let providers: Providers | undefined;
+  const providersOf = (): Providers => {
+    const created = new Providers({
+      modelsStore: new InMemoryModelsStore(),
+      modelsPath: join(root, "models.json"),
+      providers: [fauxAnthropic(faux), ...(input?.providers ?? [])],
+    });
+    // Tests never reach the network; the refresh that would is counted.
+    const refresh = created.refresh.bind(created);
+    created.refresh = async (options) => {
+      if (options?.allowNetwork) refreshCount++;
+      return refresh({...options, allowNetwork: false});
+    };
+    // The title request would take the faux response a test scripted for its first turn.
+    const completeSimple = created.models.completeSimple.bind(created.models);
+    created.models.completeSimple = async (model: Model<Api>, context: PiContext, options?: ModelsSimpleStreamOptions) =>
+      context.systemPrompt?.startsWith("Generate a concise title") ? fauxAssistantMessage(await titles.next()) : completeSimple(model, context, options);
+    providers = created;
+    return created;
   };
   let loadCount = 0;
-  const resourceCache: ResourceCache = {
-    initialize: async () => undefined,
-    invalidate: () => undefined,
-    load: async (cwd) => {
+  const resources: Resources = {
+    load: async () => {
       loadCount++;
-      // An agent dir with no extensions of its own, so only the configured paths load.
-      const extensions = input?.extensionPaths?.length
-        ? await discoverAndLoadExtensions([...input.extensionPaths], cwd, sessionStorageRoot)
-        : {errors: [], extensions: [], runtime: {} as never};
-      if (extensions.errors.length > 0) throw new Error(extensions.errors.map((error) => `${error.path}: ${error.error}`).join("\n"));
-      return {contextFiles: [], extensions, promptTemplates: input?.promptTemplates ?? [], skills: input?.skills ?? []};
+      return {contextFiles: [], skills: input?.skills ?? []};
     },
-    listPromptTemplates: async () => input?.promptTemplates ?? [],
     listSkills: async () => input?.skills ?? [],
     readSkillContent: async (skill) => {
       const content = input?.skillContentByPath?.[skill.filePath];
@@ -214,9 +195,7 @@ export async function createPiTestRuntime(input?: {
     },
   };
 
-  // One settings object for every session, so a test can change it between turns as a user edits settings.json.
-  const settings = SettingsManager.inMemory(input?.settings);
-  const checkpointStore = input?.checkpointStore ?? new FileCheckpointStore(checkpointStorageRoot);
+  const checkpointStore = input?.checkpointStore ?? new FileCheckpointStore(join(root, "checkpoints"));
   // `settled` waits on running captures instead of reading the session file while git snapshots the project.
   const capturing = new Set<Promise<void>>();
   const countedStore: CheckpointStore = {
@@ -229,14 +208,8 @@ export async function createPiTestRuntime(input?: {
     deleteSession: (session) => checkpointStore.deleteSession(session),
     restore: (restore) => checkpointStore.restore(restore),
   };
-  const server = await startTestServerHost({
-    sdk: sdk as unknown as PiSdk,
-    sessionStorageRoot,
-    checkpointStore: countedStore,
-    resourceCache,
-    settings: () => settings,
-    ...(input?.worktreeStorageRoot ? {worktreeStorageRoot: input.worktreeStorageRoot} : {}),
-  });
+  const server = await startTestServerHost({root, providers: providersOf, checkpointStore: countedStore, resources});
+  await providers!.refresh({allowNetwork: false});
   const ctx = BACKGROUND_CONTEXT;
   const owner = server.client;
   const host = server.serverHost.host;
@@ -244,7 +217,7 @@ export async function createPiTestRuntime(input?: {
   const catalog = (await host.registry(SessionsNative, ctx)).value!.value;
   const statusNative = (await host.registry(SessionStatusNative, ctx)).value!.value;
   const sessionHosts = (await host.registry(SessionHostsNative, ctx)).value!.value;
-  const status = await host.get(SessionStatusStore, {}, ctx);
+  const status = await host.get(SessionStatusState, {}, ctx);
   const sessionOperations = await host.get(SessionOperations, {}, ctx);
 
   // The operations as the server runs them, without a browser's call.
@@ -287,9 +260,11 @@ export async function createPiTestRuntime(input?: {
     }
   };
   const committed = async (sessionId: string): Promise<{readonly state: SessionState; readonly lastEntryId: number | undefined} | undefined> => {
-    // Without a lock wait: SQLite's wait is synchronous and would hold the session's own commits on this thread.
-    const storage = await openNodeSqliteStorage(join(sessionStorageRoot, sessionId, "session.sqlite"), {busyTimeoutMs: 0});
-    const viewer = await Harness.open(storage, {models: createModels(), registry: createRegistry(), readOnly: true}, ctx);
+    // A second, read-only connection: the session's host is its store's only writer. Without a lock wait: SQLite's
+    // wait is synchronous and would hold the session's own commits on this thread.
+    const db = await openNodeSqliteDatabase(join(sessionStorageRoot, sessionId, STORE_FILE), {mode: "read-only", busyTimeoutMs: 0});
+    const readStore = await openStore(sqliteBackend(db), ctx);
+    const viewer = await Harness.open(await durableStorage(readStore, ctx), {models: createModels(), registry: createRegistry(), readOnly: true}, ctx);
     try {
       const state = (await viewer.snapshot(SessionStateDoc, ctx)) as SessionState | undefined;
       if (!state) return undefined;
@@ -298,6 +273,7 @@ export async function createPiTestRuntime(input?: {
       return {state, lastEntryId: last?.id};
     } finally {
       await viewer.close(ctx);
+      await readStore.close(ctx);
     }
   };
   // A read that meets the session's write lock fails at once; the next one runs after the commit.
@@ -332,6 +308,7 @@ export async function createPiTestRuntime(input?: {
       ),
     loadHistory: ({sessionId, ...input}: LoadHistoryPayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.loadHistory(input, ctx)),
     current: (sessionId: string): Promise<ChatDocument> => withChat(sessionId, async (chat) => chat.document.value),
+    // Pi extensions.
     reloadExtensions: async () => {
       await sessionHosts.reload();
     },
@@ -500,7 +477,9 @@ export async function createPiTestRuntime(input?: {
     get loadCount() {
       return loadCount;
     },
-    modelRuntime,
+    providers: providers!,
+    models: providers!.models,
+    credentials: providers!.stored.credentials,
     list,
     search,
     operations,
@@ -509,13 +488,12 @@ export async function createPiTestRuntime(input?: {
     get refreshCount() {
       return refreshCount;
     },
-    resourceCache,
-    sdk,
+    resources,
     chat,
     sessionStorageRoot,
     sendMessage,
     settled,
-    settings,
+    setSettings,
     sessions: sessionsFeature,
     titles,
     turnRecords,
@@ -526,9 +504,7 @@ export async function createPiTestRuntime(input?: {
       status.release();
       sessionOperations.release();
       await server.close();
-      faux.unregister();
-      rmSync(checkpointStorageRoot, {force: true, recursive: true});
-      if (!input?.sessionStorageRoot) rmSync(sessionStorageRoot, {force: true, recursive: true});
+      if (!input?.root) rmSync(root, {force: true, recursive: true});
       rmSync(defaultProjectRoot, {force: true, recursive: true});
     },
   };

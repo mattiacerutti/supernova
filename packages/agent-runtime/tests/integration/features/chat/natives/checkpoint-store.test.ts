@@ -8,7 +8,7 @@ import {promisify} from "node:util";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import * as gitProcess from "@supernova/agent-runtime/lib/git-process";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import {checkpointRefName} from "@supernova/agent-runtime/features/chat/lib/checkpoints/checkpoint-keys";
+import {checkpointRefName} from "@supernova/agent-runtime/features/chat/lib/checkpoints/ref-names";
 
 const execFilePromise = promisify(execFile);
 const sessionId = "test-session";

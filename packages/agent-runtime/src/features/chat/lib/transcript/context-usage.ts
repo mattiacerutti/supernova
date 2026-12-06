@@ -1,9 +1,7 @@
 import type {EntryRecord} from "@earendil-works/pi-durable";
 import type {AssistantMessage, Message} from "@earendil-works/pi-ai";
-import {calculateContextTokens, estimateTokens} from "@earendil-works/pi-coding-agent";
+import {calculateContextTokens, estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
-
-type ContextMessage = Parameters<typeof estimateTokens>[0];
 
 function hasValidAssistantUsage(message: Message): message is AssistantMessage {
   return message.role === "assistant" && message.stopReason !== "aborted" && message.stopReason !== "error" && calculateContextTokens(message.usage) > 0;
@@ -16,7 +14,7 @@ export function estimateContextUsage(input: {readonly contextWindow: number; rea
   // After a compaction, every older usage measured the larger context.
   if (input.unknown) return {contextWindow, usedTokens: null};
   const index = messages.findLastIndex(hasValidAssistantUsage);
-  const estimate = (from: number) => messages.slice(from).reduce((total, message) => total + estimateTokens(message as ContextMessage), 0);
+  const estimate = (from: number) => messages.slice(from).reduce((total, message) => total + estimateMessageTokens(message), 0);
   if (index === -1) return {contextWindow, usedTokens: estimate(0)};
   return {contextWindow, usedTokens: calculateContextTokens((messages[index] as AssistantMessage).usage) + estimate(index + 1)};
 }

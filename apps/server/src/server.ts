@@ -3,6 +3,7 @@ import type {ServerResponse} from "node:http";
 import type {AddressInfo, Socket} from "node:net";
 import type {ServerHostHandle} from "@supernova/agent-runtime";
 import {startServerHost} from "@supernova/agent-runtime";
+import {DATA_ROOT} from "@/environment";
 import {acceptSockets} from "@/socket";
 
 export const DEFAULT_HOST = "127.0.0.1";
@@ -74,7 +75,7 @@ export async function startServer({host, port}: StartServerOptions): Promise<Run
       });
     });
 
-    services = await startServerHost();
+    services = await startServerHost({root: DATA_ROOT});
     closeSockets = acceptSockets(listener, services.host, services.terminals);
 
     const address = listener.address() as AddressInfo;

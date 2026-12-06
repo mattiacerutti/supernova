@@ -2,7 +2,7 @@
 
 ## Design and goals
 
-Pi's durable engine owns execution and persisted session state. Supernova adds turn entries, workspace checkpoints, project/session metadata, and product recovery policy. The browser receives the server's chat document (`ChatDocument`) and builds the timeline; it does not maintain a competing execution model.
+pi-durable owns execution and persisted session state. Supernova adds turn entries, workspace checkpoints, project/session metadata, and product recovery policy. The browser receives the server's chat document (`ChatDocument`) and builds the timeline; it does not maintain a competing execution model.
 
 The active run is part of the durable engine view, not a separate uncommitted browser stream. Published engine output has already been committed, so reopening a session can recover interrupted work rather than treating it as lost.
 
@@ -11,7 +11,7 @@ Preserve these goals:
 1. **Server-owned work:** acceptance must not tie execution to a request, route, or subscription.
 2. **Independent sessions:** different sessions run concurrently without sharing lifecycle state or a storage commit line.
 3. **Single-run consistency:** navigation and manual compaction cannot race a session's active work; busy sends are rejected.
-4. **Pi's shapes end to end:** carry engine-owned state rather than inventing lookalike models; timeline rows are a client rendering concern.
+4. **pi-durable's shapes end to end:** carry engine-owned state rather than inventing lookalike models; timeline rows are a client rendering concern.
 5. **Responsive streaming:** propagate changes, not a growing copy of the whole transcript.
 6. **Distinct failure outcomes:** rejection, run failure, user abort, disconnect, and shutdown are not interchangeable.
 
@@ -19,29 +19,39 @@ Client-owned execution, durable client replay of every stream event, and multi-c
 
 ## Ownership and storage
 
-Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its file: `ChatStore` opens `Chat` (file and extensions) and closes it with the host, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
+Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its store: the hosts open `sessions/<id>/store.sqlite` before the host and closes it after, `ChatState` opens `Chat` over it, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
 
-| State                                 | Owner                           | Lifetime       |
-| ------------------------------------- | ------------------------------- | -------------- |
-| Transcript, runs, tasks               | Engine session file             | Durable        |
-| Turn checkpoints and navigation       | Supernova document in that file | Durable        |
-| Project/session metadata              | Session catalog                 | Durable        |
-| Published document, activity, notices | Server runtime                  | Server process |
-| Loaded history and optimistic intent  | Client `ChatHistory`, optimism  | Client process |
+| State                                 | Owner                                | Lifetime       |
+| ------------------------------------- | ------------------------------------ | -------------- |
+| Transcript, runs, tasks               | Durable, in the session's store      | Durable        |
+| Turn checkpoints and navigation       | Supernova document beside it         | Durable        |
+| Project/session metadata              | Catalog table, in the server's store | Durable        |
+| Published document, activity, notices | Server runtime                       | Server process |
+| Loaded history and optimistic intent  | Client `ChatHistory`, optimism       | Client process |
 
-Each session has its own SQLite file. This isolates storage failures and commit contention and allows idle sessions to close. The separate catalog exists because Pi cannot list sessions by project; lookup, listings, and search must not open every session file.
+Each session has its own store. This isolates storage failures and commit contention and allows idle sessions to close. One host writes a store; a reader outside it (a test's check of what was committed) opens a second, read-only connection. The catalog is a separate table because Durable cannot list sessions by project: lookup, listings and search must not open every session.
 
-Page listings and searches on the server, using opaque cursors and deterministic ordering including ties. Do not load the whole catalog to filter or slice a page. The queries and migrations live in [session-catalog.ts](../../packages/agent-runtime/src/features/sessions/natives/session-catalog.ts).
+The catalog is a Chord table served by `SessionsData`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [catalog.ts](../../packages/agent-runtime/src/features/sessions/lib/catalog.ts).
 
 ### Persistence changes
 
-These stores are user data across releases. Migrate in place; never require deletion of session files to upgrade.
+These stores are user data across releases. Migrate in place; never require deletion of session data to upgrade.
 
-- Append catalog migrations rather than editing applied ones. Keep them transactional and restartable, and test that records built by earlier migrations survive.
-- Version changes to the persisted Supernova document. Its migration must be pure and return a complete current value. A change that also needs the entries rewritten bumps the version without a `migrate` and rewrites the file when it opens, keeping the old one beside it (`chat/durable/migrations/`): version 2 made each turn's user entry a `supernova.user` entry.
+- Change a table with `evolveTable`, never by editing an applied definition. Owner names (`supernova.data.*`) are fixed once written.
+- Version changes to the persisted Supernova document. Its migration must be pure and return a complete current value. A change that also needs the entries rewritten bumps the version without a `migrate` and rewrites the entries in a migration (`migrations/`): version 2 made each turn's user entry a `supernova.user` entry, which files from before stores take during the move below (`migrations/user-data/turn-entries.ts`).
 - Refuse unsupported newer formats rather than guessing; downgrades are not supported.
 
-Legacy JSONL imports remain isolated in `features/sessions/lib/legacy/`. Preserve original files and tolerate interrupted imports. The imported conversation is the branch the user last saw, not every abandoned or undone branch; model context must retain compaction meaning. Imported turns have no workspace snapshots, and unfinished tool calls need interrupted outcomes rather than invented success. Archived sessions remain archived. Read the importer for conversion details rather than reproducing its file traversal here.
+### The move to stores
+
+[`migrations/user-data/`](../../packages/agent-runtime/src/migrations/user-data) moves a data root from the layout before stores (`<root>/userdata/agent/`) at the server's first start, under the root lock and before any host. It follows p2's procedure (`.context/pi/apps/p2/scripts/migrate-*.ts`):
+
+1. `settings.json` and `models.json` are copied to the root unchanged.
+2. The catalog and `auth.json` are written into the server's store, one transaction each, then read back on a host of their own and compared. A table already holding rows is not written again.
+3. `checkpoints/` and `npm/` (installed Pi packages, to `extensions/npm/`) are renamed, not copied, for their size: neither holds paths into the data folder.
+4. Each session is built in `sessions/.<id>.migrating/` from a copy of its file (`session.sqlite`, or `session.pre-migration.sqlite` where a crash during main's turn-entries rewrite left only that): the turn-entries step first, which rewrites a version 1 file and leaves a version 2 one as it is, then Durable's records replayed into `StoreStorage` in seq order and every record read back through Durable's `Storage` from both and compared. Only then is it renamed into place.
+5. Once nothing failed, `supernova.data.migrations` records `user-data` with when it finished, and later starts skip the scan.
+
+The old folder is the backup: apart from those two renames, the migration only reads it. A part is skipped by what it wrote (a session's new folder, a table's rows), so a crash redoes only the part it was in. A session that fails is logged and retried at the next start; the others are unaffected. Worktrees stay in the old folder, since their paths are recorded in users' repositories and in checkpoints. A dry run (`migrateUserData({dryRun: true})`) builds and verifies everything in a temporary folder and changes nothing. The migration covers production roots only: a development root starts empty.
 
 ## Observation and publication
 
@@ -59,7 +69,7 @@ Status must be available without following every full transcript. A subscription
 
 Chord owns snapshot/delta synchronization. Reconnect from a new authoritative snapshot rather than maintaining hand-written replay counters. A slow client can be disconnected and resynchronize; do not retain unbounded output for it or assume clients saw every intermediate transition.
 
-`ChatStore` follows Durable instead of rebuilding on demand: one `self.follow` over the state document and the view of its current conversation, and a synchronous derive over it builds the document for each commit. Durable's view carries the entries, so the derive needs no read for them; the one routine reads the context usage. Context usage therefore settles a moment after the commit that changed it.
+`ChatState` follows Durable instead of rebuilding on demand: one `self.follow` over the state document and the view of its current conversation, and a synchronous derive over it builds the document for each commit. Durable's view carries the entries, so the derive needs no read for them; the one routine reads the context usage. Context usage therefore settles a moment after the commit that changed it.
 
 Publication must preserve coherence:
 
@@ -76,7 +86,7 @@ Keep the replicated history bounded around the undo point, preserving whole turn
 
 The server holds no copy of the conversation. The follow attaches Durable's view of the current conversation from the start of the turn before the newest page, which shows the page is complete, and never lets Durable trim it, so a commit of any size (a fork's seed) arrives whole. Each page of new turns, the follow attaches it again from the newest page, and keeps building frames from the old view until the new one is attached. The drawer's first page is read once from `redoConversation`, which cannot change while its turns are undone. Navigation and turn starts commit to the state document, so only the state observer checks whether the conversation needs observing again (`observationKey`); a stream's commits are emitted as they come. After a navigation, frames wait until the new conversation's view and the drawer page are in, so a navigation's reply can arrive before its document; the client keeps its optimistic view until the document's turns change. `remaining` comes from the turns' indexes, so nothing counts entries: before the page, its first turn's index; after it, the index of `redoConversation`'s last turn minus the page's last. Older pages are read from storage on request. Each client keeps the pages it has seen (`chat-history.ts`), and drops them for the oldest sessions past four that nothing uses. Additional pages must still belong to the requested side of the current conversation when they arrive; a stale page cannot merge into a different conversation after navigation. Retain previously loaded history only while it continues that conversation. A single turn larger than the transport frame limit remains a limitation.
 
-Reuse append-only history instead of rereading and rebuilding it on every stream update. The live-turn boundary must identify the user entry being answered, not merely the latest entry or input submission id. The projection lives in [chat-document.ts](../../packages/agent-runtime/src/features/chat/lib/transcript/chat-document.ts) and the paging policy in [history-page.ts](../../packages/agent-runtime/src/features/chat/lib/transcript/history-page.ts).
+Reuse append-only history instead of rereading and rebuilding it on every stream update. The live-turn boundary must identify the user entry being answered, not merely the latest entry or input submission id. The projection lives in [document.ts](../../packages/agent-runtime/src/features/chat/lib/transcript/document.ts) and the paging policy in [history-pages.ts](../../packages/agent-runtime/src/features/chat/lib/transcript/history-pages.ts).
 
 Keep server truth separate from pending client intent; apply optimism in one shared client projection. See [Web](web.md#state-management) for stores and UI integration.
 
@@ -86,7 +96,7 @@ Sending resolves when the engine has placed the input, not when the run finishes
 
 Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
 
-Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the Pi boundary rather than distributing provider-specific policy through features. Workspace coverage and navigation ordering live in [Checkpoint system](checkpoint-system.md).
+Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the pi-durable boundary (`chat/lib/engine-settings.ts`) rather than distributing provider-specific policy through features. Workspace coverage and navigation ordering live in [Checkpoint system](checkpoint-system.md).
 
 ## Failure and recovery
 

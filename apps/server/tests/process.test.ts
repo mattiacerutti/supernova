@@ -2,7 +2,7 @@ import {test, expect} from "bun:test";
 import {fork} from "node:child_process";
 import {once} from "node:events";
 import {connect} from "node:net";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {resolve, join} from "node:path";
 import {startServerProcess} from "@/process";
@@ -29,11 +29,10 @@ test("rejects an invalid port before startup", async () => {
 
 test("owned APIs bind distinct ports, report readiness, serve no UI, and release live sockets on close", async () => {
   const home = await mkdtemp(join(tmpdir(), "supernova-server-test-"));
-  const options = {entry, ...runtime, env: {SUPERNOVA_HOME: home, PI_OFFLINE: "1"}};
-  const first = await startServerProcess(options);
+  const first = await startServerProcess({entry, ...runtime, env: {SUPERNOVA_HOME: join(home, "first"), PI_OFFLINE: "1"}});
   let second: Awaited<ReturnType<typeof startServerProcess>> | undefined;
   try {
-    second = await startServerProcess(options);
+    second = await startServerProcess({entry, ...runtime, env: {SUPERNOVA_HOME: join(home, "second"), PI_OFFLINE: "1"}});
     expect(first.url).not.toBe(second.url);
     expect(await (await fetch(`${first.url}/health`)).json()).toEqual({ok: true});
     expect((await fetch(first.url)).status).toBe(404);
@@ -95,9 +94,9 @@ test("a local API exits when its parent's IPC channel disappears", async () => {
 
 test("an occupied explicit port fails without disturbing its owner", async () => {
   const home = await mkdtemp(join(tmpdir(), "supernova-port-test-"));
-  const env = {...process.env, SUPERNOVA_HOME: home, PI_OFFLINE: "1"};
-  const owner = await startServerProcess({entry, ...runtime, env});
+  const owner = await startServerProcess({entry, ...runtime, env: {...process.env, SUPERNOVA_HOME: join(home, "owner"), PI_OFFLINE: "1"}});
   try {
+    const env = {...process.env, SUPERNOVA_HOME: join(home, "other"), PI_OFFLINE: "1"};
     const child = fork(entry, ["--host", "127.0.0.1", "--port", new URL(owner.url).port], {...runtime, env, silent: true});
     let stderr = "";
     child.stderr?.on("data", (chunk) => {
@@ -110,6 +109,64 @@ test("an occupied explicit port fails without disturbing its owner", async () =>
     expect((await fetch(`${owner.url}/health`)).status).toBe(200);
   } finally {
     await owner.close();
+    await rm(home, {recursive: true, force: true});
+  }
+}, 30_000);
+
+test("a second server on the same data root is refused without disturbing the first", async () => {
+  const home = await mkdtemp(join(tmpdir(), "supernova-root-lock-test-"));
+  const env = {...process.env, SUPERNOVA_HOME: home, PI_OFFLINE: "1"};
+  const owner = await startServerProcess({entry, ...runtime, env});
+  try {
+    const child = fork(entry, ["--host", "127.0.0.1", "--port", "0"], {...runtime, env, silent: true});
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    const [code] = await once(child, "exit");
+    expect(code).toBe(1);
+    expect(stderr).toContain(`Another Supernova server is using ${home}`);
+    expect((await fetch(`${owner.url}/health`)).status).toBe(200);
+  } finally {
+    await owner.close();
+  }
+  // Released at close, so the next server starts.
+  const next = await startServerProcess({entry, ...runtime, env});
+  await next.close();
+  await rm(home, {recursive: true, force: true});
+}, 30_000);
+
+test("an invalid settings.json stops the start, naming the file and the key", async () => {
+  const home = await mkdtemp(join(tmpdir(), "supernova-invalid-settings-"));
+  await writeFile(join(home, "settings.json"), JSON.stringify({compaction: true}));
+  const child = fork(entry, ["--host", "127.0.0.1", "--port", "0"], {...runtime, silent: true, env: {...process.env, SUPERNOVA_HOME: home, PI_OFFLINE: "1"}});
+  let stderr = "";
+  child.stderr?.on("data", (chunk) => {
+    stderr += String(chunk);
+  });
+  try {
+    const [code] = await once(child, "exit");
+    expect(code).toBe(1);
+    expect(stderr).toContain("Invalid settings: compaction");
+  } finally {
+    child.kill("SIGKILL");
+    await rm(home, {recursive: true, force: true});
+  }
+}, 30_000);
+
+test("a server started after its predecessor was killed takes over its data root", async () => {
+  const home = await mkdtemp(join(tmpdir(), "supernova-root-crash-test-"));
+  const env = {...process.env, SUPERNOVA_HOME: home, PI_OFFLINE: "1"};
+  const child = fork(entry, ["--host", "127.0.0.1", "--port", "0"], {...runtime, env, silent: true});
+  try {
+    await once(child, "message");
+    const exited = once(child, "exit");
+    child.kill("SIGKILL");
+    await exited;
+    const next = await startServerProcess({entry, ...runtime, env});
+    await next.close();
+  } finally {
+    child.kill("SIGKILL");
     await rm(home, {recursive: true, force: true});
   }
 }, 30_000);

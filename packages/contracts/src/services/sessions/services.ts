@@ -44,8 +44,8 @@ export interface SessionsView {
 }
 
 /** Every browser shares the owner principal, so `clientId` keeps one tab's view from another's. */
-export const SessionsService = remote("supernova.sessions", {
-  version: 6,
+export const SessionsService = remote("supernova.service.sessions", {
+  version: 7,
   params: {clientId: str()},
   hostAddress: serverHost,
   variants: {
@@ -88,8 +88,8 @@ export interface SessionStatuses {
   readonly sessions: Readonly<Record<string, SessionStatusEntry>>;
 }
 
-export const SessionStatusService = remote("supernova.session-status", {
-  version: 4,
+export const SessionStatusService = remote("supernova.service.session-status", {
+  version: 5,
   params: {},
   hostAddress: serverHost,
   variants: {

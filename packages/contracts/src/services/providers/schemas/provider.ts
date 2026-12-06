@@ -1,9 +1,9 @@
 import {arr, bool, int, lit, nul, obj, oneOf, opt, type Static, str, union} from "@earendil-works/chord";
 
-/** `external`: managed outside Pi, never entered here. */
+/** `external`: managed outside Supernova, never entered here. */
 export const ProviderAuthType = oneOf("api_key", "oauth", "external");
 
-export const ProviderAuthSource = oneOf("stored", "environment", "config", "runtime", "external", "unknown");
+export const ProviderAuthSource = oneOf("stored", "environment", "config");
 
 export const Provider = obj({
   id: str(),

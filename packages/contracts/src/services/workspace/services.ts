@@ -27,18 +27,18 @@ import {
 import type {Terminal} from "@supernova/contracts/services/workspace/schemas";
 import {TerminalError, TerminalNotFoundError, WorkspaceFileError, WorkspaceGitError} from "@supernova/contracts/services/workspace/schemas";
 
-export interface TerminalsState {
+export interface TerminalList {
   readonly terminals: Readonly<Record<string, Terminal>>;
 }
 
-export const WorkspaceService = remote("supernova.workspace", {
-  version: 3,
+export const WorkspaceService = remote("supernova.service.workspace", {
+  version: 4,
   params: {},
   hostAddress: serverHost,
   variants: {
     owner: {
       state: {
-        terminals: json<TerminalsState>(),
+        terminals: json<TerminalList>(),
       },
       methods: {
         openTerminal: method(TerminalOpenPayload, json<TerminalOpenResult>()),
@@ -66,8 +66,8 @@ export const WorkspaceErrors = {
 export type WorkspaceService = Reference<typeof WorkspaceService>;
 
 /** Control only: input and output go over the byte channel `channel` admits. */
-export const TerminalService = remote("supernova.terminal", {
-  version: 3,
+export const TerminalService = remote("supernova.service.terminal", {
+  version: 4,
   params: {terminalId: str()},
   hostAddress: serverHost,
   variants: {

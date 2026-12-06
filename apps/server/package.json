@@ -10,9 +10,9 @@
     "supernova-server": "./dist/cli.js"
   },
   "scripts": {
-    "dev": "SUPERNOVA_SERVER_DEV=1 tsx watch src/cli.ts",
+    "dev": "SUPERNOVA_HOME=${SUPERNOVA_HOME:-$HOME/.supernova-dev} tsx watch src/cli.ts",
     "start": "node dist/cli.js",
-    "build": "rm -rf dist && bun build src/cli.ts --define PI_BUNDLED_NODE=true --target node --external @lydell/node-pty --external @silvia-odwyer/photon-node --outdir dist && bun scripts/prepare-tools.ts",
+    "build": "rm -rf dist && bun build src/cli.ts --define PI_BUNDLED_NODE=true --target node --external @lydell/node-pty --external @silvia-odwyer/photon --outdir dist && bun scripts/prepare-tools.ts",
     "test": "bun test tests",
     "lint": "eslint .",
     "prettier": "prettier --check . --ignore-path ../../.prettierignore",
@@ -27,7 +27,7 @@
     "@lydell/node-pty-linux-x64": "1.2.0-beta.15",
     "@lydell/node-pty-win32-arm64": "1.2.0-beta.15",
     "@lydell/node-pty-win32-x64": "1.2.0-beta.15",
-    "@silvia-odwyer/photon-node": "0.3.4",
+    "@silvia-odwyer/photon": "0.3.3",
     "@supernova/agent-runtime": "workspace:*",
     "@supernova/contracts": "workspace:*",
     "commander": "^14.0.2",

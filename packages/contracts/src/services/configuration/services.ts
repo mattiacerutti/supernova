@@ -4,8 +4,8 @@ import type {GetConfigurationResult} from "@supernova/contracts/services/configu
 import {GetConfigurationPayload} from "@supernova/contracts/services/configuration/procedures";
 import {json, serverHost} from "@supernova/contracts/lib/protocol";
 
-export const ConfigurationService = remote("supernova.configuration", {
-  version: 3,
+export const ConfigurationService = remote("supernova.service.configuration", {
+  version: 4,
   params: {},
   hostAddress: serverHost,
   variants: {

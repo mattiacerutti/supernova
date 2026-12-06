@@ -1,15 +1,15 @@
 import {arr, int, nul, num, obj, opt, type Static, str, union} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
-import type {AgentState, EntryRecord, LiveState, UsageState} from "./pi";
+import type {AgentState, EntryRecord, LiveState, UsageState} from "./engine";
 import {UserMessageContentPart} from "./user-message";
 
 export const ChatContextUsage = obj({
-  /** Null until Pi has measured the context. */
+  /** Null until pi-durable has measured the context. */
   usedTokens: union([num(), nul()]),
   contextWindow: num(),
 });
 
-/** Pi's user message, with `UserEntryData`. */
+/** pi-ai's user message, with `UserEntryData`. */
 export const USER_ENTRY_KIND = "supernova.user";
 
 export const ChatEntry = json<EntryRecord>();
@@ -40,7 +40,7 @@ export type ChatContextUsage = Static<typeof ChatContextUsage>;
 export type ChatEntry = Static<typeof ChatEntry>;
 export type ChatEntries = Static<typeof ChatEntries>;
 
-/** Pi's own user entries, such as an extension's continuation, are not turns: they belong to the turn before them. */
+/** pi-durable's own user entries, such as an extension's continuation, are not turns: they belong to the turn before them. */
 export interface UserEntryData {
   readonly contentParts: readonly UserMessageContentPart[];
   /** Turns before this one in its conversation, so a page knows its position without counting. */

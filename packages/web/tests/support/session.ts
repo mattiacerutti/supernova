@@ -6,7 +6,7 @@ import type {
   CompactionStatus,
   EntryRecord,
   LiveState,
-  PiUserMessage,
+  ModelUserMessage,
   ChatEntries,
   ChatEntry,
   ToolCall,
@@ -14,7 +14,7 @@ import type {
   UserMessageContentPart,
 } from "@supernova/contracts/services/chat/schemas";
 
-// Typed by the contracts and Pi: a change to what the server sends stops these compiling, not passing on a stale shape.
+// Typed by the contracts and pi-ai and pi-durable: a change to what the server sends stops these compiling, not passing on a stale shape.
 
 export function entryId(id: number): EntryRecord["id"] {
   return id as EntryRecord["id"];
@@ -46,9 +46,9 @@ export function toolCall(id: string, name: string, args: ToolCall["arguments"] =
   return {arguments: args, id, name, type: "toolCall"};
 }
 
-/** A turn's user entry; `authored: false` is Pi's own user entry, such as an extension's continuation. */
+/** A turn's user entry; `authored: false` is pi-durable's own user entry, such as an extension's continuation. */
 export function userEntry(
-  input: string | {readonly parts?: readonly UserMessageContentPart[]; readonly content?: PiUserMessage["content"]; readonly authored?: boolean}
+  input: string | {readonly parts?: readonly UserMessageContentPart[]; readonly content?: ModelUserMessage["content"]; readonly authored?: boolean}
 ): EntryDraft {
   const options = typeof input === "string" ? {parts: [text(input)]} : input;
   const parts = options.parts ?? [];

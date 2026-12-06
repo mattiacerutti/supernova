@@ -18,11 +18,11 @@ export interface Supernova {
 export async function startSupernova(): Promise<Supernova> {
   // Resolved, so paths the server reports match the tests' (macOS links /var to /private/var).
   const home = await realpath(await mkdtemp(join(tmpdir(), "supernova-e2e-")));
-  const agentDir = join(home, ".supernova", "userdata", "agent");
-  await mkdir(agentDir, {recursive: true});
+  const dataRoot = join(home, ".supernova");
+  await mkdir(dataRoot, {recursive: true});
   const model = await ScriptedModel.start();
   const provider = {baseUrl: model.baseUrl, api: "openai-completions", apiKey: "e2e", models: [{id: "scripted-model", name: "Scripted Model", input: ["text", "image"]}]};
-  await writeFile(join(agentDir, "models.json"), JSON.stringify({providers: {scripted: provider}}));
+  await writeFile(join(dataRoot, "models.json"), JSON.stringify({providers: {scripted: provider}}));
 
   let output = "";
   const resources: Array<{close: () => Promise<void>}> = [model];
@@ -39,7 +39,7 @@ export async function startSupernova(): Promise<Supernova> {
       env: {
         HOME: home,
         USERPROFILE: home,
-        SUPERNOVA_HOME: join(home, ".supernova"),
+        SUPERNOVA_HOME: dataRoot,
         PI_OFFLINE: "1",
         SHELL: "/bin/sh",
         ANTHROPIC_API_KEY: "",

@@ -1,37 +1,15 @@
-import {mkdirSync, writeFileSync} from "node:fs";
-import {homedir, tmpdir} from "node:os";
+import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 import {registerBunOAuthFlows} from "@earendil-works/pi-ai/bun-oauth";
 
-const PI_RUNTIME_PACKAGE_DIR = join(tmpdir(), "pi-runtime-package");
-const PI_RUNTIME_PACKAGE_JSON = {
-  // Must match @earendil-works/pi-coding-agent in agent-runtime: the remote model catalog rejects unknown versions.
-  version: "1.5.0",
-  piConfig: {
-    configDir: ".supernova",
-  },
-};
-
-function resolveAgentDirectory(): string {
-  let home = process.env.SUPERNOVA_HOME?.trim() || join(homedir(), ".supernova");
-
-  if (home === "~") {
-    home = homedir();
-  } else if (home.startsWith("~/") || home.startsWith("~\\")) {
-    home = join(homedir(), home.slice(2));
-  }
-
-  const mode = process.env.SUPERNOVA_SERVER_DEV === "1" ? "dev" : "userdata";
-  return join(resolve(home), mode, "agent");
+function resolveDataRoot(): string {
+  const home = process.env.SUPERNOVA_HOME?.trim() || join(homedir(), ".supernova");
+  if (home === "~") return homedir();
+  if (home.startsWith("~/") || home.startsWith("~\\")) return join(homedir(), home.slice(2));
+  return resolve(home);
 }
 
-/** Pi reads its package.json at init (CONFIG_DIR_NAME, version); the bundle has none, so one is written to tmp. */
-mkdirSync(PI_RUNTIME_PACKAGE_DIR, {recursive: true});
-writeFileSync(join(PI_RUNTIME_PACKAGE_DIR, "package.json"), `${JSON.stringify(PI_RUNTIME_PACKAGE_JSON, null, 2)}\n`);
+export const DATA_ROOT = resolveDataRoot();
 
-process.env["PI_PACKAGE_DIR"] = PI_RUNTIME_PACKAGE_DIR;
-process.env["PI_CODING_AGENT_DIR"] = resolveAgentDirectory();
-process.env["PI_CODING_AGENT"] = "true";
-
-/** Pi loads OAuth flows through dynamic imports a bundler cannot follow; the static loaders must be registered. */
+/** pi-ai loads OAuth flows through dynamic imports a bundler cannot follow; the static loaders must be registered. */
 registerBunOAuthFlows();

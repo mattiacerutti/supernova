@@ -1,6 +1,6 @@
-import type {OAuthCredential, ProviderAuthInteraction} from "@earendil-works/pi-ai";
-import {InMemoryCredentialStore} from "@earendil-works/pi-ai";
-import {ModelRuntime} from "@earendil-works/pi-coding-agent";
+import type {OAuthCredential, Provider, ProviderAuthInteraction} from "@earendil-works/pi-ai";
+import {InMemoryModelsStore} from "@earendil-works/pi-ai";
+import {builtinProviders} from "@earendil-works/pi-ai/providers/all";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {compile} from "@earendil-works/pi-schema";
 import type {LoginState} from "@supernova/contracts/services/providers/schemas";
@@ -10,7 +10,7 @@ import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {afterEach, describe, expect, it} from "vitest";
-import type {PiSdk} from "@supernova/agent-runtime/pi/sdk";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import {waitUntil} from "@tests/support/async";
 import {startTestServerHost} from "@tests/support/server-host";
 
@@ -25,9 +25,8 @@ const noStreaming = {
   },
 };
 
-async function acmeRuntime(scripts: {readonly apiKey?: LoginScript; readonly oauth?: LoginScript}) {
-  const modelRuntime = await ModelRuntime.create({credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false});
-  modelRuntime.registerNativeProvider({
+function acmeProviders(scripts: {readonly apiKey?: LoginScript; readonly oauth?: LoginScript}): Provider[] {
+  const acme: Provider = {
     id: "acme",
     name: "Acme",
     getModels: () => [],
@@ -50,15 +49,17 @@ async function acmeRuntime(scripts: {readonly apiKey?: LoginScript; readonly oau
         toAuth: async (credential) => ({apiKey: credential.access}),
       },
     },
-  });
-  modelRuntime.registerNativeProvider({
+  };
+  const ambient: Provider = {
     id: "ambient",
     name: "Ambient",
     getModels: () => [],
     ...noStreaming,
     auth: {apiKey: {name: "Ambient key", resolve: async () => (process.env.AMBIENT_KEY ? {auth: {apiKey: process.env.AMBIENT_KEY}, source: "AMBIENT_KEY"} : undefined)}},
-  });
-  return modelRuntime;
+  };
+  // A built-in provider as pi-ai ships it, for its environment key.
+  const openai = builtinProviders().find((provider) => provider.id === "openai")!;
+  return [acme, ambient, openai];
 }
 
 function waitingLogin() {
@@ -79,12 +80,11 @@ describe("provider authentication over the wire", () => {
     process.env = {...environment};
   });
 
-  async function connect(scripts: Parameters<typeof acmeRuntime>[0] = {}) {
-    const modelRuntime = await acmeRuntime(scripts);
-    // The server as it composes itself; only providers are reached.
-    const sessionStorageRoot = await mkdtemp(join(tmpdir(), "supernova-providers-"));
-    const server = await startTestServerHost({sdk: {modelRuntime} as unknown as PiSdk, sessionStorageRoot});
-    cleanups.push(() => rm(sessionStorageRoot, {force: true, recursive: true}), server.close);
+  async function connect(scripts: Parameters<typeof acmeProviders>[0] = {}) {
+    const root = await mkdtemp(join(tmpdir(), "supernova-providers-"));
+    const native = new Providers({modelsStore: new InMemoryModelsStore(), providers: acmeProviders(scripts)});
+    const server = await startTestServerHost({root, providers: () => native});
+    cleanups.push(() => rm(root, {force: true, recursive: true}), server.close);
     const held = await server.client.get(ProvidersService, {}, context);
     if (held.variant !== "owner") throw new Error("The owner's providers variant did not bind.");
 
@@ -127,7 +127,7 @@ describe("provider authentication over the wire", () => {
       dismiss: (payload: Parameters<typeof held.dismiss>[0]) => held.dismiss(payload, context),
       logout: (payload: Parameters<typeof held.logout>[0]) => held.logout(payload, context),
     };
-    return {server, release, modelRuntime, service, logins, current, waitFor, waitForPrompt, provider, providers};
+    return {server, release, models: native.models, credentials: native.stored.credentials, service, logins, current, waitFor, waitForPrompt, provider, providers};
   }
 
   it("lists each provider's login methods and where its credential comes from", async () => {
@@ -139,7 +139,7 @@ describe("provider authentication over the wire", () => {
     const listed = providers();
     expect(provider("acme")).toEqual({authTypes: ["api_key", "oauth"], connected: true, disconnectable: true, id: "acme", name: "Acme", source: "stored"});
     expect(provider("ambient")).toMatchObject({authTypes: ["external"], connected: false, disconnectable: false});
-    // An environment key connects a provider but is not Pi's to remove.
+    // An environment key connects a provider but is not Supernova's to remove.
     expect(provider("openai")).toMatchObject({connected: true, disconnectable: false, source: "environment", sourceLabel: "OPENAI_API_KEY"});
     expect(listed.map((entry) => entry.name)).toEqual(listed.map((entry) => entry.name).toSorted((left, right) => left.localeCompare(right)));
   });
@@ -302,13 +302,13 @@ describe("provider authentication over the wire", () => {
   });
 
   it("logs out a stored credential, leaving the provider disconnected", async () => {
-    const {modelRuntime, service, provider} = await connect();
-    await modelRuntime.login("acme", "api_key", {prompt: async () => "sk-stored", notify: () => undefined});
+    const {models, credentials, service, provider} = await connect();
+    await models.login("acme", "api_key", {prompt: async () => "sk-stored", notify: () => undefined});
 
     await service.logout({providerId: "acme"});
 
     expect(provider("acme")).toMatchObject({connected: false, disconnectable: false});
-    expect(await modelRuntime.listCredentials()).toEqual([]);
+    expect(await credentials.list()).toEqual([]);
   });
 
   it("cancels the login once nobody holds the providers any more", async () => {
