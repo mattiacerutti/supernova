@@ -6,7 +6,7 @@ import type {SessionStatuses} from "@supernova/contracts/services/sessions/servi
 import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import {ChatRuntimeNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
-import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
+import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
 import {RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
 import {SessionsData, SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import {archiveSession} from "@supernova/agent-runtime/features/sessions/operations/archive-session";
@@ -34,7 +34,7 @@ function serveSessionsData(host: FacetHost<RuntimePrincipal>): void {
 
   host.serve(SessionsData, (_params, self) => {
     const config = self.get(RuntimeConfig, {});
-    const models = nativeOf(self, ModelsNative);
+    const providers = nativeOf(self, ProvidersNative);
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
     const piExtensions = nativeOf(self, PiExtensionsNative);
     const table = self.table(SessionRows);
@@ -49,7 +49,7 @@ function serveSessionsData(host: FacetHost<RuntimePrincipal>): void {
             tx: (fn, ctx) => self.tx(fn, ctx),
             context,
             resources: chatRuntime().resources,
-            modelRuntime: models().runtime,
+            providers: providers(),
             piExtensions: piExtensions(),
           },
           () => rows.value

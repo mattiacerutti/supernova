@@ -2,7 +2,7 @@
 
 ## Design and goals
 
-Pi's durable engine owns execution and persisted session state. Supernova adds turn entries, workspace checkpoints, project/session metadata, and product recovery policy. The browser receives the server's chat document (`ChatDocument`) and builds the timeline; it does not maintain a competing execution model.
+pi-durable owns execution and persisted session state. Supernova adds turn entries, workspace checkpoints, project/session metadata, and product recovery policy. The browser receives the server's chat document (`ChatDocument`) and builds the timeline; it does not maintain a competing execution model.
 
 The active run is part of the durable engine view, not a separate uncommitted browser stream. Published engine output has already been committed, so reopening a session can recover interrupted work rather than treating it as lost.
 
@@ -11,7 +11,7 @@ Preserve these goals:
 1. **Server-owned work:** acceptance must not tie execution to a request, route, or subscription.
 2. **Independent sessions:** different sessions run concurrently without sharing lifecycle state or a storage commit line.
 3. **Single-run consistency:** navigation and manual compaction cannot race a session's active work; busy sends are rejected.
-4. **Pi's shapes end to end:** carry engine-owned state rather than inventing lookalike models; timeline rows are a client rendering concern.
+4. **pi-durable's shapes end to end:** carry engine-owned state rather than inventing lookalike models; timeline rows are a client rendering concern.
 5. **Responsive streaming:** propagate changes, not a growing copy of the whole transcript.
 6. **Distinct failure outcomes:** rejection, run failure, user abort, disconnect, and shutdown are not interchangeable.
 
@@ -96,7 +96,7 @@ Sending resolves when the engine has placed the input, not when the run finishes
 
 Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
 
-Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the Pi boundary rather than distributing provider-specific policy through features. Workspace coverage and navigation ordering live in [Checkpoint system](checkpoint-system.md).
+Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the pi-durable boundary (`chat/lib/engine-settings.ts`) rather than distributing provider-specific policy through features. Workspace coverage and navigation ordering live in [Checkpoint system](checkpoint-system.md).
 
 ## Failure and recovery
 

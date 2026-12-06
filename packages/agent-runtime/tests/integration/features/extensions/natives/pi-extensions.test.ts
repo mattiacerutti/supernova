@@ -3,7 +3,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fauxAssistantMessage, fauxToolCall, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
 import {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
-import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import {afterEach, describe, expect, it} from "vitest";
 import {createPiTestRuntime, selectedModelReference} from "@tests/support/test-runtime";
 
@@ -92,9 +92,9 @@ describe("old-SDK extensions", () => {
     const root = join(dir, "root");
     await mkdir(root);
     await writeFile(join(root, "settings.json"), JSON.stringify({packages: [packageDir]}));
-    const modelRuntime = new ModelRuntime({credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(), providers: [], allowNetwork: false});
+    const providers = new Providers({credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(), providers: []});
     const notices: unknown[] = [];
-    const extensions = await new PiExtensions({root, modelRuntime}).forSession(dir, (notice) => notices.push(notice));
+    const extensions = await new PiExtensions({root, providers}).forSession(dir, (notice) => notices.push(notice));
     await extensions.start();
     const identity = {extensionPath, ...(typeof name === "string" && name ? {extensionName: name} : {})};
     expect(notices).toEqual([

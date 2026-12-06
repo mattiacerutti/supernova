@@ -517,7 +517,7 @@ describe("checkpoint navigation", () => {
     }
   );
 
-  // TODO(pi-tasks): enable once checkpoints run as Pi tasks. The after-checkpoint lands after the run is published as
+  // TODO(pi-tasks): enable once checkpoints run as pi-durable tasks. The after-checkpoint lands after the run is published as
   // finished, so an undo in between restores the wrong checkpoint; pi-durable extensions cannot yet start such a task.
   it.skip("restores files on an undo that arrives before the finished turn's after-checkpoint is captured", async () => {
     const projectPath = await createGitProject();

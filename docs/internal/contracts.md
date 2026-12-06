@@ -28,7 +28,7 @@ These public contract entry points are the exception to the shared no-barrel rul
 
 - In schema and procedure files, declare all exported schemas/classes first.
 - Put all exported interfaces and types below the schema/class declarations.
-- Schemas use Chord's builders from `@earendil-works/chord` (`obj`, `arr`, `map`, `union`, `oneOf`, `lit`, `opt`): argument objects must be closed, and records are `map`. A value Pi owns is `json<PiType>()`: Pi defines its shape, so it is carried unchecked. Export each schema and its `Static` type under the same name.
+- Schemas use Chord's builders from `@earendil-works/chord` (`obj`, `arr`, `map`, `union`, `oneOf`, `lit`, `opt`): argument objects must be closed, and records are `map`. A value pi-ai or pi-durable owns is `json<Type>()`: the library defines its shape, so it is carried unchecked. Export each schema and its `Static` type under the same name.
 - Procedure files expose named payload, result, and error definitions.
 
 ## Errors
@@ -40,5 +40,5 @@ These public contract entry points are the exception to the shared no-barrel rul
 
 ## Environment
 
-- Keep contracts environment-neutral and serializable. Pi types are imported type-only; Chord's `remote` and `method` only build contract values.
+- Keep contracts environment-neutral and serializable. pi-ai and pi-durable types are imported type-only; Chord's `remote` and `method` only build contract values.
 - Do not add runtime ownership logic, filesystem access, subprocess access, or provider SDK logic here.

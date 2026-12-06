@@ -8,7 +8,7 @@ import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas"
 import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {ChatNative, ChatRuntimeNative, ChatState, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
-import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
+import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
 import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
 import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
 import {Chat} from "@supernova/agent-runtime/features/chat/natives/chat";
@@ -33,7 +33,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
   host.serve(ChatState, (_params, self) => {
     const info = self.get(SessionInfo, {});
     const runtime = nativeOf(self, ChatRuntimeNative);
-    const models = nativeOf(self, ModelsNative);
+    const providers = nativeOf(self, ProvidersNative);
     const settings = nativeOf(self, SettingsNative);
     const piExtensions = nativeOf(self, PiExtensionsNative);
     const store = nativeOf(self, SessionStoreNative);
@@ -42,7 +42,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     const chat = self.open(
       (context) =>
         Chat.open(
-          {...runtime(), modelRuntime: models().runtime, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
+          {...runtime(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
           {
             // Async: a reference the host's close ended rejects instead of throwing.
             report: async (report) => {

@@ -53,7 +53,7 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
                 tx: (fn, at) => self.tx(fn, at),
                 context: ctx,
                 resources: pi.resources,
-                modelRuntime: pi.modelRuntime,
+                providers: pi.providers,
                 piExtensions: {load: async () => undefined},
               },
               () => rows.value

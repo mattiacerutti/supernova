@@ -1,6 +1,6 @@
 # Configuration
 
-Supernova runs agents on Pi's libraries: `pi-ai` for providers and models, `pi-durable` for the engine and its coding tools. It reads its own configuration, in Pi's formats where Pi has one. Everything lives on the machine that runs the Supernova server.
+Supernova runs agents on Pi's libraries: `pi-ai` for providers and models, `pi-durable` for the engine and its coding tools. Everything lives on the machine that runs the Supernova server.
 
 ## Where things are
 
@@ -14,41 +14,10 @@ Supernova runs agents on Pi's libraries: `pi-ai` for providers and models, `pi-d
 
 Sign-ins are kept in Supernova's server store, not in a file. Connect and disconnect providers in Settings. A provider's environment variable, such as `OPENAI_API_KEY`, still works and is used when no sign-in is stored.
 
-## Settings
+## Settings and models
 
-`~/.supernova/settings.json` holds the global settings, and `<project>/.supernova/settings.json` a project's, which override the global ones key by key. Both may contain `//` comments and trailing commas. A change applies to the next turn of every open session, without reopening it, except `httpProxy` and `httpIdleTimeoutMs`, which apply after restarting the server, and `shellPath`, which applies when a session opens. A setting Supernova reads must have the type Pi gives it, and other keys, Pi's included, are ignored. If an edit breaks a file, by its syntax or such a type, Supernova keeps the last settings it read and logs the error; a file that is invalid when the server starts stops the start, naming the setting.
-
-The keys and their meanings are Pi's ([settings reference](https://pi.dev/docs/latest/settings.md)). Supernova reads these, and not the older names Pi still accepts (`queueMode`, `websockets`, `retry.maxDelayMs`):
-
-| Setting                          |
-| -------------------------------- |
-| `defaultProvider`                |
-| `defaultModel`                   |
-| `defaultThinkingLevel`           |
-| `modelThinkingLevels`            |
-| `thinkingBudgets`                |
-| `compaction.enabled`             |
-| `compaction.reserveTokens`       |
-| `compaction.keepRecentTokens`    |
-| `retry.enabled`                  |
-| `retry.maxRetries`               |
-| `retry.baseDelayMs`              |
-| `retry.provider.timeoutMs`       |
-| `retry.provider.maxRetries`      |
-| `retry.provider.maxRetryDelayMs` |
-| `transport`                      |
-| `httpProxy`                      |
-| `httpIdleTimeoutMs`              |
-| `websocketConnectTimeoutMs`      |
-| `shellPath`                      |
-| `shellCommandPrefix`             |
-| `images.autoResize`              |
-
-## Models
-
-Supernova offers `pi-ai`'s built-in providers. Their model lists update from [pi.dev](https://pi.dev/models) about every four hours; the last list is kept, so models stay available offline. pi.dev changes only a model's description (its name, limits and prices), never where its requests go.
-
-`~/.supernova/models.json` adds providers, such as a local model server, and changes built-in ones, in Pi's format ([models reference](https://pi.dev/docs/latest/models.md)): custom providers and models, `modelOverrides`, `compat`, `headers`, and `apiKey` values from environment variables (`$NAME`) or commands (`!command`). It is read again each time the model list opens. Project folders' `models.json` files are not read.
+- [Settings](settings.md): `settings.json`, globally and per project. The default model, compaction, retries, the network and the shell.
+- [Models](models.md): `models.json`. Providers of your own, such as a local model server, and changes to built-in ones.
 
 ## Instructions and skills
 

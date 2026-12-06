@@ -18,7 +18,7 @@ function model(overrides: Partial<Model<Api>>): Model<Api> {
   };
 }
 
-describe("mapping Pi models", () => {
+describe("mapping pi-ai models", () => {
   it("deduplicates provider-native thinking levels while keeping canonical choices", () => {
     const details = toAgentModelDetails(
       model({

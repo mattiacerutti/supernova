@@ -28,7 +28,7 @@ import type {SessionRow, SessionTable} from "@supernova/agent-runtime/features/s
 import {toRecord, toRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import type {Resources} from "@supernova/agent-runtime/features/chat/contract";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
 import type {PiExtensions} from "@supernova/agent-runtime/features/extensions/contract";
 
 export interface SessionsDeps {
@@ -37,7 +37,7 @@ export interface SessionsDeps {
   readonly tx: StoreSelf["tx"];
   readonly context: Context;
   readonly resources: Resources;
-  readonly modelRuntime: ModelRuntime;
+  readonly providers: Providers;
   readonly piExtensions: Pick<PiExtensions, "load">;
 }
 
@@ -182,10 +182,9 @@ export class Sessions {
   public async listModels(input: ListModelsPayload): Promise<ListModelsResult> {
     // Pi extensions: a project's extensions register providers, which must exist before the models list.
     await this.deps.piExtensions.load(input.projectPath);
-    await refreshAuthAndModels(this.deps.modelRuntime);
-
-    const {modelRuntime} = this.deps;
-    return modelRuntime.getAvailableSnapshot().map((model) => toAgentModelDetails(model, modelRuntime.getProvider(model.provider)?.name ?? model.provider));
+    const {providers} = this.deps;
+    await refreshAuthAndModels(providers);
+    return providers.available().map((model) => toAgentModelDetails(model, providers.models.getProvider(model.provider)?.name ?? model.provider));
   }
 
   public async listComposerSuggestions(input: ListComposerSuggestionsPayload): Promise<ListComposerSuggestionsResult> {

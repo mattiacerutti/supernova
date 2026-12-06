@@ -95,7 +95,7 @@ describe("providers from Pi extensions", () => {
     await providers.answer({attemptId, promptId: providers.login.value!.prompt!.id, value: "token-1"}, context);
     await waitUntil(() => expect(providers.login.value?.status).toBe("success"));
 
-    expect(await pi.modelRuntime.listCredentials()).toEqual(expect.arrayContaining([{providerId: "acme-ext", type: "oauth"}]));
+    expect(await pi.credentials.list()).toEqual(expect.arrayContaining([{providerId: "acme-ext", type: "oauth"}]));
   });
 });
 

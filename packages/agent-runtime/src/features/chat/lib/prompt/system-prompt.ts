@@ -3,10 +3,10 @@ import type {PromptInput, PromptSection} from "@earendil-works/pi-durable";
 import {section} from "@earendil-works/pi-durable";
 import type {PromptedTool} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 import type {ProjectResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
-import {formatSkillsForPrompt} from "@supernova/agent-runtime/features/chat/lib/prompt/discovery";
+import {formatSkillsForPrompt} from "@supernova/agent-runtime/features/chat/lib/prompt/skills";
 
 function renderPreamble(): string {
-  return "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.";
+  return "You are a coding assistant running inside Supernova, a coding agent harness. Help users inspect files, run commands, and modify code.";
 }
 
 function renderProjectContext(contextFiles: PromptResources["contextFiles"]): string | undefined {

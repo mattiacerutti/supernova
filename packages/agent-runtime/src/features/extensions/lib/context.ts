@@ -1,6 +1,6 @@
 import type {Model} from "@earendil-works/pi-ai";
 import type {ExtensionContext, ExtensionUIContext} from "@earendil-works/pi-coding-agent";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
 
 /** Pi's print-mode `noOpUIContext`: dialogs answer "no", drawing is a no-op. `theme` has no stand-in and throws. */
 export const headlessUi: ExtensionUIContext = {
@@ -37,21 +37,23 @@ export const headlessUi: ExtensionUIContext = {
 };
 
 /** No registration: extensions register providers with `pi.registerProvider` at load. */
-function modelRegistry(runtime: ModelRuntime): ExtensionContext["modelRegistry"] {
+function modelRegistry(providers: Providers): ExtensionContext["modelRegistry"] {
+  const {models} = providers;
   const unavailable = (member: string) => (): never => {
     throw new Error(`ctx.modelRegistry.${member} is not available in Supernova.`);
   };
+  const authStatus = (provider: string) => providers.authStatus(provider);
   const registry = {
-    refresh: (options?: Parameters<ModelRuntime["refresh"]>[0]) => runtime.refresh(options),
-    getError: () => runtime.getError(),
-    getAll: () => [...runtime.getModels()],
-    getAvailable: () => [...runtime.getAvailableSnapshot()],
-    find: (provider: string, modelId: string) => runtime.getModel(provider, modelId),
-    findOfType: (type: Parameters<ModelRuntime["getModelOfType"]>[0], provider: string, modelId: string) => runtime.getModelOfType(type, provider, modelId),
-    hasConfiguredAuth: (model: Model<never>) => runtime.getProviderAuthStatus(model.provider).configured,
+    refresh: (options?: Parameters<Providers["refresh"]>[0]) => providers.refresh(options),
+    getError: () => providers.error(),
+    getAll: () => [...models.getModels()],
+    getAvailable: () => [...providers.available()],
+    find: (provider: string, modelId: string) => models.getModel(provider, modelId),
+    findOfType: (type: Parameters<typeof models.getModelOfType>[0], provider: string, modelId: string) => models.getModelOfType(type, provider, modelId),
+    hasConfiguredAuth: (model: Model<never>) => authStatus(model.provider).configured,
     getApiKeyAndHeaders: async (model: Model<never>) => {
       try {
-        const resolution = await runtime.getAuth(model);
+        const resolution = await models.getAuth(model);
         if (!resolution) return {ok: false as const, error: `No API key found for "${model.provider}"`};
         return {
           ok: true as const,
@@ -64,19 +66,19 @@ function modelRegistry(runtime: ModelRuntime): ExtensionContext["modelRegistry"]
         return {ok: false as const, error: error instanceof Error ? error.message : String(error)};
       }
     },
-    getProviderAuthStatus: (provider: string) => runtime.getProviderAuthStatus(provider),
-    getProvider: (provider: string) => runtime.getProvider(provider),
-    stream: runtime.stream.bind(runtime),
-    streamSimple: runtime.streamSimple.bind(runtime),
-    complete: runtime.complete.bind(runtime),
-    getModelsOfType: runtime.getModelsOfType.bind(runtime),
-    getAvailableOfType: runtime.getAvailableOfType.bind(runtime),
-    getModelOfType: runtime.getModelOfType.bind(runtime),
-    classify: runtime.classify.bind(runtime),
-    generateImages: runtime.generateImages.bind(runtime),
-    getProviderDisplayName: (provider: string) => runtime.getProvider(provider)?.name ?? provider,
-    getProviderAuth: (provider: string) => runtime.getAuth(provider),
-    getApiKeyForProvider: async (provider: string) => (await runtime.getAuth(provider).catch(() => undefined))?.auth.apiKey,
+    getProviderAuthStatus: authStatus,
+    getProvider: (provider: string) => models.getProvider(provider),
+    stream: models.stream.bind(models),
+    streamSimple: models.streamSimple.bind(models),
+    complete: models.complete.bind(models),
+    getModelsOfType: models.getModelsOfType.bind(models),
+    getAvailableOfType: models.getAvailableOfType.bind(models),
+    getModelOfType: models.getModelOfType.bind(models),
+    classify: models.classify.bind(models),
+    generateImages: models.generateImages.bind(models),
+    getProviderDisplayName: (provider: string) => models.getProvider(provider)?.name ?? provider,
+    getProviderAuth: (provider: string) => models.getAuth(provider),
+    getApiKeyForProvider: async (provider: string) => (await models.getAuth(provider).catch(() => undefined))?.auth.apiKey,
     isUsingOAuth: () => false,
     registerProvider: unavailable("registerProvider"),
     unregisterProvider: unavailable("unregisterProvider"),
@@ -91,7 +93,7 @@ function modelRegistry(runtime: ModelRuntime): ExtensionContext["modelRegistry"]
 
 export interface ExtensionContextInput {
   readonly cwd: string;
-  readonly modelRuntime: ModelRuntime;
+  readonly providers: Providers;
   readonly model: Model<never> | undefined;
   readonly thinkingLevel: ExtensionContext["thinkingLevel"];
   readonly signal: AbortSignal | undefined;
@@ -110,7 +112,7 @@ export function extensionContext(input: ExtensionContextInput): ExtensionContext
     get sessionManager(): ExtensionContext["sessionManager"] {
       return unavailable("sessionManager")();
     },
-    modelRegistry: modelRegistry(input.modelRuntime),
+    modelRegistry: modelRegistry(input.providers),
     model: input.model,
     scopedModels: [],
     thinkingLevel: input.thinkingLevel,

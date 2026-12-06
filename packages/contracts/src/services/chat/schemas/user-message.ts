@@ -3,7 +3,7 @@ import {lit, num, obj, oneOf, opt, type Static, str, union} from "@earendil-work
 export const UserMessageAttachmentKind = oneOf("image", "text");
 
 export const UserMessageAttachmentPart = obj({
-  /** Sent with the message; absent in the stored turn, whose image lives in Pi's user entry. */
+  /** Sent with the message; absent in the stored turn, whose image lives in pi-durable's user entry. */
   contentBase64: opt(str()),
   id: str(),
   kind: UserMessageAttachmentKind,

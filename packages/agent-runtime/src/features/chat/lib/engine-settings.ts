@@ -2,7 +2,7 @@ import type {Models, ModelsSimpleStreamOptions} from "@earendil-works/pi-ai";
 import type {HarnessSettings} from "@earendil-works/pi-durable";
 import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
 
-/** The SDKs treat a timeout of 0 as "time out at once"; Pi's settings mean "disabled". */
+/** The SDKs treat a timeout of 0 as "time out at once"; `settings.json` means "disabled". */
 const DISABLED_TIMEOUT_MS = 2_147_483_647;
 
 /** Getters read `settings()` on every use, so a settings change applies to the next request. */

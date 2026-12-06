@@ -2,9 +2,10 @@
 // docs/internal/agent-runtime.md#pis-libraries.
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
-import type {LoadExtensionsResult, ProviderConfig} from "@earendil-works/pi-coding-agent";
+import type {LoadExtensionsResult} from "@earendil-works/pi-coding-agent";
 import {DefaultPackageManager, DefaultResourceLoader, SettingsManager} from "@earendil-works/pi-coding-agent";
-import type {ProviderConfigInput} from "@supernova/agent-runtime/features/providers/contract";
+import type {ProviderLayer} from "@supernova/agent-runtime/features/providers/contract";
+import {extensionProvider} from "@supernova/agent-runtime/features/extensions/lib/provider-config";
 import {PROJECT_SETTINGS_DIR, SETTINGS_FILE} from "@supernova/agent-runtime/features/settings/contract";
 
 /** Pi's package manager installs into its "agent directory"; this is ours. */
@@ -29,7 +30,7 @@ function piSettings(root: string, projectPath: string | undefined): SettingsMana
 
 export interface ExtensionsSetup {
   readonly root: string;
-  readonly registerProvider: (providerId: string, config: ProviderConfigInput) => void;
+  readonly registerProvider: (providerId: string, layer: ProviderLayer) => void;
 }
 
 /** Only extensions: Pi packages' skills, prompts and themes are not loaded. */
@@ -53,7 +54,7 @@ export async function loadPiExtensions(setup: ExtensionsSetup, projectPath: stri
   const result = loader.getExtensions();
   for (const {name, config, extensionPath} of result.runtime.pendingProviderRegistrations) {
     try {
-      setup.registerProvider(name, config as ProviderConfig as ProviderConfigInput);
+      setup.registerProvider(name, extensionProvider(name, config));
     } catch (error) {
       result.errors.push({path: extensionPath, error: `Provider ${name}: ${error instanceof Error ? error.message : String(error)}`});
     }

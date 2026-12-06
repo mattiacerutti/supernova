@@ -2,9 +2,9 @@ import {createServer} from "node:http";
 import type {AddressInfo} from "node:net";
 import {afterEach, describe, expect, it} from "vitest";
 import type {Provider} from "@earendil-works/pi-ai";
-import {fauxProvider, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
+import {fauxProvider, formatUserAgent, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
 import {withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/catalog";
-import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 
 describe("the pi.dev catalog", () => {
   const cleanups: (() => Promise<void>)[] = [];
@@ -27,10 +27,10 @@ describe("the pi.dev catalog", () => {
     const faux = fauxProvider({provider: "shipped", models: [{id: "m1", name: "Shipped M1", contextWindow: 1000, maxTokens: 100}]});
     const shipped: Provider = {...faux.provider, baseUrl: "https://shipped.example", auth: {apiKey: {name: "Key", resolve: async () => ({auth: {apiKey: "k"}})}}};
     const modelsStore = new InMemoryModelsStore();
-    const runtime = new ModelRuntime({credentials: new InMemoryCredentialStore(), modelsStore, providers: [withRemoteCatalog(shipped, base, 0)]});
+    const runtime = new Providers({credentials: new InMemoryCredentialStore(), modelsStore, providers: [withRemoteCatalog(shipped, base, 0)]});
 
     await runtime.refresh({allowNetwork: true});
-    expect(runtime.getModels("shipped").map((model) => model.name)).toEqual(["Shipped M1"]);
+    expect(runtime.models.getModels("shipped").map((model) => model.name)).toEqual(["Shipped M1"]);
 
     answer = {
       status: 200,
@@ -40,18 +40,20 @@ describe("the pi.dev catalog", () => {
       ],
     };
     await runtime.refresh({allowNetwork: true, force: true});
-    const models = runtime.getModels("shipped");
+    const models = runtime.models.getModels("shipped");
     expect(models.map((model) => model.name)).toEqual(["Catalog M1", "New M2"]);
     // pi.dev never chooses where a key goes.
     expect(models.map((model) => [model.baseUrl, model.headers])).toEqual([
       [faux.models[0].baseUrl, undefined],
       [faux.models[0].baseUrl, undefined],
     ]);
+    // pi.dev serves the catalog published for the bundled pi-ai version its user agent names.
+    expect(userAgent).toBe(formatUserAgent());
     expect(userAgent).toMatch(/^pi\/\d/);
 
     // Kept for the next start, offline.
-    const offline = new ModelRuntime({credentials: new InMemoryCredentialStore(), modelsStore, providers: [withRemoteCatalog(shipped, base, 0)], allowNetwork: false});
+    const offline = new Providers({credentials: new InMemoryCredentialStore(), modelsStore, providers: [withRemoteCatalog(shipped, base, 0)]});
     await offline.refresh({allowNetwork: false});
-    expect(offline.getModels("shipped").map((model) => model.name)).toEqual(["Catalog M1", "New M2"]);
+    expect(offline.models.getModels("shipped").map((model) => model.name)).toEqual(["Catalog M1", "New M2"]);
   });
 });

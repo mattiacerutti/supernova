@@ -5,14 +5,14 @@ import type {
   EntryRecord,
   ImageContent,
   LiveState,
-  PiUserMessage,
+  ModelUserMessage,
   ChatEntry,
   ToolResultMessage,
   UserMessageContentPart,
 } from "@supernova/contracts/services/chat/schemas";
 import type {SessionToolCall, SessionTurn, SessionTurnEvent, SessionUserMessage} from "@/features/sessions/types/session-turn";
 
-/** Pi wraps compaction summaries for the model; the timeline shows the summary itself. */
+/** pi-durable wraps compaction summaries for the model; the timeline shows the summary itself. */
 const SUMMARY_PREFIX = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 const SUMMARY_SUFFIX = "\n</summary>";
 
@@ -35,7 +35,7 @@ function isoTimestamp(milliseconds: number | undefined): string {
   return new Date(milliseconds ?? 0).toISOString();
 }
 
-function textOf(content: PiUserMessage["content"] | ToolResultMessage["content"]): string {
+function textOf(content: ModelUserMessage["content"] | ToolResultMessage["content"]): string {
   if (typeof content === "string") return content;
   return content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
@@ -46,8 +46,8 @@ function compactionSummary(entry: EntryRecord): string {
   return text.startsWith(SUMMARY_PREFIX) && text.endsWith(SUMMARY_SUFFIX) ? text.slice(SUMMARY_PREFIX.length, -SUMMARY_SUFFIX.length) : text;
 }
 
-/** Authored image attachments are stored without payload; Pi's user message holds the images, in order. */
-function withImages(contentParts: readonly UserMessageContentPart[], message: PiUserMessage): readonly UserMessageContentPart[] {
+/** Authored image attachments are stored without payload; pi-ai's user message holds the images, in order. */
+function withImages(contentParts: readonly UserMessageContentPart[], message: ModelUserMessage): readonly UserMessageContentPart[] {
   if (typeof message.content === "string") return contentParts;
   const images = message.content.filter((part): part is ImageContent => part.type === "image");
   let imageIndex = 0;

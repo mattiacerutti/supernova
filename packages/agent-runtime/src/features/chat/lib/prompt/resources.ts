@@ -1,6 +1,8 @@
 import {readFile} from "node:fs/promises";
-import type {ContextFile, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/discovery";
-import {loadContextFiles, loadSkills} from "@supernova/agent-runtime/features/chat/lib/prompt/discovery";
+import type {ContextFile} from "@supernova/agent-runtime/features/chat/lib/prompt/instructions";
+import {loadContextFiles} from "@supernova/agent-runtime/features/chat/lib/prompt/instructions";
+import type {Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/skills";
+import {loadSkills} from "@supernova/agent-runtime/features/chat/lib/prompt/skills";
 
 export type {ContextFile, Skill};
 

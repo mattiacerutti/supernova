@@ -1,5 +1,5 @@
-// Ported from Pi (packages/coding-agent/src/core/model-config.ts, v1.5.1 dd30101cf). Objects stay open, as TypeBox's
-// are, so every file Pi accepts loads here too.
+// models.json's schema, borrowed from Pi's (packages/coding-agent/src/core/model-config.ts at v1.5.1)
+
 import {readFile} from "node:fs/promises";
 import type {Static} from "@earendil-works/pi-schema";
 import {arr, bool, compile, lit, map, num, obj, opt, str, unknown} from "@earendil-works/pi-schema";
@@ -23,7 +23,7 @@ const SamplingParamsByThinkingLevelSchema = obj(
   {open: true}
 );
 const HeadersSchema = map(str());
-// Pi's partial cost for overrides: every rate optional.
+// An override's cost: every rate optional.
 const PartialModelCostSchema = obj({input: opt(num()), output: opt(num()), cacheRead: opt(num()), cacheWrite: opt(num()), tiers: opt(arr(unknown()))}, {open: true});
 const positive = () => num({exclusiveMinimum: 0});
 
@@ -103,7 +103,8 @@ function deepFreeze<T>(value: T): T {
   return Object.freeze(value);
 }
 
-export class ModelConfig {
+/** One read of models.json; an invalid file holds no providers and its error. */
+export class ModelsFile {
   private readonly providers: ReadonlyMap<string, ModelsJsonProvider>;
   private readonly error: string | undefined;
 
@@ -112,24 +113,24 @@ export class ModelConfig {
     this.error = error;
   }
 
-  public static empty(): ModelConfig {
-    return new ModelConfig(new Map());
+  public static empty(): ModelsFile {
+    return new ModelsFile(new Map());
   }
 
-  public static async load(path: string): Promise<ModelConfig> {
+  public static async load(path: string): Promise<ModelsFile> {
     let content: string;
     try {
       content = await readFile(path, "utf-8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return ModelConfig.empty();
-      return new ModelConfig(new Map(), `Failed to load models.json: ${error instanceof Error ? error.message : error}\n\nFile: ${path}`);
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return ModelsFile.empty();
+      return new ModelsFile(new Map(), `Failed to load models.json: ${error instanceof Error ? error.message : error}\n\nFile: ${path}`);
     }
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(stripJsonComments(stripBom(content)));
     } catch (error) {
-      return new ModelConfig(new Map(), `Failed to parse models.json: ${error instanceof Error ? error.message : error}\n\nFile: ${path}`);
+      return new ModelsFile(new Map(), `Failed to parse models.json: ${error instanceof Error ? error.message : error}\n\nFile: ${path}`);
     }
 
     if (!validateModelsConfig.check(parsed)) {
@@ -138,12 +139,12 @@ export class ModelConfig {
           .errors(parsed)
           .map((error) => `  - ${formatValidationPath(error.path, error.keyword)}: ${error.message}`)
           .join("\n") || "Unknown schema error";
-      return new ModelConfig(new Map(), `Invalid models.json schema:\n${errors}\n\nFile: ${path}`);
+      return new ModelsFile(new Map(), `Invalid models.json schema:\n${errors}\n\nFile: ${path}`);
     }
 
     const providers = new Map<string, ModelsJsonProvider>();
     for (const [providerId, provider] of Object.entries(parsed.providers)) providers.set(providerId, deepFreeze(structuredClone(provider)));
-    return new ModelConfig(providers);
+    return new ModelsFile(providers);
   }
 
   public getProvider(providerId: string): ModelsJsonProvider | undefined {

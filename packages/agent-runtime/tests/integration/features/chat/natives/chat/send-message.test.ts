@@ -61,7 +61,7 @@ function compactionsSeen(versions: readonly ChatDocument[]) {
   };
 }
 
-describe("sending messages through Pi sessions", () => {
+describe("sending messages", () => {
   const runtimes: Array<{unregister: () => Promise<void>}> = [];
   const tempDirs: string[] = [];
 
@@ -70,7 +70,7 @@ describe("sending messages through Pi sessions", () => {
     while (tempDirs.length > 0) rmSync(tempDirs.pop()!, {force: true, recursive: true});
   });
 
-  it("streams the run as replicated Pi state, ending idle with the answer in its entries", async () => {
+  it("streams the run as replicated pi-durable state, ending idle with the answer in its entries", async () => {
     const pi = await createPiTestRuntime();
     runtimes.push(pi);
     const {info} = await pi.createSession();
@@ -192,7 +192,7 @@ describe("sending messages through Pi sessions", () => {
       {text: "Review @src/file.ts", type: "text"},
       {data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", mimeType: "image/png", type: "image"},
     ]);
-    // Authored parts are stored without the image payload; Pi's user entry carries the image.
+    // Authored parts are stored without the image payload; pi-durable's user entry carries the image.
     expect(turnContents(session)).toMatchObject([
       [
         {text: "Review ", type: "text"},
@@ -468,8 +468,8 @@ describe("sending messages through Pi sessions", () => {
     const pi = await createPiTestRuntime({providers: [{...locked.provider, name: "Unauthenticated", auth: {apiKey: {name: "Key", resolve: async () => undefined}}}]});
     runtimes.push(pi);
     const {info} = await pi.createSession();
-    expect(pi.modelRuntime.getModel("unauthenticated", "locked-model")).toBeDefined();
-    expect(pi.modelRuntime.getAvailableSnapshot().some((model) => model.provider === "unauthenticated")).toBe(false);
+    expect(pi.models.getModel("unauthenticated", "locked-model")).toBeDefined();
+    expect(pi.providers.available().some((model) => model.provider === "unauthenticated")).toBe(false);
 
     await expect(
       pi.sendMessage({message: "Fix it", modelReference: {id: "locked-model", providerId: "unauthenticated", thinkingLevel: "off"}, sessionId: info.id})
@@ -489,11 +489,11 @@ describe("sending messages through Pi sessions", () => {
     expect(pi.faux.state.callCount).toBe(0);
   });
 
-  it("does not prompt Pi when aborted during message preparation", async () => {
+  it("does not prompt the model when aborted during message preparation", async () => {
     const pi = await createPiTestRuntime();
     runtimes.push(pi);
     const {info} = await pi.createSession();
-    // Preparation reads the session's skills; holding that read open holds the send before it prompts Pi.
+    // Preparation reads the session's skills; holding that read open holds the send before it prompts the model.
     let completePreparation: (() => void) | undefined;
     const preparationStarted = new Promise<void>((resolveStarted) => {
       vi.spyOn(pi.resources, "listSkills").mockImplementation(

@@ -1,16 +1,16 @@
 import type {ImageContent, Model, TextContent} from "@earendil-works/pi-ai";
 import type {AgentToolResult, ExtensionToolContext, ToolDefinition} from "@earendil-works/pi-coding-agent";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
 import type {JsonValue} from "@earendil-works/chord/json";
 import type {TSchema} from "typebox";
 import type {ToolExecutionApi} from "@earendil-works/pi-durable";
 import type {PromptedTool} from "@supernova/agent-runtime/features/chat/contract";
 import {extensionContext} from "@supernova/agent-runtime/features/extensions/lib/context";
 
-async function toolContext(api: ToolExecutionApi, modelRuntime: ModelRuntime, signal: AbortSignal | undefined): Promise<ExtensionToolContext> {
+async function toolContext(api: ToolExecutionApi, providers: Providers, signal: AbortSignal | undefined): Promise<ExtensionToolContext> {
   const agent = await api.agent({abortSignal: signal} as never);
-  const model = agent.model ? (modelRuntime.getModel(agent.model.provider, agent.model.modelId) as Model<never> | undefined) : undefined;
-  const ctx = extensionContext({cwd: api.env?.cwd ?? agent.cwd ?? process.cwd(), model, modelRuntime, signal, thinkingLevel: agent.thinkingLevel});
+  const model = agent.model ? (providers.models.getModel(agent.model.provider, agent.model.modelId) as Model<never> | undefined) : undefined;
+  const ctx = extensionContext({cwd: api.env?.cwd ?? agent.cwd ?? process.cwd(), model, providers, signal, thinkingLevel: agent.thinkingLevel});
   // A spread would read members that throw where the engine has no equivalent.
   return Object.assign(ctx, {
     tools: [],
@@ -25,7 +25,7 @@ function toJson(value: unknown): JsonValue | undefined {
   return json === undefined ? undefined : (JSON.parse(json) as JsonValue);
 }
 
-export function fromToolDefinition(definition: ToolDefinition<TSchema, unknown>, modelRuntime: ModelRuntime): PromptedTool {
+export function fromToolDefinition(definition: ToolDefinition<TSchema, unknown>, providers: Providers): PromptedTool {
   return {
     name: definition.name,
     description: definition.description,
@@ -48,7 +48,7 @@ export function fromToolDefinition(definition: ToolDefinition<TSchema, unknown>,
           if (text.startsWith(streamed)) api.output(text.slice(streamed.length));
           streamed = text;
         },
-        await toolContext(api, modelRuntime, signal)
+        await toolContext(api, providers, signal)
       );
       const details = toJson(result.details);
       return {

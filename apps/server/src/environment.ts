@@ -11,5 +11,5 @@ function resolveDataRoot(): string {
 
 export const DATA_ROOT = resolveDataRoot();
 
-/** Pi loads OAuth flows through dynamic imports a bundler cannot follow; the static loaders must be registered. */
+/** pi-ai loads OAuth flows through dynamic imports a bundler cannot follow; the static loaders must be registered. */
 registerBunOAuthFlows();

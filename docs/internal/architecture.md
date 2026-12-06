@@ -1,14 +1,14 @@
 # Architecture
 
-Supernova runs agents on Pi's libraries: `@earendil-works/pi-durable` for execution and coding tools, `@earendil-works/pi-ai` for providers, sign-in and models. Settings, `models.json`, the pi.dev catalog and skill discovery are Supernova's, some ported from Pi's coding agent ([Development](development.md#ported-pi-code)); only Pi extensions still load through it, until Chord plugins replace them ([Agent runtime](agent-runtime.md#pis-libraries)). Product direction lives in [Product](product.md); this guide defines ownership across packages.
+Supernova runs agents on Pi's libraries: `@earendil-works/pi-durable` for execution and coding tools, `@earendil-works/pi-ai` for providers, sign-in and models. Settings, `models.json`, the pi.dev catalog and skill discovery are Supernova's, some borrowed from Pi's coding agent ([Development](development.md#borrowed-and-ported-pi-code)); only Pi extensions still load through it, until Chord plugins replace them ([Agent runtime](agent-runtime.md#pis-libraries)). Product direction lives in [Product](product.md); this guide defines ownership across packages.
 
 ## Package boundaries
 
-- `apps/server` is the authority for native capabilities: Pi runtime composition, workspace filesystem access, subprocesses, shell/Git, credentials, sessions, and API/WebSocket routing. It never hosts or bundles the UI.
+- `apps/server` is the authority for native capabilities: runtime composition, workspace filesystem access, subprocesses, shell/Git, credentials, sessions, and API/WebSocket routing. It never hosts or bundles the UI.
 - `packages/agent-runtime` provides the Node-only runtime: feature modules over Pi's libraries, composed once by the server. Keep UI and server routing outside this package. See [Agent runtime](agent-runtime.md).
 - `packages/web` is an independently hosted React/Vite client. It communicates through server APIs and cannot assume browser-local filesystem or native access. See [Web](web.md).
 - `packages/contracts` defines shared schemas, the Chord remote contracts, and serializable domain types. It owns no runtime resources and remains environment-neutral. See [Contracts](contracts.md).
-- `apps/desktop` owns the Electron shell, bundled renderer asset loading, and OS integration. It starts a local API child rather than owning Pi runtime logic.
+- `apps/desktop` owns the Electron shell, bundled renderer asset loading, and OS integration. It starts a local API child rather than owning runtime logic.
 
 Bun manages packages and scripts; Turborepo coordinates workspace tasks. The server runs on Node.
 

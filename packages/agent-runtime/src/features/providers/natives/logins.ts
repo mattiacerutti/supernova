@@ -1,10 +1,9 @@
 import {randomUUID} from "node:crypto";
-import type {AuthEvent, AuthPrompt} from "@earendil-works/pi-ai";
+import type {AuthEvent, AuthPrompt, Models} from "@earendil-works/pi-ai";
 import {ProviderLoginError} from "@supernova/contracts/services/providers/procedures";
 import type {LoginNotice, LoginPrompt, LoginState, ProviderLoginAuthType} from "@supernova/contracts/services/providers/schemas";
 import type {Published} from "@supernova/agent-runtime/lib/chord/state";
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
 
 interface Attempt {
   readonly id: string;
@@ -14,7 +13,7 @@ interface Attempt {
 }
 
 export interface LoginsDeps {
-  readonly modelRuntime: ModelRuntime;
+  readonly models: Models;
   /** This installation's stable id, which some logins send. */
   readonly deviceId: () => string;
   readonly login: Published<LoginState | null>;
@@ -32,7 +31,7 @@ export class Logins {
 
   public start(providerId: string, authType: ProviderLoginAuthType): string {
     if (this.active) throw new ProviderLoginError({message: "A provider login is already in progress; cancel it first."});
-    const provider = this.deps.modelRuntime.getProvider(providerId);
+    const provider = this.deps.models.getProvider(providerId);
     const auth = authType === "oauth" ? provider?.auth.oauth : provider?.auth.apiKey;
     if (!auth?.login) throw new ProviderLoginError({message: `Provider does not support ${authType === "oauth" ? "OAuth" : "API key"} login.`});
 
@@ -65,7 +64,7 @@ export class Logins {
 
   public async logout(providerId: string): Promise<void> {
     if (this.active) throw new ProviderLoginError({message: "Cancel the login in progress before removing a credential."});
-    await this.deps.modelRuntime.logout(providerId);
+    await this.deps.models.logout(providerId);
     await this.deps.credentialsChanged();
   }
 
@@ -84,7 +83,7 @@ export class Logins {
   private async run(attempt: Attempt, providerId: string, authType: ProviderLoginAuthType): Promise<void> {
     const signal = AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(600_000)]);
     try {
-      await this.deps.modelRuntime.login(
+      await this.deps.models.login(
         providerId,
         authType,
         {

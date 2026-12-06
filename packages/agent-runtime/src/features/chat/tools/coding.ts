@@ -4,7 +4,6 @@ import {userProcessEnv} from "@supernova/agent-runtime/lib/user-process-env";
 import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
 import type {PromptedTool, ToolPrompt} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 
-// Ported from Pi (packages/coding-agent/src/core/tools/*.ts, v1.5.1 dd30101cf), without bash's PI_* guideline.
 const READ_PROMPT: ToolPrompt = {snippet: "Read file contents", guidelines: ["Use read to examine files instead of cat or sed."]};
 const BASH_PROMPT: ToolPrompt = {snippet: "Execute bash commands (ls, grep, find, etc.)", guidelines: []};
 const EDIT_PROMPT: ToolPrompt = {

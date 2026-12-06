@@ -5,8 +5,8 @@ import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract"
 import {ChatRuntimeNative, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import type {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
-import type {Models} from "@supernova/agent-runtime/features/providers/contract";
-import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
+import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
+import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
 import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
@@ -16,9 +16,9 @@ import {InstallationData, InstallationDoc, RuntimeConfig, SessionHostsNative} fr
 import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
 import {constantState, derivedState} from "@supernova/agent-runtime/lib/chord/state";
 
-/** One per process: every host shares the model runtime, and the checkpoint store's locks hold only when shared. */
+/** One per process: every host shares the providers, and the checkpoint store's locks hold only when shared. */
 export interface ProcessInstances {
-  readonly models: Models;
+  readonly providers: Providers;
   readonly settings: SettingsFiles;
   readonly chat: ChatRuntime;
   readonly piExtensions: PiExtensions;
@@ -27,8 +27,8 @@ export interface ProcessInstances {
 function serveInstances(host: FacetHost<RuntimePrincipal>, self: FacetSelf, paths: RuntimePaths, instances: ProcessInstances): void {
   host.serve(RuntimeConfig, () => ({paths: constantState(paths)}));
 
-  serveNative(host, ModelsNative);
-  self.contribute(ModelsNative, {value: instances.models});
+  serveNative(host, ProvidersNative);
+  self.contribute(ProvidersNative, {value: instances.providers});
 
   serveNative(host, SettingsNative);
   self.contribute(SettingsNative, {value: instances.settings});

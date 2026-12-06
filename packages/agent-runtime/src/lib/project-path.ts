@@ -7,7 +7,7 @@ export function expandHomePath(value: string): string {
   return value;
 }
 
-/** Resolve lexically, like Pi's session lookup, but serialize Windows separators consistently for browser clients. */
+/** Resolve lexically, with Windows separators as `/` for browser clients. */
 export function resolveProjectPath(value: string): string {
   // Historical projects can be missing; realpath would also merge intentionally distinct symlink paths.
   return resolve(expandHomePath(value)).split(sep).join("/");

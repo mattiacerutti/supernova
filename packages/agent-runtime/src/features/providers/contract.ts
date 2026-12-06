@@ -1,16 +1,11 @@
 import {local} from "@earendil-works/chord";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-import type {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
+import type {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 
-export type {ModelRuntime, PiModel} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-export type {ProviderConfigInput} from "@supernova/agent-runtime/features/providers/lib/custom/apply";
+export type {AuthStatus, ProviderLayer, Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
+export type {ConfiguredAuth} from "@supernova/agent-runtime/features/providers/lib/custom/merge";
+export {configuredAuth} from "@supernova/agent-runtime/features/providers/lib/custom/merge";
 
 export const ProvidersData = local("supernova.data.providers", {version: 1, params: {}, members: {}});
 
-export interface Models {
-  readonly runtime: ModelRuntime;
-  readonly stored: StoredModels;
-}
-
-export const ModelsNative = nativeRegistry<Models>("supernova.native.models");
+export const ProvidersNative = nativeRegistry<Providers>("supernova.native.providers");

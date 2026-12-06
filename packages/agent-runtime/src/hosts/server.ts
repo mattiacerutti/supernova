@@ -19,8 +19,7 @@ import {foldersFacet} from "@supernova/agent-runtime/features/folders/facet";
 import {providersFacet} from "@supernova/agent-runtime/features/providers/facet";
 import {applyHttpProxySettings, configureHttpDispatcher} from "@supernova/agent-runtime/lib/http";
 import {MODELS_FILE} from "@supernova/agent-runtime/features/providers/lib/custom/file";
-import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-import {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {SessionsNative, SessionStatusNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {sessionsFacet} from "@supernova/agent-runtime/features/sessions/facet";
@@ -41,7 +40,7 @@ import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/mig
 export interface ServerHostOptions {
   readonly root: string;
   /** Tests only. */
-  readonly modelRuntime?: (stored: StoredModels) => ModelRuntime;
+  readonly providers?: () => Providers;
   readonly checkpointStore?: CheckpointStore;
   readonly resources?: Resources;
   readonly home?: () => string;
@@ -125,11 +124,10 @@ async function startServer(options: ServerHostOptions, serverStore: Store, unloc
   applyHttpProxySettings(global.httpProxy);
   configureHttpDispatcher(global.httpIdleTimeoutMs);
 
-  const stored = new StoredModels();
-  const modelRuntime = options.modelRuntime?.(stored) ?? new ModelRuntime({credentials: stored.credentials, modelsStore: stored.modelsStore, modelsPath: join(root, MODELS_FILE)});
+  const providers = options.providers?.() ?? new Providers({modelsPath: join(root, MODELS_FILE)});
   const home = options.home ?? (() => process.env.HOME || process.env.USERPROFILE || "");
   const instances: ProcessInstances = {
-    models: {runtime: modelRuntime, stored},
+    providers,
     settings,
     chat: {
       resources: options.resources ?? createResources({home}),
@@ -137,7 +135,7 @@ async function startServer(options: ServerHostOptions, serverStore: Store, unloc
       extensions: [SupernovaTools],
       images: await images(),
     },
-    piExtensions: new PiExtensions({root, modelRuntime}),
+    piExtensions: new PiExtensions({root, providers}),
   };
 
   const host = createHost<RuntimePrincipal>({

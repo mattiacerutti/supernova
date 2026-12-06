@@ -110,7 +110,7 @@ describe("client-safe configuration", () => {
     expect(() => new SettingsFiles(dataRoot)).toThrow(new RegExp(`Invalid settings: .*${key.replaceAll(".", "\\.")}`));
   });
 
-  it("accepts the keys Supernova does not read, inside its groups too, as Pi writes them", async () => {
+  it("accepts the keys Supernova does not read, inside its groups too", async () => {
     await writeFile(
       globalFile,
       JSON.stringify({

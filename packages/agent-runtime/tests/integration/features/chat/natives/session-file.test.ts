@@ -10,7 +10,7 @@ import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/native
 import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
-import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import {Settings} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -55,7 +55,7 @@ describe("a session file", () => {
       sessionId: id,
       dir: join(root, id),
       cwd: pi.defaultProjectRoot,
-      models: pi.modelRuntime,
+      models: pi.models,
       settings: () => settings,
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
@@ -136,7 +136,7 @@ describe("a session file", () => {
       sessionId: "s1",
       dir: join(root, "s1"),
       cwd: pi.defaultProjectRoot,
-      models: pi.modelRuntime,
+      models: pi.models,
       settings: () => settings,
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
@@ -187,7 +187,7 @@ describe("a session file", () => {
     }
   });
 
-  it("runs a tool turn and builds its document from Pi's entries", async () => {
+  it("runs a tool turn and builds its document from pi-durable's entries", async () => {
     const root = mkdtempSync(join(tmpdir(), "sn-store-"));
     const project = mkdtempSync(join(tmpdir(), "sn-project-"));
     dirs.push(root, project);
@@ -197,13 +197,12 @@ describe("a session file", () => {
       provider: "anthropic",
       models: [{id: "m", name: "M", reasoning: false, contextWindow: 100000, maxTokens: 1000, input: ["text"], cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}}],
     });
-    const modelRuntime = new ModelRuntime({
+    const providers = new Providers({
       credentials: new InMemoryCredentialStore(),
       modelsStore: new InMemoryModelsStore(),
       providers: [{...faux.provider, name: "Anthropic", auth: {apiKey: {name: "Key", resolve: async () => ({auth: {apiKey: "k"}})}}}],
-      allowNetwork: false,
     });
-    await modelRuntime.refresh({allowNetwork: false});
+    await providers.refresh({allowNetwork: false});
     let systemPrompt = "";
     faux.setResponses([
       (context) => {
@@ -217,7 +216,7 @@ describe("a session file", () => {
       sessionId: "s1",
       dir: join(root, "s1"),
       cwd: project,
-      models: modelRuntime,
+      models: providers.models,
       settings: () => new Settings({}),
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],

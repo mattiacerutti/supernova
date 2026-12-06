@@ -93,7 +93,7 @@ describe("a session document as the timeline shows it", () => {
     ]);
   });
 
-  it("restores an image's payload from Pi's message onto the attachment the user sent", () => {
+  it("restores an image's payload from pi-ai's message onto the attachment the user sent", () => {
     const image = {id: "image-1", kind: "image", mime: "image/png", name: "a.png", size: 1, type: "attachment"} as const;
     const entries = transcript([userEntry({parts: [image], content: [{data: "BASE64", mimeType: "image/png", type: "image"}]}), assistantEntry("A chart.")]);
 

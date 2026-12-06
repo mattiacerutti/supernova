@@ -54,7 +54,7 @@ describe("a version 1 session file", () => {
     cleanupTempDirs(tempDirs);
   });
 
-  // A Pi 1.2.0 file in the layout before stores: the start converts it, then moves it into the session's store.
+  // A pi-durable 1.2.0 file in the layout before stores: the start converts it, then moves it into the session's store.
   async function opened(build: Parameters<typeof writeVersionOne>[1], options?: {readonly crashedRewrite?: boolean}) {
     const root = mkdtempSync(join(tmpdir(), "supernova-turn-entries-"));
     const projectPath = mkdtempSync(join(tmpdir(), "supernova-turn-entries-project-")).split(sep).join("/");

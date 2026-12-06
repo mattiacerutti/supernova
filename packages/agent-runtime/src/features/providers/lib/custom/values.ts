@@ -1,8 +1,7 @@
-// Ported from Pi (packages/coding-agent/src/core/resolve-config-value.ts, v1.5.1 dd30101cf). Unlike upstream, Windows
-// runs `!command` with the platform shell, not Git Bash.
+// models.json's value syntax, borrowed from Pi (packages/coding-agent/src/core/resolve-config-value.ts at v1.5.1).
+
 import {execSync} from "node:child_process";
 
-const commandResultCache = new Map<string, string | undefined>();
 const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENV_VAR_NAME_PREFIX_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
 const COMMAND_TIMEOUT_MS = 10_000;
@@ -110,7 +109,7 @@ export function getConfigValueEnvVarNames(config: string): string[] {
   return reference.type === "template" ? getTemplateEnvVarNames(reference.parts) : [];
 }
 
-export function getMissingConfigValueEnvVarNames(config: string, env?: Record<string, string>): string[] {
+function getMissingConfigValueEnvVarNames(config: string, env?: Record<string, string>): string[] {
   return getConfigValueEnvVarNames(config).filter((name) => resolveEnvConfigValue(name, env) === undefined);
 }
 
@@ -122,14 +121,7 @@ export function isConfigValueConfigured(config: string, env?: Record<string, str
   return getMissingConfigValueEnvVarNames(config, env).length === 0;
 }
 
-/** `!command` output is cached for the process; `$$` and `$!` escape a literal `$` and `!`. */
-export function resolveConfigValue(config: string, env?: Record<string, string>): string | undefined {
-  const reference = parseConfigValueReference(config);
-  if (reference.type === "command") return executeCommand(reference.config);
-  return resolveTemplate(reference.parts, env);
-}
-
-function executeCommandUncached(commandConfig: string): string | undefined {
+function executeCommand(commandConfig: string): string | undefined {
   try {
     const output = execSync(commandConfig.slice(1), {encoding: "utf-8", timeout: COMMAND_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"]});
     return output.trim() || undefined;
@@ -138,21 +130,15 @@ function executeCommandUncached(commandConfig: string): string | undefined {
   }
 }
 
-function executeCommand(commandConfig: string): string | undefined {
-  if (commandResultCache.has(commandConfig)) return commandResultCache.get(commandConfig);
-  const result = executeCommandUncached(commandConfig);
-  commandResultCache.set(commandConfig, result);
-  return result;
-}
-
-export function resolveConfigValueUncached(config: string, env?: Record<string, string>): string | undefined {
+/** `!command` runs at each resolve, as a rotated secret needs; `$$` and `$!` escape a literal `$` and `!`. */
+function resolveConfigValue(config: string, env?: Record<string, string>): string | undefined {
   const reference = parseConfigValueReference(config);
-  if (reference.type === "command") return executeCommandUncached(reference.config);
+  if (reference.type === "command") return executeCommand(reference.config);
   return resolveTemplate(reference.parts, env);
 }
 
 export function resolveConfigValueOrThrow(config: string, description: string, env?: Record<string, string>): string {
-  const resolvedValue = resolveConfigValueUncached(config, env);
+  const resolvedValue = resolveConfigValue(config, env);
   if (resolvedValue !== undefined) return resolvedValue;
 
   const reference = parseConfigValueReference(config);
@@ -166,16 +152,6 @@ export function resolveConfigValueOrThrow(config: string, description: string, e
   throw new Error(`Failed to resolve ${description}`);
 }
 
-export function resolveHeaders(headers: Record<string, string> | undefined, env?: Record<string, string>): Record<string, string> | undefined {
-  if (!headers) return undefined;
-  const resolved: Record<string, string> = {};
-  for (const [key, value] of Object.entries(headers)) {
-    const resolvedValue = resolveConfigValue(value, env);
-    if (resolvedValue) resolved[key] = resolvedValue;
-  }
-  return Object.keys(resolved).length > 0 ? resolved : undefined;
-}
-
 export function resolveHeadersOrThrow(headers: Record<string, string> | undefined, description: string, env?: Record<string, string>): Record<string, string> | undefined {
   if (!headers) return undefined;
   const resolved: Record<string, string> = {};
@@ -183,8 +159,4 @@ export function resolveHeadersOrThrow(headers: Record<string, string> | undefine
     resolved[key] = resolveConfigValueOrThrow(value, `${description} header "${key}"`, env);
   }
   return Object.keys(resolved).length > 0 ? resolved : undefined;
-}
-
-export function clearConfigValueCache(): void {
-  commandResultCache.clear();
 }

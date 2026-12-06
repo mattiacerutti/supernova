@@ -15,8 +15,8 @@ A user-facing feature needs a behavior test for its main flow and for each failu
 
 ## Fakes and data
 
-- The model is the only fake: Pi's faux provider in integration tests, the scripted HTTP model in the behavior suite.
-- Use the real `ModelRuntime` (`features/providers/natives/model-runtime.ts`) with the providers a test defines (`createPiTestRuntime({providers})`, `pi-ai`'s `fauxProvider`), over the server's credential table or an `InMemoryCredentialStore`, and `startServerHost` over a temporary data root. Do not rebuild them from `vi.fn()` or `{} as`.
+- The model is the only fake: pi-ai's faux provider in integration tests, the scripted HTTP model in the behavior suite.
+- Use the real `Providers` (`features/providers/natives/providers.ts`) with the providers a test defines (`createPiTestRuntime({providers})`, `pi-ai`'s `fauxProvider`), over the server's credential table or an `InMemoryCredentialStore`, and `startServerHost` over a temporary data root. Do not rebuild them from `vi.fn()` or `{} as`.
 - A test of the move to stores writes the old layout with `tests/support/old-layout.ts` and starts the server on it, as a user's first start does.
 - Seed history by running turns against the model, not by writing entries.
 - Client tests build chat documents with `packages/web/tests/support/session.ts`, never with cast literals.

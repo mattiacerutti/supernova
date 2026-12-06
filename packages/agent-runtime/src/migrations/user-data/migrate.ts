@@ -219,7 +219,7 @@ async function migrateSession(oldRoot: string, work: string, id: string, dryRun:
   rmSync(staging, {recursive: true, force: true});
   const copy = join(staging, ".old", OLD_SESSION_FILE);
   copySqlite(oldSessionPath(oldDir)!, copy);
-  // The Pi 1.2.0 format first, on the copy: the conversion reads only the current one.
+  // pi-durable's 1.2.0 session format first, on the copy: the conversion reads only the current one.
   await migrateToTurnEntries(copy, context);
 
   const store = await openHostStore(staging, context);

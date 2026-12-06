@@ -50,9 +50,9 @@ function assistantMessage(totalTokens: number, stopReason: AssistantMessage["sto
 const estimate = (message: Message) => estimateMessageTokens(message);
 
 describe("session entries", () => {
-  it("passes Pi's entries through as they are, without the session's checkpoints", () => {
+  it("passes pi-durable's entries through as they are, without the session's checkpoints", () => {
     const authored = turnEntry(1, 0, "Original input");
-    // An extension's continuation is Pi's own user entry, so it belongs to the turn before it.
+    // An extension's continuation is pi-durable's own user entry, so it belongs to the turn before it.
     const continuation = {id: 2, conversationId: 1, kind: "pi.user", model: [{role: "user", content: "Continue", timestamp: 0}]} as unknown as EntryRecord;
     const undone = turnEntry(3, 1);
     const session = buildSession({record: {id: "s"}, history: [authored, continuation], undone: [undone], runStart: undefined});
@@ -74,7 +74,7 @@ describe("history pages", () => {
     const entries = [entry(1, "pi.compaction")];
     for (let turn = 0; turn < count; turn++) {
       const id = 2 + turn * 3;
-      // An extension's continuation is Pi's own user entry, so it belongs to the turn before it.
+      // An extension's continuation is pi-durable's own user entry, so it belongs to the turn before it.
       entries.push(turnEntry(id, turn), entry(id + 1, "pi.assistant", answer), entry(id + 2, "pi.user"));
     }
     return {history: entries, lastTurnIndex: count - 1};

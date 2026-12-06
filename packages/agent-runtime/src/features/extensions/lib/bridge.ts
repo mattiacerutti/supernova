@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type {Extension as PiExtension, LoadExtensionsResult, ToolDefinition} from "@earendil-works/pi-coding-agent";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
 import {defineExtension} from "@earendil-works/pi-durable";
 import {extensionContext} from "@supernova/agent-runtime/features/extensions/lib/context";
 import type {Emit, Handler} from "@supernova/agent-runtime/features/extensions/lib/events";
@@ -20,11 +20,11 @@ const REGISTRATION_LABELS: Record<(typeof UNSUPPORTED_REGISTRATIONS)[number], st
 
 interface BridgeInput {
   readonly cwd: string;
-  readonly modelRuntime: ModelRuntime;
+  readonly providers: Providers;
 }
 
 function handlerContext(input: BridgeInput) {
-  return extensionContext({cwd: input.cwd, model: undefined, modelRuntime: input.modelRuntime, signal: undefined, thinkingLevel: undefined});
+  return extensionContext({cwd: input.cwd, model: undefined, providers: input.providers, signal: undefined, thinkingLevel: undefined});
 }
 
 function emitter(handlers: ReadonlyMap<string, readonly Handler[]>, input: BridgeInput): Emit {
@@ -54,7 +54,7 @@ function packageName(extension: PiExtension): string | undefined {
 }
 
 function bridgeExtension(source: PiExtension, input: BridgeInput, report: (diagnostic: ExtensionDiagnostic) => void): SessionExtension {
-  const {modelRuntime} = input;
+  const {providers} = input;
   const handlers = source.handlers as Map<string, Handler[]>;
   for (const event of handlers.keys()) {
     if (!DELIVERED_EVENTS.has(event)) report({extensionPath: source.path, message: `Event not delivered: ${event}`});
@@ -64,7 +64,7 @@ function bridgeExtension(source: PiExtension, input: BridgeInput, report: (diagn
     if (registered && registered.size > 0) report({extensionPath: source.path, message: `${REGISTRATION_LABELS[registration]} not shown: ${[...registered.keys()].join(", ")}`});
   }
 
-  const tools = [...source.tools.values()].map(({definition}) => fromToolDefinition(definition as ToolDefinition<TSchema, unknown>, modelRuntime));
+  const tools = [...source.tools.values()].map(({definition}) => fromToolDefinition(definition as ToolDefinition<TSchema, unknown>, providers));
 
   const hooks = eventHooks(new Set(handlers.keys()), emitter(handlers, input));
   return defineExtension({name: `extension:${source.path}`, hooks, tools});
@@ -79,7 +79,7 @@ export interface BridgedExtensions {
 export function bridgeExtensions(input: {
   readonly cwd: string;
   readonly loaded: LoadExtensionsResult;
-  readonly modelRuntime: ModelRuntime;
+  readonly providers: Providers;
   readonly report: (diagnostic: ExtensionDiagnostic) => void;
 }): BridgedExtensions {
   const names = new Map(input.loaded.extensions.map((extension) => [extension.path, packageName(extension)]));

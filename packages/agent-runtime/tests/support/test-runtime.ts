@@ -14,8 +14,7 @@ import {openNodeSqliteDatabase} from "@earendil-works/chord/sqlite/node";
 import {createModels} from "@earendil-works/pi-ai/models";
 import {createRegistry, Harness} from "@earendil-works/pi-durable";
 import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/store";
-import {ModelRuntime} from "@supernova/agent-runtime/features/providers/natives/model-runtime";
-import type {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
+import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import type {SettingsData} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
@@ -162,34 +161,25 @@ export async function createPiTestRuntime(input?: {
   let refreshCount = 0;
   // A test stubs `titles.next` to change the generated title or make it fail.
   const titles = {next: async (): Promise<string> => "Generated title"};
-  let modelRuntime: ModelRuntime | undefined;
-  const modelRuntimeOf = (modelTables: StoredModels): ModelRuntime => {
-    const runtime = new ModelRuntime({
-      credentials: modelTables.credentials,
+  let providers: Providers | undefined;
+  const providersOf = (): Providers => {
+    const created = new Providers({
       modelsStore: new InMemoryModelsStore(),
       modelsPath: join(root, "models.json"),
       providers: [fauxAnthropic(faux), ...(input?.providers ?? [])],
-      allowNetwork: false,
     });
-    modelRuntime = runtime;
-    return new Proxy(runtime, {
-      get(target, property, receiver) {
-        // Tests never reach the network; the refresh that would is counted.
-        if (property === "refresh") {
-          return async (options: Parameters<ModelRuntime["refresh"]>[0]) => {
-            if (options?.allowNetwork) refreshCount++;
-            return target.refresh({...options, allowNetwork: false});
-          };
-        }
-        // The title request would take the faux response a test scripted for its first turn.
-        if (property === "completeSimple") {
-          return async (model: Model<Api>, context: PiContext, options?: ModelsSimpleStreamOptions) =>
-            context.systemPrompt?.startsWith("Generate a concise title") ? fauxAssistantMessage(await titles.next()) : target.completeSimple(model, context, options);
-        }
-        const value = Reflect.get(target, property, receiver);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
+    // Tests never reach the network; the refresh that would is counted.
+    const refresh = created.refresh.bind(created);
+    created.refresh = async (options) => {
+      if (options?.allowNetwork) refreshCount++;
+      return refresh({...options, allowNetwork: false});
+    };
+    // The title request would take the faux response a test scripted for its first turn.
+    const completeSimple = created.models.completeSimple.bind(created.models);
+    created.models.completeSimple = async (model: Model<Api>, context: PiContext, options?: ModelsSimpleStreamOptions) =>
+      context.systemPrompt?.startsWith("Generate a concise title") ? fauxAssistantMessage(await titles.next()) : completeSimple(model, context, options);
+    providers = created;
+    return created;
   };
   let loadCount = 0;
   const resources: Resources = {
@@ -218,8 +208,8 @@ export async function createPiTestRuntime(input?: {
     deleteSession: (session) => checkpointStore.deleteSession(session),
     restore: (restore) => checkpointStore.restore(restore),
   };
-  const server = await startTestServerHost({root, modelRuntime: modelRuntimeOf, checkpointStore: countedStore, resources});
-  await modelRuntime!.refresh({allowNetwork: false});
+  const server = await startTestServerHost({root, providers: providersOf, checkpointStore: countedStore, resources});
+  await providers!.refresh({allowNetwork: false});
   const ctx = BACKGROUND_CONTEXT;
   const owner = server.client;
   const host = server.serverHost.host;
@@ -487,7 +477,9 @@ export async function createPiTestRuntime(input?: {
     get loadCount() {
       return loadCount;
     },
-    modelRuntime: modelRuntime!,
+    providers: providers!,
+    models: providers!.models,
+    credentials: providers!.stored.credentials,
     list,
     search,
     operations,

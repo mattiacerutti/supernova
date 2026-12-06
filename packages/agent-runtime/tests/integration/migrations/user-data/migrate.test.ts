@@ -117,7 +117,7 @@ describe("migrating a data root to stores", () => {
     });
     expect(await pi.store.find("archived")).toMatchObject({archivedAt: now});
     expect((await pi.list(projectPath)).map((item) => item.id)).toEqual(["plain", "forked"]);
-    expect(await pi.modelRuntime.listCredentials()).toEqual(
+    expect(await pi.credentials.list()).toEqual(
       expect.arrayContaining([
         {providerId: "openai", type: "api_key"},
         {providerId: "google", type: "oauth"},

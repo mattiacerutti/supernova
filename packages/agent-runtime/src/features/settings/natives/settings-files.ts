@@ -1,5 +1,5 @@
-// Ported from Pi (packages/coding-agent/src/core/settings-manager.ts and settings-defaults.ts, v1.5.1 dd30101cf):
-// key names and defaults, only the keys Supernova reads.
+// settings.json's keys and defaults, borrowed from Pi's (packages/coding-agent/src/core/settings-manager.ts and
+// settings-defaults.ts at v1.5.1, dd30101cf). Ours to change: docs/settings.md is the reference.
 import {readFileSync, statSync} from "node:fs";
 import {join} from "node:path";
 import type {ModelThinkingLevel, ThinkingBudgets, Transport} from "@earendil-works/pi-ai";
@@ -28,7 +28,6 @@ const count = (minimum: number) => opt(int({minimum}));
 /** A string ("disabled", or a number) is checked by `parseTimeout`. */
 const timeout = opt(union([num({minimum: 0}), str()]));
 
-/** Open, its groups too: the keys Supernova reads are checked, Pi's others (`packages`, `images.blockImages`) ignored. */
 const group = <P extends Parameters<typeof obj>[0]>(properties: P) => opt(obj(properties, {open: true}));
 const SettingsSchema = obj(
   {
@@ -74,7 +73,7 @@ function merge(global: SettingsData, project: SettingsData): SettingsData {
   };
 }
 
-/** Pi's `parseHttpIdleTimeoutMs`: a non-negative number of milliseconds, or "disabled" (0). */
+/** A non-negative number of milliseconds, or "disabled" (0). */
 function parseTimeout(value: unknown, name: string): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "string") {

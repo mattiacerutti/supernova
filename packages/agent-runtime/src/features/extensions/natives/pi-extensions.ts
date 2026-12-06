@@ -1,5 +1,5 @@
 import type {SessionNotice} from "@supernova/contracts/services/sessions/procedures";
-import type {ModelRuntime} from "@supernova/agent-runtime/features/providers/contract";
+import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
 import {bridgeExtensions} from "@supernova/agent-runtime/features/extensions/lib/bridge";
 import type {ExtensionsSetup} from "@supernova/agent-runtime/features/extensions/lib/load";
 import {loadPiExtensions, updatePiPackages} from "@supernova/agent-runtime/features/extensions/lib/load";
@@ -16,14 +16,14 @@ export interface SessionExtensions {
 /** Loaded once per project until an update; a failed load is not kept, so the next session tries again. */
 export class PiExtensions {
   private readonly setup: ExtensionsSetup;
-  private readonly modelRuntime: ModelRuntime;
+  private readonly providers: Providers;
   private readonly loaded = new Map<string, Promise<Awaited<ReturnType<typeof loadPiExtensions>>>>();
   /** After an update, these projects' next load must bypass Pi's module cache. */
   private stale = new Set<string>();
 
-  public constructor(input: {readonly root: string; readonly modelRuntime: ModelRuntime}) {
-    this.modelRuntime = input.modelRuntime;
-    this.setup = {root: input.root, registerProvider: (id, config) => input.modelRuntime.registerExtensionProvider(id, config)};
+  public constructor(input: {readonly root: string; readonly providers: Providers}) {
+    this.providers = input.providers;
+    this.setup = {root: input.root, registerProvider: (id, layer) => input.providers.registerProvider(id, layer)};
   }
 
   public async load(projectPath: string): Promise<void> {
@@ -32,7 +32,7 @@ export class PiExtensions {
 
   public async forSession(projectPath: string, report: (notice: ExtensionNotice) => void): Promise<SessionExtensions> {
     const loaded = await this.result(projectPath);
-    return bridgeExtensions({cwd: projectPath, loaded, modelRuntime: this.modelRuntime, report});
+    return bridgeExtensions({cwd: projectPath, loaded, providers: this.providers, report});
   }
 
   public async update(): Promise<void> {

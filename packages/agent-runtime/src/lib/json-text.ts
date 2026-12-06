@@ -1,4 +1,4 @@
-/** Pi's `utils/json.ts`: hand-edited files may hold `//` comments and trailing commas. */
+/** Hand-edited files may hold `//` comments and trailing commas. */
 export function stripJsonComments(input: string): string {
   return input
     .replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (match) => (match[0] === '"' ? match : ""))

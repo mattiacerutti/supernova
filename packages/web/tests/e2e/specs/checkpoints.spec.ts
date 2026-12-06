@@ -3,7 +3,7 @@ import {expect, test} from "@tests/e2e/harness/fixtures";
 test.describe("checkpoints", () => {
   test.use({projectFiles: {"notes.md": "original\n"}, projectGit: true});
 
-  // TODO(pi-tasks): enable once checkpoints run as Pi tasks. The after-checkpoint lands after the turn reports finished, so
+  // TODO(pi-tasks): enable once checkpoints run as pi-durable tasks. The after-checkpoint lands after the turn reports finished, so
   // an undo right then restores the wrong checkpoint; pi-durable extensions cannot yet start a task at each turn's end.
   test.fixme("undo restores the files a turn changed, redo puts them back, and both survive a reload", async ({app, model, project}) => {
     model.reply("Nothing to change.");

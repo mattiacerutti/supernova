@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it} from "vitest";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel} from "@tests/support/test-runtime";
 
-describe("manual Pi session compaction", () => {
+describe("manual session compaction", () => {
   const runtimes: Array<{unregister: () => Promise<void>}> = [];
 
   afterEach(async () => {

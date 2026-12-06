@@ -42,14 +42,19 @@ bun run test:e2e       # behavior E2E
 bun run test:timeline  # timeline visual, only after timeline changes
 ```
 
-## Ported Pi code
+## Borrowed and ported Pi code
 
-Supernova depends on Pi's coding agent only to load Pi extensions (`features/extensions/`), which Chord plugins will replace. Elsewhere, where it needs what that package does, it ports the code into the feature that owns it: the user's providers and models in `models.json` (`providers/lib/custom/`), the model runtime (`providers/natives/model-runtime.ts`), the pi.dev catalog (`providers/lib/catalog.ts`), the HTTP dispatcher (`lib/http.ts`), settings (`settings/natives/settings-files.ts`), skill and instruction discovery (`chat/lib/prompt/discovery.ts`), the system prompt (`chat/lib/prompt/system-prompt.ts`), and the coding tools' prompt text (`chat/tools/coding.ts`). A port is named for what it does here, not after its upstream file: each file's header says `Ported from Pi`, with its upstream file, the Pi version and commit it matches, and what it leaves out. Pi's copyright is in the root `LICENSE`.
+Supernova depends on Pi's coding agent only to load Pi extensions (`features/extensions/`), which Chord plugins will replace. Supernova is its own product, not a Pi interface. Where Pi solved something well, Supernova takes it and makes it its own:
+
+- **Borrowed formats:** `settings.json` (`settings/natives/settings-files.ts`) and `models.json` (`providers/lib/custom/file.ts`, `values.ts`, `merge.ts`) use Pi's keys and logic because Pi's team designed them well, not to stay compatible with Pi. They are Supernova's files: [Settings](../settings.md) and [Models](../models.md) are their reference, and a change to either updates that page. Their headers name the Pi file and commit they were taken from, so a Pi improvement is easy to find and weigh, but nothing obliges Supernova to follow one.
+- **Ported code:** where matching Pi's exact behavior is the point, the file says `Ported from Pi` with the upstream file and commit: the pi.dev catalog (`providers/lib/catalog.ts`), the HTTP dispatcher (`lib/http.ts`) and the system prompt (`chat/lib/prompt/system-prompt.ts`).
+
+Pi's copyright is in the root `LICENSE`.
 
 The ported code tracks upstream. When you bump `@earendil-works/pi-ai` and `@earendil-works/pi-durable`:
 
-1. List the ports with `grep -rl "Ported from Pi" packages/agent-runtime/src`. In `.context/pi`, diff the upstream file each header names between the recorded tag and the new one: `git diff v1.5.1 v<new> -- packages/coding-agent/src/core/model-config.ts`, and so on.
-2. Port the changes that apply, leaving out what each header says is left out, and move the headers' version and commit.
+1. List the ports and borrowings with `grep -rlE "Ported from Pi|borrowed from Pi" packages/agent-runtime/src`. In `.context/pi`, diff the upstream file each header names between the recorded tag and the new one: `git diff v1.5.1 v<new> -- packages/coding-agent/src/core/model-config.ts`, and so on.
+2. Port the changes that apply to ported code. For borrowed formats, take a change only if Supernova wants it, and document it in the user guide. Move the headers' version and commit.
 3. Run the suites; `models.json` behavior is covered by `tests/integration/features/providers/`.
 
 pi.dev serves the catalog for the version in the User-Agent, which is the bundled `pi-ai`'s, so a `pi-ai` bump is also what moves Supernova to newer catalogs.
