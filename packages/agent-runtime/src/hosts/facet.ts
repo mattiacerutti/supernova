@@ -1,0 +1,73 @@
+import type {Facet, FacetHost, FacetSelf, Store} from "@earendil-works/chord";
+import {defineFacet} from "@earendil-works/chord";
+import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
+import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
+import {ChatRuntimeNative, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
+import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
+import type {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
+import type {Models} from "@supernova/agent-runtime/features/providers/contract";
+import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
+import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
+import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
+import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/natives/settings-files";
+import type {RuntimePaths, SessionHostsControl} from "@supernova/agent-runtime/hosts/contract";
+import {InstallationData, InstallationDoc, RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
+import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
+import {constantState, derivedState} from "@supernova/agent-runtime/lib/chord/state";
+
+/** One per process: every host shares the model runtime, and the checkpoint store's locks hold only when shared. */
+export interface ProcessInstances {
+  readonly models: Models;
+  readonly settings: SettingsFiles;
+  readonly chat: ChatRuntime;
+  readonly piExtensions: PiExtensions;
+}
+
+function serveInstances(host: FacetHost<RuntimePrincipal>, self: FacetSelf, paths: RuntimePaths, instances: ProcessInstances): void {
+  host.serve(RuntimeConfig, () => ({paths: constantState(paths)}));
+
+  serveNative(host, ModelsNative);
+  self.contribute(ModelsNative, {value: instances.models});
+
+  serveNative(host, SettingsNative);
+  self.contribute(SettingsNative, {value: instances.settings});
+
+  serveNative(host, ChatRuntimeNative);
+  self.contribute(ChatRuntimeNative, {value: instances.chat});
+
+  serveNative(host, PiExtensionsNative);
+  self.contribute(PiExtensionsNative, {value: instances.piExtensions});
+}
+
+export function serverHostFacet(paths: RuntimePaths, instances: ProcessInstances, hosts: SessionHostsControl): Facet<RuntimePrincipal> {
+  return defineFacet<RuntimePrincipal>((host, self) => {
+    serveInstances(host, self, paths, instances);
+
+    serveNative(host, SessionHostsNative);
+    self.contribute(SessionHostsNative, {value: hosts});
+
+    host.serve(InstallationData, (_params, data) => {
+      const doc = data.state(InstallationDoc);
+      // Written at the first start: until then the document reads its `initial()`.
+      data.open(
+        async (context) => {
+          if (!doc.value.id) await data.tx(async (tx) => void ((await tx.draft(doc)).id = crypto.randomUUID()), context);
+          return null;
+        },
+        () => undefined
+      );
+      return {id: derivedState(data, [doc], ([value]) => value.id)};
+    });
+  });
+}
+
+export function sessionHostFacet(paths: RuntimePaths, instances: ProcessInstances, record: SessionRecord, store: Store): Facet<RuntimePrincipal> {
+  return defineFacet<RuntimePrincipal>((host, self) => {
+    serveInstances(host, self, paths, instances);
+    host.serve(SessionInfo, () => ({record: constantState(record)}));
+
+    serveNative(host, SessionStoreNative);
+    self.contribute(SessionStoreNative, {value: store});
+  });
+}

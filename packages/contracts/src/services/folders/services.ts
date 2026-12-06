@@ -4,8 +4,8 @@ import type {FolderCreateResult, FolderFilesListResult, FolderSuggestionsListRes
 import {FolderCreatePayload, FolderFilesListPayload, FolderSuggestionsListPayload} from "@supernova/contracts/services/folders/procedures";
 import {json, serverHost} from "@supernova/contracts/lib/protocol";
 
-export const FoldersService = remote("supernova.folders", {
-  version: 3,
+export const FoldersService = remote("supernova.service.folders", {
+  version: 4,
   params: {},
   hostAddress: serverHost,
   variants: {

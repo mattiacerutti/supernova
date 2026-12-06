@@ -1,10 +1,18 @@
-import {mkdir, mkdtemp} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve, sep} from "node:path";
+import type {Store} from "@earendil-works/chord";
+import {createHost, defineFacet} from "@earendil-works/chord";
+import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {afterEach, describe, expect, it} from "vitest";
+import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
+import {SessionsData, SessionsNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
-import type {SessionRecord} from "@supernova/agent-runtime/core/session-state";
-import {SessionCatalog} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import {BY_RECENT, CATALOG_WINDOW, SessionRows, toRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
+import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
+import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime} from "@tests/support/test-runtime";
 
@@ -16,28 +24,57 @@ const workspace = resolve("/workspace").split(sep).join("/");
 
 describe("listing, searching, pinning, and archiving saved sessions", () => {
   const tempDirs: string[] = [];
-  const opened: Sessions[] = [];
-  const runtimes: {readonly unregister: () => Promise<void>}[] = [];
+  const cleanups: (() => Promise<void>)[] = [];
 
   afterEach(async () => {
-    while (opened.length > 0) opened.pop()!.close();
-    while (runtimes.length > 0) await runtimes.pop()!.unregister();
+    while (cleanups.length > 0) await cleanups.pop()!();
     cleanupTempDirs(tempDirs);
   });
 
+  /** The catalog store as the server serves it, on a store of its own, seeded with `records`. */
   async function sessionsWith(records: readonly SessionRecord[]) {
-    const root = join(await mkdtemp(join(tmpdir(), "supernova-sessions-")), "sessions-v2");
-    tempDirs.push(root);
-    await mkdir(root, {recursive: true});
-    const catalog = await SessionCatalog.open(join(root, "catalog.sqlite"));
-    for (const item of records) catalog.insert(item);
-    catalog.close();
-    const revision = {value: 0, set: (next: number) => void (revision.value = next)};
+    const dir = await mkdtemp(join(tmpdir(), "supernova-sessions-"));
+    tempDirs.push(dir);
     const pi = await createPiTestRuntime();
-    runtimes.push(pi);
-    const sessions = await Sessions.open({root, revision, sdk: pi.sdk, resourceCache: pi.resourceCache});
-    opened.push(sessions);
-    return {sessions, store: {find: async (sessionId: string) => sessions.find(sessionId)}, revision};
+    cleanups.push(() => pi.unregister());
+    const store: Store = await openHostStore(join(dir, "server"), context);
+    const facet = defineFacet<RuntimePrincipal>((host) => {
+      serveNative(host, SessionsNative);
+      host.serve(SessionsData, (_params, self) => {
+        const table = self.table(SessionRows);
+        const rows = self.query(table, BY_RECENT, CATALOG_WINDOW);
+        const sessions = self.open(
+          async (ctx) => {
+            await self.tx((tx) => records.forEach((item) => tx.put(table, toRow(item))), ctx);
+            return new Sessions(
+              {
+                root: join(dir, "sessions"),
+                table,
+                tx: (fn, at) => self.tx(fn, at),
+                context: ctx,
+                resources: pi.resources,
+                modelRuntime: pi.modelRuntime,
+                piExtensions: {load: async () => undefined},
+              },
+              () => rows.value
+            );
+          },
+          () => undefined
+        );
+        self.contribute(SessionsNative, sessions);
+        return {rows: derivedState(self, [rows], ([value]) => value)};
+      });
+    });
+    const host = createHost<RuntimePrincipal>({principal: {kind: "server"}, store, onError: () => undefined});
+    cleanups.push(async () => {
+      await host.close(context);
+      await store.close(context);
+    });
+    await host.load([{name: "@supernova/test-catalog", facet}], context);
+    const catalog = await host.get(SessionsData, {}, context);
+    cleanups.push(async () => catalog.release());
+    const sessions = (await host.registry(SessionsNative, context)).value!.value;
+    return {sessions, store: {find: async (sessionId: string) => sessions.find(sessionId)}, catalog};
   }
 
   async function listProject(sessions: Sessions, projectPath: string, depth: number) {
@@ -131,6 +168,44 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
     expect(await sessions.search({text: "login", projectPaths: [], limit: 10})).toEqual({sessions: [], nextCursor: null});
   });
 
+  it.each([
+    {name: "is case-insensitive", text: "LOGIN", expected: ["b", "a"]},
+    {name: "treats `%` and `_` as themselves, as the old catalog's escaped LIKE did", text: "0% done_", expected: ["c"]},
+    {name: "matches a lone `%` only where the title holds one", text: "%", expected: ["c"]},
+    {name: "lists every unarchived session for an empty query, newest first", text: "", expected: ["d", "b", "c", "a"]},
+  ])("search $name", async ({text, expected}) => {
+    const {sessions} = await sessionsWith([
+      record({id: "a", title: "Fix the Login bug", updatedAt: "2026-01-01T00:00:00.000Z"}),
+      record({id: "b", title: "login page", projectPath: "/other", updatedAt: "2026-01-03T00:00:00.000Z"}),
+      record({id: "c", title: "100% done_now", updatedAt: "2026-01-02T00:00:00.000Z"}),
+      record({id: "d", title: "Unrelated", updatedAt: "2026-01-04T00:00:00.000Z"}),
+      record({id: "e", title: "login archived", archivedAt: "2026-01-05T00:00:00.000Z"}),
+      record({id: "f", title: "login elsewhere", projectPath: "/ignored"}),
+    ]);
+    const found = await sessions.search({text, projectPaths: ["/workspace", "/other"], limit: 10});
+    expect(found.sessions.map((session) => session.id)).toEqual(expected);
+  });
+
+  it.runIf(process.platform === "win32").each([
+    {stored: "C:\\Users\\Alice\\app", requested: "C:/Users/Alice/app"},
+    {stored: "C:/Users/Alice/app", requested: "C:\\Users\\Alice\\app"},
+    {stored: "C:\\Users/Alice\\app", requested: "C:/Users/Alice/app"},
+    {stored: "C:/Users/Alice/app/./src/..", requested: "C:/Users/Alice/app/"},
+    {stored: "\\\\server\\share\\app", requested: "//server/share/app"},
+    {stored: "//server/share/app", requested: "\\\\server\\share\\app"},
+  ])("matches Windows project separators: $stored → $requested", async ({stored, requested}) => {
+    const {sessions} = await sessionsWith([record({projectPath: stored, title: "Old session"}), record({id: "other", projectPath: `${stored}-other`, title: "Old session"})]);
+    expect((await listProject(sessions, requested, 5)).items.map((session) => session.id)).toEqual(["session-1"]);
+    expect((await sessions.search({text: "Old", projectPaths: [requested], limit: 5})).sessions.map((session) => session.id)).toEqual(["session-1"]);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps literal backslashes in POSIX project names distinct from separators", async () => {
+    const {sessions} = await sessionsWith([record({projectPath: "/workspace/a\\b", title: "Backslash"})]);
+    expect((await listProject(sessions, "/workspace/a\\b", 5)).items.map((session) => session.id)).toEqual(["session-1"]);
+    expect((await listProject(sessions, "/workspace/a/b", 5)).items).toEqual([]);
+    expect((await sessions.search({text: "Backslash", projectPaths: ["/workspace/a/b"], limit: 5})).sessions).toEqual([]);
+  });
+
   it("pins and unpins a session without changing its activity time", async () => {
     const {sessions, store} = await sessionsWith([record({id: "newer", updatedAt: "2026-01-02T00:00:00.000Z"}), record({id: "older"})]);
     const order = async () => (await listProject(sessions, "/workspace", 10)).items.map((session) => session.id);
@@ -173,13 +248,18 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
     });
   });
 
-  it("moves the revision views follow on every catalog write", async () => {
-    const {sessions, revision} = await sessionsWith([record({id: "session-1"})]);
+  it("publishes the catalog's rows after every write, before the write resolves", async () => {
+    const {sessions, catalog} = await sessionsWith([record({id: "session-1"})]);
 
     await sessions.rename({sessionId: "session-1", title: "Renamed"});
+    expect(catalog.rows.value.find((row) => row.id === "session-1")?.title).toBe("Renamed");
     await sessions.pin({sessionId: "session-1", pinned: true});
+    expect(catalog.rows.value.find((row) => row.id === "session-1")?.pinned).toBe(true);
     await sessions.archive({projectPath: "/workspace", sessionId: "session-1"});
-
-    expect(revision.value).toBe(3);
+    expect(catalog.rows.value.find((row) => row.id === "session-1")?.archivedAt).toEqual(expect.any(String));
+    // A write that changes nothing writes nothing.
+    const before = catalog.rows.value;
+    await sessions.proposeTitle({sessionId: "session-1", title: "Other"});
+    expect(catalog.rows.value).toBe(before);
   });
 });

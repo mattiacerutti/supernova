@@ -19,6 +19,10 @@ All notable changes to Supernova are documented in this file.
 ### Breaking Changes
 
 - Changed Supernova to run on Pi 1.5.1, which migrates a session's file to its storage format the first time the session opens.
+- Moved Supernova's data from `~/.supernova/userdata/agent` to `~/.supernova`. The first start copies your settings, `models.json`, sign-ins and sessions, checks each copy, and moves your checkpoints and installed Pi packages. Everything else stays in `~/.supernova/userdata`, unchanged, including existing worktrees; once you no longer need it and have no worktrees left there, you can delete it. This is one-way: earlier versions cannot read the new layout.
+- Sign-ins are now kept in Supernova's own store instead of `auth.json`. Provider environment variables such as `OPENAI_API_KEY` still work.
+- Instructions and skills now come only from `~/.agents/AGENTS.md`, `~/.agents/skills/`, and the project's `AGENTS.md` (or `CLAUDE.md`) and `.agents/skills/` folders. An `AGENTS.md` or `skills` folder in Supernova's data folder, a project's `.supernova/skills/`, and the `skills` setting are no longer read; move those files to `~/.agents/`. Supernova does not move or change them.
+- Sessions from Supernova versions before 0.7.0 are no longer imported. To keep them, start any version from 0.7.0 up to this one once before upgrading.
 
 ### Added
 
@@ -27,6 +31,9 @@ All notable changes to Supernova are documented in this file.
 
 ### Changed
 
+- Changed `settings.json` edits to apply to open sessions at their next turn, without reopening them. If an edit breaks the file, Supernova keeps the last settings it read.
+- Changed the model list to update from pi.dev for the Pi version Supernova runs, so new models appear between releases and stay available offline.
+- Changed `bun run dev:server` to keep development data in `~/.supernova-dev` instead of `~/.supernova/dev`.
 - Changed terminals to show the right screen when you reopen or reload one, including full-screen programs such as vim and htop, and at the terminal's current size. Before, a reopened terminal replayed its last output, which could garble the screen or lose a full-screen program entirely.
 - Changed terminals to stay responsive while a command prints a lot of output: a slow connection skips to the current screen instead of falling seconds behind, and typing echoes without the delay it had.
 - Changed the providers list to update in every open window when a provider is connected or disconnected, and to allow one provider login at a time.

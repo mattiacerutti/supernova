@@ -1,6 +1,5 @@
 import {randomUUID} from "node:crypto";
 import {mkdir, readFile, realpath, rename, rm, stat, writeFile} from "node:fs/promises";
-import {homedir} from "node:os";
 import {dirname, isAbsolute, join, resolve} from "node:path";
 import {KeyedMutex} from "@supernova/agent-runtime/lib/keyed-mutex";
 import {
@@ -16,7 +15,7 @@ import {
   verifyCheckpointRef,
 } from "@supernova/agent-runtime/features/chat/lib/checkpoints/shadow-repository";
 import type {RepositoryCheckpointState, RepositoryRestorePlan} from "@supernova/agent-runtime/features/chat/lib/checkpoints/shadow-repository";
-import {checkpointRefName, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/checkpoint-keys";
+import {checkpointRefName, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/ref-names";
 import {isWithin} from "@supernova/agent-runtime/features/chat/lib/checkpoints/git-paths";
 
 const HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -63,11 +62,6 @@ async function canonicalProjectRoot(projectRoot: string): Promise<string> {
   const canonical = await realpath(resolve(projectRoot));
   if (!(await stat(canonical)).isDirectory()) throw new Error("Checkpoint project root is not a directory.");
   return canonical;
-}
-
-function defaultStorageRoot(): string {
-  const agentDataRoot = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".supernova", "userdata", "agent");
-  return join(resolve(agentDataRoot), "checkpoints");
 }
 
 function projectStorageRoot(storageRoot: string, projectRoot: string): string {
@@ -140,8 +134,8 @@ export class FileCheckpointStore implements CheckpointStore {
   private readonly projectLocks = new KeyedMutex<string>();
   private readonly storageRoot: string;
 
-  public constructor(storageRoot?: string) {
-    this.storageRoot = resolve(storageRoot ?? defaultStorageRoot());
+  public constructor(storageRoot: string) {
+    this.storageRoot = resolve(storageRoot);
   }
 
   public async capture(input: {readonly checkpointId: string; readonly projectRoot: string; readonly sessionId: string}): Promise<void> {

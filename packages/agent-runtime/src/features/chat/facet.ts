@@ -5,9 +5,12 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
-import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/chat-document";
-import {RuntimeConfig, RuntimeNative, SessionInfo} from "@supernova/agent-runtime/core/contract";
-import {ChatNative, ChatStore} from "@supernova/agent-runtime/features/chat/contract";
+import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
+import {ChatNative, ChatRuntimeNative, ChatState, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
+import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
+import {ModelsNative} from "@supernova/agent-runtime/features/providers/contract";
+import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
+import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
 import {Chat} from "@supernova/agent-runtime/features/chat/natives/chat";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
@@ -27,16 +30,19 @@ async function readContext(transcript: Transcript, frame: Pick<TranscriptFrame, 
 export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   serveNative(host, ChatNative);
 
-  host.serve(ChatStore, (_params, self) => {
-    const config = self.get(RuntimeConfig, {});
+  host.serve(ChatState, (_params, self) => {
     const info = self.get(SessionInfo, {});
-    const natives = nativeOf(self, RuntimeNative);
+    const runtime = nativeOf(self, ChatRuntimeNative);
+    const models = nativeOf(self, ModelsNative);
+    const settings = nativeOf(self, SettingsNative);
+    const piExtensions = nativeOf(self, PiExtensionsNative);
+    const store = nativeOf(self, SessionStoreNative);
     const status = self.get(SessionStatusService, {});
 
     const chat = self.open(
       (context) =>
         Chat.open(
-          {...natives(), record: info.record.value, sessionsRoot: config.paths.value.sessionsRoot},
+          {...runtime(), modelRuntime: models().runtime, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
           {
             // Async: a reference the host's close ended rejects instead of throwing.
             report: async (report) => {
@@ -78,7 +84,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
   host.serve(ChatService, (_params, principal, self) => {
     if (principal.kind !== "owner" && principal.kind !== "server") throw forbidden("Only the owner may use a session's chat.");
 
-    const store = self.get(ChatStore, {});
+    const store = self.get(ChatState, {});
     const chat = nativeOf(self, ChatNative);
 
     if (principal.kind === "server") {
