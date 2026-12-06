@@ -6,22 +6,16 @@ All notable changes to Supernova are documented in this file.
 
 ### Breaking Changes
 
-- Moved Supernova's data from `~/.supernova/userdata/agent` to `~/.supernova`. The first start copies your settings, `models.json`, sign-ins and sessions, checks each copy, and moves your checkpoints and installed Pi packages. Everything else stays in `~/.supernova/userdata`, unchanged, including existing worktrees; once you no longer need it and have no worktrees left there, you can delete it. This is one-way: earlier versions cannot read the new layout.
-- Sign-ins are now kept in Supernova's own store instead of `auth.json`. Provider environment variables such as `OPENAI_API_KEY` still work.
-- Instructions and skills now come only from `~/.agents/AGENTS.md`, `~/.agents/skills/`, and the project's `AGENTS.md` (or `CLAUDE.md`) and `.agents/skills/` folders. An `AGENTS.md` or `skills` folder in Supernova's data folder, a project's `.supernova/skills/`, and the `skills` setting are no longer read; move those files to `~/.agents/`. Supernova does not move or change them.
+- Moved Supernova's data from `~/.supernova/userdata/agent` to `~/.supernova`, and sign-ins from `auth.json` into Supernova's own store. The first start copies your settings, `models.json`, sign-ins and sessions, checks each copy, and moves your checkpoints and installed Pi packages. Everything else stays in `~/.supernova/userdata`, including existing worktrees; once you have no worktrees left there, you can delete it. Earlier versions cannot read the new layout.
+- Instructions and skills now come only from `~/.agents/` and the project's `AGENTS.md` (or `CLAUDE.md`) and `.agents/skills/`. Supernova's data folder, a project's `.supernova/skills/`, and the `skills` setting are no longer read; move those files to `~/.agents/`.
 - Sessions from Supernova versions before 0.7.0 are no longer imported. To keep them, start any version from 0.7.0 up to this one once before upgrading.
-- `models.json` now defines and overrides chat models only, and `PI_OFFLINE` no longer turns off model list updates. An image or classifier model definition, or another key Supernova cannot apply, shows as an error in the model list; the rest of the file still loads.
+- Changed `models.json` to define and override chat models only, and removed `PI_OFFLINE`. Its format comes from Pi but is now Supernova's own, described in [Models](docs/models.md) and [Settings](docs/settings.md); keys Supernova can't apply show as an error in the model list.
 
 ### Added
 
-- Added reference pages for [`settings.json`](docs/settings.md) and [`models.json`](docs/models.md). Their format comes from Pi but is now Supernova's own: rely on these pages rather than Pi's documentation.
-
 ### Changed
 
-- Changed `settings.json` edits to apply to open sessions at their next turn, without reopening them. If an edit breaks the file, Supernova keeps the last settings it read.
-- Changed the model list to update from pi.dev for the Pi version Supernova runs, so new models appear between releases and stay available offline.
-- Changed `models.json` so that an edit that breaks it keeps the last version that worked in use, and its error shows in the model list. A provider registered by a Pi extension can now be changed by `models.json` too.
-- Changed `bun run dev:server` to keep development data in `~/.supernova-dev` instead of `~/.supernova/dev`.
+- Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 
 ### Fixed
 
