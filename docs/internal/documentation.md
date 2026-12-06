@@ -1,32 +1,24 @@
 # Documentation
 
-## Audience and placement
+- `docs/` is for people using Supernova: setup, configuration, workflows, and limitations. No contributor tooling or implementation details.
+- `docs/internal/` is for building it: guarantees, ownership, decisions and their reasons, and procedures.
+- `AGENTS.md` is the only always-loaded file: what checks cannot catch and applies to every task. Area judgment goes in the area's guide; a procedure an agent follows for one kind of task goes in a skill under `.agents/skills/`. Don't add package-level `AGENTS.md` files.
 
-- `docs/` is for people using Supernova: setup, configuration, compatibility, workflows, and limitations. Keep contributor tooling and implementation details out of these guides.
-- `docs/internal/` is for developers and coding agents building Supernova: conventions, cross-package constraints, architectural decisions, and development/release procedures.
-- `docs/assets/` holds assets used by user-facing documentation.
-- The root `AGENTS.md` is the only agent instruction entry point. Keep it short and link to internal guidance by task. Do not add package-level `AGENTS.md` files or duplicate rules in skills.
+## What earns a place
 
-Product direction belongs in the internal product guide; shipped usage belongs in user guides. A document being readable by users does not make it a user guide.
+Write down only what a contributor would otherwise get wrong and no check catches. Before adding or keeping a rule, try these first, in order:
 
-## What to write
+1. **It restates code, types, or scripts.** Delete it and link the owning file.
+2. **A check could enforce it.** Write the lint rule, type, or test, with a message that names the fix; prove it fails on a real violation; then delete the prose. Lint rules shared by every package live in `eslint.shared.mjs`.
+3. **It needs judgment.** Keep it short, in its one home, with an example of the failure it prevents.
 
-Record what a contributor would otherwise get wrong: product philosophy, ownership boundaries, decisions and their reasons, failure guarantees, and coding conventions. Preserve the explanations and examples that teach judgment—not just a summary of the rules. Coding hygiene, quality, naming, and file/folder conventions belong here even when tools also enforce them.
+Never delete a safety, recovery, or security guarantee because it looks like implementation detail; delete it only once a check enforces it.
 
-Code is the source of truth for implementation. Remove clear duplication such as copied types, exhaustive method catalogs, and call-by-call narration; link to the owning code instead. Keep architectural overviews, structural conventions, tradeoffs, and non-obvious limitations when they help contributors understand the system. A folder convention is not the same as an inventory of today's files.
+## Maintaining it
 
-For user guides, explain how to accomplish a task and what limitations affect it. Avoid cataloging visible buttons or describing every UI state.
+- Give each subject one home and link to it. When behavior changes, rewrite the affected section; don't append a second account.
+- When code and docs disagree, tell a stale description (fix the doc) from a guarantee the code violates (fix the code, or flag it).
+- Keep plans, research notes, and work logs out of the repository's docs.
+- When moving or renaming a page or heading, update its incoming links. `bun run prettier` fails on unformatted Markdown.
 
-## How to maintain it
-
-- Give each subject one home. Link from related pages instead of repeating the same rules.
-- Trim conservatively, without a length or reduction target. Preserve substance and voice; shorten repetition rather than replacing a guide with a checklist. If a passage may contain intentional philosophy or policy, clarify before removing it.
-- When code and docs disagree, distinguish stale description from an intended constraint the code violates. Correct the former; flag the latter rather than silently weakening the rule.
-- Rewrite the affected section when behavior changes. Don't append task summaries or a second account of the same behavior.
-- Keep durable guidance separate from temporary plans, research notes, and work logs.
-- When adding a page, link it from the appropriate documentation index. Add a task link in `AGENTS.md` when agents need it to find a convention or constraint.
-- When moving a page, update incoming links and check its relative links. Do not leave duplicate copies at old paths.
-
-## Voice
-
-Use plain, short sentences. Address the reader directly. State the rule, then explain the reason only when it adds information. Match the page you are editing; avoid slogans, emphatic repetition, and claims like “seamless” or “powerful.”
+Use plain, short sentences that address the reader. State the rule, then the reason only when it adds information.

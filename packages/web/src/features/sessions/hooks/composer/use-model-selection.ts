@@ -41,8 +41,7 @@ export function useModelSelection(options: UseModelSelectionOptions): ModelSelec
   const recordRecentThinkingLevel = useModelPickerStore((state) => state.recordRecentThinkingLevel);
 
   const activeSelection = storedSessionSelection ?? initialSelection;
-  // A new reference every render would change every command that sends with it, and with them the whole session page
-  // on each keystroke and streamed frame.
+  // eslint-disable-next-line supernova/manual-memo -- a new reference every render would change every command that sends with it, and with them the whole session page on each keystroke and streamed frame.
   const {selectedModelDetails, modelReference} = useMemo(
     () =>
       resolveComposerModelSelection({

@@ -28,7 +28,7 @@ export function useSession(sessionId: string): SessionView & {readonly loadError
   const record = useSessionRecord(sessionId);
   const entry = useWatched(runtime.status.statuses, (statuses) => statuses?.sessions[sessionId]);
   const optimism = useSessionOptimismStore((state) => state.optimism[sessionId]);
-  // Building turns walks every entry, and the page re-renders on every keystroke in the composer.
+  // eslint-disable-next-line supernova/manual-memo -- building turns walks every entry, and the page re-renders on every keystroke in the composer.
   return useMemo(() => ({...sessionView({entry, optimism, record, session: document}), loadError}), [document, entry, loadError, optimism, record]);
 }
 

@@ -20,7 +20,7 @@
     "lint": "turbo run lint && bun run lint:scripts",
     "lint:scripts": "eslint scripts",
     "prettier": "turbo run prettier && bun run prettier:scripts",
-    "prettier:scripts": "prettier --check scripts --ignore-path .prettierignore",
+    "prettier:scripts": "prettier --check scripts AGENTS.md README.md CHANGELOG.md docs .agents --ignore-path .prettierignore",
     "test": "turbo run test",
     "test:e2e": "bun run --filter @supernova/web test:e2e",
     "typecheck": "turbo run typecheck && bun run typecheck:scripts",
@@ -29,8 +29,11 @@
     "test:timeline": "bun run --filter @supernova/web test:timeline"
   },
   "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.3.0",
+    "eslint-plugin-check-file": "3.3.2",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "husky": "^9.1.7",
     "prettier": "^3.8.3",
     "typescript": "^5.9.3",

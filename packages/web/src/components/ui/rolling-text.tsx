@@ -90,7 +90,7 @@ function RollLayer(props: RollLayerProps) {
       controls.forEach((control) => control.stop());
       if (!copy) label.style.width = "";
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the layer is keyed per roll, so it runs once
   }, []);
 
   return (

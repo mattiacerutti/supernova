@@ -10,7 +10,7 @@ The boundaries are deliberate:
 - The [checkpoint store](../../packages/agent-runtime/src/features/chat/natives/checkpoint-store.ts) coordinates repository discovery, manifests, capture, restore, and cleanup.
 - The [shadow repository](../../packages/agent-runtime/src/features/chat/lib/checkpoints/shadow-repository.ts) owns Git snapshots, conflict detection, selective restoration, and verification for one worktree.
 
-Read those implementations for formats and Git plumbing. This guide owns preservation guarantees, recovery policy, and the limits contributors must not overlook.
+Formats and Git plumbing live in those files; this guide owns the guarantees, recovery policy, and limits. The invariants below are exercised by `tests/integration/features/chat/natives/checkpoint-store.test.ts`; a change that weakens one must say so.
 
 ## Core invariants
 
@@ -96,13 +96,7 @@ Rollback protects ordinary in-process failures; it is **not** a transaction acro
 
 ## Errors
 
-Throw expected refusal types where detected:
-
-- `CheckpointConflictError`: affected paths contain manual changes.
-- `CheckpointUncapturedError`: a captured target has no captured current baseline.
-- `CheckpointInheritedError`: the target snapshot belongs to the source of a fork.
-
-Other restore failures receive the generic restore message, without internal commands, paths, tree IDs, or manifest details. Capture failures become boundary status rather than failing the turn. Keep the store's failure result unambiguous; callers must not mistake a failed operation for valid coverage.
+Refusals are thrown where detected: a conflict, an uncaptured baseline, and an inherited snapshot each have their own error. Other restore failures get the generic restore message, without internal commands, paths, tree IDs, or manifest details. Capture failures become boundary status rather than failing the turn; callers must never mistake a failed operation for valid coverage.
 
 ## Lifecycle, concurrency, and retention
 
@@ -116,6 +110,4 @@ Retained refs protect checkpoint trees. App-owned Git maintenance must leave a g
 
 Shadow repositories borrow source Git objects through alternates. Rewriting source history followed by aggressive source pruning can make an old checkpoint incomplete even while its shadow ref remains. These are recovery snapshots, not independent archival backups. Older checkpoint data stored inside user repositories is not migrated or read.
 
-## Verification
-
-Use isolated Git fixtures to cover preservation of staged state, refs and stash, unrelated edits, repository additions/replacements, conflicts, forced retries, partial failures, and cleanup. Test failure behavior and non-mutation as carefully as successful undo. Session execution and restart constraints live in [Session runtime](session-runtime.md).
+Test failure and non-mutation as carefully as a successful undo, over isolated Git fixtures.

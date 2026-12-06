@@ -1,62 +1,21 @@
 ---
 name: no-use-effect
-description: |
-  Enforce the no-useEffect rule when writing or reviewing React code.
-  ACTIVATE when writing React components, refactoring existing useEffect calls,
-  reviewing PRs with useEffect, or when an agent adds useEffect "just in case."
-  Provides the five replacement patterns and the useMountEffect escape hatch.
+description: Replacement patterns for `useEffect`, which lint forbids in packages/web. Use when the lint error fires, or when writing React that reacts to props, state, or external systems.
 ---
 
-# No useEffect
+# Replacing useEffect
 
-Never call `useEffect` directly. Use derived state, event handlers, data-fetching libraries, or `useMountEffect` instead.
+Lint forbids importing `useEffect` in `packages/web` (`@typescript-eslint/no-restricted-imports`). Pick the replacement by what the effect was doing:
 
-## Quick Reference
+| Instead of useEffect for...           | Use                                                       |
+| ------------------------------------- | --------------------------------------------------------- |
+| Deriving state from other state/props | Inline computation (Rule 1)                               |
+| Fetching data                         | React Query through the feature's `api/` (Rule 2)         |
+| Responding to user actions            | Event handlers (Rule 3)                                   |
+| One-time external sync on mount       | `useMountEffect` from `@/hooks/use-mount-effect` (Rule 4) |
+| Resetting state when a prop changes   | `key` prop on the parent (Rule 5)                         |
 
-- Lint rule: `no-restricted-syntax` (configured to ban `useEffect`)
-- React docs: [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect)
-
-| Instead of useEffect for...           | Use                                         |
-| ------------------------------------- | ------------------------------------------- |
-| Deriving state from other state/props | Inline computation (Rule 1)                 |
-| Fetching data                         | `useQuery` / data-fetching library (Rule 2) |
-| Responding to user actions            | Event handlers (Rule 3)                     |
-| One-time external sync on mount       | `useMountEffect` (Rule 4)                   |
-| Resetting state when a prop changes   | `key` prop on parent (Rule 5)               |
-
-## When to Use This Skill
-
-- Writing new React components
-- Refactoring existing `useEffect` calls
-- Reviewing PRs that introduce `useEffect`
-- An agent adds `useEffect` "just in case"
-
-## Workflow
-
-### 1. Identify the useEffect
-
-Determine what the effect is doing -- deriving state, fetching data, responding to an event, syncing with an external system, or resetting state.
-
-### 2. Apply the Correct Replacement Pattern
-
-Use the five rules below to pick the right replacement.
-
-### 3. Verify
-
-Verify that the new code works using existing tools (tests, linting, type checking) and manual testing if necessary.
-
-## The Escape Hatch: useMountEffect
-
-For the rare case where you need to sync with an external system on mount:
-
-The implementation wraps `useEffect` with an empty dependency array to make intent explicit:
-
-```typescript
-export function useMountEffect(effect: () => void | (() => void)) {
-  /* eslint-disable no-restricted-syntax */
-  useEffect(effect, []);
-}
-```
+`useLayoutEffect` is allowed for measuring before paint; keep it to DOM measurement and animation setup.
 
 ## Replacement Patterns
 
@@ -98,9 +57,9 @@ function ProductPage({productId}) {
   }, [productId]);
 }
 
-// GOOD: Query library handles cancellation/caching/staleness
+// GOOD: React Query handles cancellation, caching, and staleness (in the feature's api/, keyed through `xKeys`)
 function ProductPage({productId}) {
-  const {data: product} = useQuery(["product", productId], () => fetchProduct(productId));
+  const {data: product} = useQuery({queryKey: productKeys.detail(productId), queryFn: () => fetchProduct(productId)});
 }
 ```
 
@@ -198,29 +157,3 @@ function VideoPlayerWrapper({ videoId }) {
 ```
 
 **Smell test:** You are writing an effect whose only job is to reset local state when an ID/prop changes, or you want the component to behave like a brand-new instance for each entity.
-
-## Component Structure Convention
-
-Computed values come after hooks and local state, never via `useEffect`:
-
-```typescript
-export function FeatureComponent({ featureId }: ComponentProps) {
-  // Hooks first
-  const { data, isLoading } = useQueryFeature(featureId);
-
-  // Local state
-  const [isOpen, setIsOpen] = useState(false);
-
-  // Computed values (NOT useEffect + setState)
-  const displayName = user?.name ?? 'Unknown';
-
-  // Event handlers
-  const handleClick = () => { setIsOpen(true); };
-
-  // Early returns
-  if (isLoading) return <Loading />;
-
-  // Render
-  return <Flex direction="column" gap="lg">...</Flex>;
-}
-```

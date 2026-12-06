@@ -69,7 +69,11 @@ export default function ProviderLoginContent(props: ProviderLoginContentProps) {
   );
 }
 
-function Notice(props: {readonly notice: LoginNotice}) {
+interface NoticeProps {
+  readonly notice: LoginNotice;
+}
+
+function Notice(props: NoticeProps) {
   const {notice} = props;
   const [copied, setCopied] = useState(false);
 

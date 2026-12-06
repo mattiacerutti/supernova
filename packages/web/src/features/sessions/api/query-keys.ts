@@ -1,5 +1,6 @@
 export const sessionKeys = {
   all: ["sessions"] as const,
+  installedEditors: () => [...sessionKeys.all, "installed-editors"] as const,
   searches: () => [...sessionKeys.all, "search"] as const,
   search: (text: string, projectPaths: readonly string[]) => [...sessionKeys.searches(), text, projectPaths] as const,
   models: (projectPath: string) => [...sessionKeys.all, "models", projectPath] as const,

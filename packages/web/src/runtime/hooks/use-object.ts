@@ -11,6 +11,7 @@ export function useObject<C extends Contract>(Type: C, params: ParamsOf<C> | und
   const key = params === undefined ? undefined : JSON.stringify(params);
   const held = useRef<{readonly key: string; readonly ref: OwnerOf<C>} | undefined>(undefined);
 
+  // eslint-disable-next-line supernova/manual-memo -- a new `subscribe` makes useSyncExternalStore release and hold the object again.
   const subscribe = useCallback(
     (changed: () => void) => {
       if (key === undefined) return () => undefined;

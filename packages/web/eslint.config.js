@@ -1,12 +1,12 @@
 import js from "@eslint/js";
 import globals from "globals";
-import checkFile from "eslint-plugin-check-file";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import {defineConfig, globalIgnores} from "eslint/config";
 import {dirname} from "node:path";
 import {fileURLToPath} from "node:url";
+import {sharedConfig} from "../../eslint.shared.mjs";
 
 const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
 
@@ -44,19 +44,61 @@ export default defineConfig([
 
     extends: [js.configs.recommended, tseslint.configs.recommended, reactHooks.configs.flat["recommended-latest"], reactRefresh.configs.vite],
 
-    plugins: {"check-file": checkFile},
-
     languageOptions: {
       globals: globals.browser,
       parserOptions: {
         tsconfigRootDir,
       },
     },
+  },
 
+  ...sharedConfig(),
+
+  {
+    files: ["src/**/*.{ts,tsx}"],
     rules: {
-      "check-file/filename-naming-convention": ["error", {"**/*.{ts,tsx}": "KEBAB_CASE"}, {ignoreMiddleExtensions: true}],
-      "check-file/folder-naming-convention": ["error", {"src/**/": "KEBAB_CASE", "tests/**/": "KEBAB_CASE"}],
+      "supernova/react-components": "error",
+      "supernova/readonly-props": "error",
+      "supernova/manual-memo": "error",
+      "supernova/tailwind-scale": "error",
+      // The typescript-eslint variant, so the feature-boundary blocks below, which set `no-restricted-imports`, do not replace it.
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "react",
+              importNames: ["useEffect"],
+              message: "Derive state, handle the event, use React Query, or `useMountEffect` from `@/hooks/use-mount-effect`; see .agents/skills/no-use-effect.",
+            },
+            {name: "react", importNames: ["forwardRef"], message: "React 19 passes `ref` as a prop; declare it in the props interface."},
+            {name: "clsx", message: "Use `cn` from `@/lib/cn`, which also resolves conflicting Tailwind classes."},
+            {name: "tailwind-merge", message: "Use `cn` from `@/lib/cn`."},
+          ],
+          patterns: [{group: ["node:*"], message: "The web client runs in a browser; reach the server's machine through a runtime service."}],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.name='React'][property.name=/^(useEffect|forwardRef)$/]",
+          message: "See the `react` import restrictions: no direct `useEffect` or `forwardRef`.",
+        },
+      ],
     },
+  },
+  // The two files that wrap what the rules above forbid elsewhere.
+  {files: ["src/hooks/use-mount-effect.ts", "src/lib/cn.ts"], rules: {"@typescript-eslint/no-restricted-imports": "off"}},
+
+  // A feature has only the folders from a fixed list, and a store file is `x-store.ts` exporting `useXStore`.
+  {
+    files: ["src/features/*/**/*.{ts,tsx}"],
+    ignores: ["src/features/*/{api,components,hooks,lib,pages,stores,types}/**"],
+    rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "A feature's files live in api/, components/, hooks/, lib/, pages/, stores/ or types/."}]},
+  },
+  {
+    files: ["src/{features/*/,}stores/**/*.ts"],
+    rules: {"check-file/filename-naming-convention": ["error", {"**/*.ts": "+([a-z0-9])*(-+([a-z0-9]))-store"}, {ignoreMiddleExtensions: true}]},
   },
 
   // Shared code never depends on a feature; composition happens in src/app.

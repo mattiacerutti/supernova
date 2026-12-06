@@ -24,6 +24,7 @@ export default function MessageActions(props: MessageActionsProps) {
   const hasActions = canCopy || onFork || onRevert || hasTimestamp;
 
   const time = hasTimestamp && (
+    // eslint-disable-next-line supernova/tailwind-scale -- fixed 12px predates the rule; `text-xs` would scale with the interface font size.
     <time className="px-1 text-[12px] leading-none tabular-nums text-ink-muted" dateTime={timestamp}>
       {messageTimeFormatter.format(timestampMs)}
     </time>

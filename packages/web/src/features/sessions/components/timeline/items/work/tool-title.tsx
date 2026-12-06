@@ -85,6 +85,7 @@ function TextArgument(props: TextArgumentProps) {
   if (!children) return null;
 
   return (
+    // eslint-disable-next-line supernova/tailwind-scale -- predates the rule; mono arguments have no scale size or theme token yet.
     <Argument className={cn(mono && "font-mono text-[0.8125rem]")}>
       <TitleText>{children}</TitleText>
     </Argument>

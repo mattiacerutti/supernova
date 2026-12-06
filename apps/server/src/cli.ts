@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   if (stopping) return;
 
   process.send?.({type: "ready", url: server.url});
-  console.log(`Supernova API listening at ${server.url}`);
+  console.info(`Supernova API listening at ${server.url}`);
 }
 
 void main().catch((error: unknown) => {

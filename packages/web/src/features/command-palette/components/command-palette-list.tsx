@@ -103,6 +103,7 @@ export function CommandPaletteFocus(props: CommandPaletteFocusProps) {
   const {children, inputRef} = props;
   const previousInput = useRef<HTMLInputElement | null>(null);
 
+  // eslint-disable-next-line supernova/manual-memo -- a new ref callback would detach and reattach the input on every render, refocusing it.
   const registerInput = useCallback(
     (input: HTMLInputElement | null) => {
       inputRef.current = input;

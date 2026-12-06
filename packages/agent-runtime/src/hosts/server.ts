@@ -112,7 +112,7 @@ async function startServer(options: ServerHostOptions, serverStore: Store, unloc
   const {root} = options;
   // Before any host: the migration is the store's only writer while it runs.
   const migration = await migrateUserData({root, serverStore});
-  if (migration) console.log(`[migration] ${JSON.stringify(migration)}`);
+  if (migration) console.info(`[migration] ${JSON.stringify(migration)}`);
   for (const failed of migration?.sessions.failed ?? []) console.error(`[migration] Session ${failed.id} keeps its old file: ${failed.error}`);
 
   const paths: RuntimePaths = {

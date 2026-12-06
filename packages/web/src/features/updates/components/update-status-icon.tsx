@@ -9,7 +9,12 @@ interface UpdateStatusIconProps {
   readonly status: DesktopUpdateState["status"];
 }
 
-function DownloadProgressRing({percent}: {readonly percent: number}) {
+interface DownloadProgressRingProps {
+  readonly percent: number;
+}
+
+function DownloadProgressRing(props: DownloadProgressRingProps) {
+  const {percent} = props;
   return (
     <svg aria-hidden="true" className="size-2.5 -rotate-90" viewBox="0 0 24 24">
       <circle className="stroke-current opacity-30" cx="12" cy="12" fill="none" r={PROGRESS_RADIUS} strokeWidth={5} />

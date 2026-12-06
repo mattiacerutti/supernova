@@ -31,7 +31,7 @@ Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts
 
 Each session has its own store. This isolates storage failures and commit contention and allows idle sessions to close. One host writes a store; a reader outside it (a test's check of what was committed) opens a second, read-only connection. The catalog is a separate table because Durable cannot list sessions by project: lookup, listings and search must not open every session.
 
-The catalog is a Chord table served by `SessionsData`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [catalog.ts](../../packages/agent-runtime/src/features/sessions/lib/catalog.ts).
+Each catalog write is one transaction that re-runs a live query over every row, so the sidebar's view is current before the write resolves, and lookups, project windows, and search run in memory. The cost and its revisit point are noted on `CATALOG_WINDOW` in [catalog.ts](../../packages/agent-runtime/src/features/sessions/lib/catalog.ts).
 
 ### Persistence changes
 
@@ -43,15 +43,12 @@ These stores are user data across releases. Migrate in place; never require dele
 
 ### The move to stores
 
-[`migrations/user-data/`](../../packages/agent-runtime/src/migrations/user-data) moves a data root from the layout before stores (`<root>/userdata/agent/`) at the server's first start, under the root lock and before any host. It follows p2's procedure (`.context/pi/apps/p2/scripts/migrate-*.ts`):
+[`migrations/user-data/`](../../packages/agent-runtime/src/migrations/user-data) moves a root from the layout before stores (`<root>/userdata/agent/`) at first start, under the root lock and before any host, following p2's procedure (`.context/pi/apps/p2/scripts/migrate-*.ts`). Its guarantees:
 
-1. `settings.json` and `models.json` are copied to the root unchanged.
-2. The catalog and `auth.json` are written into the server's store, one transaction each, then read back on a host of their own and compared. A table already holding rows is not written again.
-3. `checkpoints/` and `npm/` (installed Pi packages, to `extensions/npm/`) are renamed, not copied, for their size: neither holds paths into the data folder.
-4. Each session is built in `sessions/.<id>.migrating/` from a copy of its file (`session.sqlite`, or `session.pre-migration.sqlite` where a crash during main's turn-entries rewrite left only that): the turn-entries step first, which rewrites a version 1 file and leaves a version 2 one as it is, then Durable's records replayed into `StoreStorage` in seq order and every record read back through Durable's `Storage` from both and compared. Only then is it renamed into place.
-5. Once nothing failed, `supernova.data.migrations` records `user-data` with when it finished, and later starts skip the scan.
-
-The old folder is the backup: apart from those two renames, the migration only reads it. A part is skipped by what it wrote (a session's new folder, a table's rows), so a crash redoes only the part it was in. A session that fails is logged and retried at the next start; the others are unaffected. Worktrees stay in the old folder, since their paths are recorded in users' repositories and in checkpoints. A dry run (`migrateUserData({dryRun: true})`) builds and verifies everything in a temporary folder and changes nothing. The migration covers production roots only: a development root starts empty.
+- **The old folder is the backup.** The migration only reads it, except for renaming `checkpoints/` and `npm/`, which are too large to copy and hold no paths into the data folder. Worktrees stay where they are, since their paths are recorded in users' repositories and checkpoints.
+- **Everything written is verified before it counts.** Tables are read back on a separate host and compared; each session is built in `sessions/.<id>.migrating/`, every Durable record read back and compared, and only then renamed into place.
+- **A crash redoes only the part it was in.** Each part is skipped by what it wrote. A session that fails is logged and retried at the next start; the others are unaffected. Completion is recorded in `supernova.data.migrations`, and later starts skip the scan.
+- A dry run builds and verifies everything in a temporary folder and changes nothing. Only production roots are migrated; a development root starts empty.
 
 ## Observation and publication
 
@@ -65,7 +62,7 @@ A route change must never redirect an already-issued command to another session.
 
 The catalog is the one source of a session's record: title, pin, project, worktree. The conversation document never copies it, and no session host keeps it: a rename or pin is a catalog write, which the tab's view follows. Operations on a record return the record (`fork`) or nothing (`rename`, `pin`); only `create` returns a conversation, the first message already in it.
 
-Status must be available without following every full transcript. A subscription observes feature-owned state; releasing it does not stop work. A later hold begins from the current document. Follow [Agent runtime](agent-runtime.md#streams) for state ownership and [Contracts](contracts.md#errors) for wire failures.
+Status must be available without following every full transcript. A subscription observes feature-owned state; releasing it does not stop work. A later hold begins from the current document. Follow [Agent runtime](agent-runtime.md#state-clients-follow) for state ownership and [Contracts](contracts.md#errors) for wire failures.
 
 Chord owns snapshot/delta synchronization. Reconnect from a new authoritative snapshot rather than maintaining hand-written replay counters. A slow client can be disconnected and resynchronize; do not retain unbounded output for it or assume clients saw every intermediate transition.
 
@@ -84,11 +81,15 @@ The document combines the history before and after the undo point, the agent sta
 
 Keep the replicated history bounded around the undo point, preserving whole turns. Repeated undo/revert must not grow it without bound.
 
-The server holds no copy of the conversation. The follow attaches Durable's view of the current conversation from the start of the turn before the newest page, which shows the page is complete, and never lets Durable trim it, so a commit of any size (a fork's seed) arrives whole. Each page of new turns, the follow attaches it again from the newest page, and keeps building frames from the old view until the new one is attached. The drawer's first page is read once from `redoConversation`, which cannot change while its turns are undone. Navigation and turn starts commit to the state document, so only the state observer checks whether the conversation needs observing again (`observationKey`); a stream's commits are emitted as they come. After a navigation, frames wait until the new conversation's view and the drawer page are in, so a navigation's reply can arrive before its document; the client keeps its optimistic view until the document's turns change. `remaining` comes from the turns' indexes, so nothing counts entries: before the page, its first turn's index; after it, the index of `redoConversation`'s last turn minus the page's last. Older pages are read from storage on request. Each client keeps the pages it has seen (`chat-history.ts`), and drops them for the oldest sessions past four that nothing uses. Additional pages must still belong to the requested side of the current conversation when they arrive; a stale page cannot merge into a different conversation after navigation. Retain previously loaded history only while it continues that conversation. A single turn larger than the transport frame limit remains a limitation.
+The server holds no copy of the conversation: it follows Durable's view of the current conversation from the newest page, never letting Durable trim it, so a commit of any size (a fork's seed) arrives whole. Older pages are read from storage on request. A navigation's reply can arrive before its document, so the client keeps its optimistic view until the document's turns change. Rules a change here must keep:
+
+- Count nothing: page positions come from turn indexes.
+- A page that arrives after a navigation must still belong to the requested side of the current conversation; a stale page never merges into a different conversation. Keep loaded history only while it continues that conversation.
+- A single turn larger than the transport frame limit is a known limitation.
 
 Reuse append-only history instead of rereading and rebuilding it on every stream update. The live-turn boundary must identify the user entry being answered, not merely the latest entry or input submission id. The projection lives in [document.ts](../../packages/agent-runtime/src/features/chat/lib/transcript/document.ts) and the paging policy in [history-pages.ts](../../packages/agent-runtime/src/features/chat/lib/transcript/history-pages.ts).
 
-Keep server truth separate from pending client intent; apply optimism in one shared client projection. See [Web](web.md#state-management) for stores and UI integration.
+Keep server truth separate from pending client intent; apply optimism in one shared client projection. See [Web](web.md#state) for stores and UI integration.
 
 ## Admission, settlement, and engine capabilities
 

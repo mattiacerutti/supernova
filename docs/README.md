@@ -7,4 +7,4 @@ Guides for using Supernova:
 - [Models](models.md) — adding and changing providers and models in `models.json`.
 - [Installation](../README.md#install) — download the desktop app or run it from source.
 
-Building or contributing to Supernova? See [internal documentation](internal/README.md).
+Building or contributing to Supernova? See [AGENTS.md](../AGENTS.md), which links the internal guides in [`internal/`](internal).

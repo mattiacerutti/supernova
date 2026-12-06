@@ -53,7 +53,7 @@ export default function FilesTab(props: FilesTabProps) {
   const files = useWorkspaceFiles(projectPath);
   const setLayout = useWorkspacePanelStore((state) => state.setLayout);
   const [query, setQuery] = useState("");
-  // A large project has thousands of paths; the compiler would rebuild the tree with each keystroke of the search.
+  // eslint-disable-next-line supernova/manual-memo -- a large project has thousands of paths; the compiler would rebuild the tree with each keystroke of the search.
   const tree = useMemo(() => buildTree(files.data?.files ?? []), [files.data?.files]);
 
   const openFile = (path: string): void => {

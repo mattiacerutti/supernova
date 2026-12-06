@@ -22,7 +22,7 @@ export default function SidebarProjectSessions(props: SidebarProjectSessionsProp
   const displayedSessions = expanded ? sessions : activeSession && !collapsed ? [activeSession] : [];
   const showsAnything = displayedSessions.length > 0;
 
-  // Keep one observer per list, including Strict Mode's setup/cleanup replay.
+  // eslint-disable-next-line supernova/manual-memo -- keep one observer per list, including Strict Mode's setup/cleanup replay.
   const attachAutoAnimate = useCallback((node: HTMLUListElement | null) => {
     if (!node) return;
     const controller = autoAnimate(node, {duration: 180, easing: "ease-out"});

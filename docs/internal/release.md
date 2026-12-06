@@ -6,46 +6,11 @@ The workflow creates a release-prep commit, builds desktop artifacts, and publis
 
 ## Changelog
 
-Add release notes under `## [Unreleased]` in the root [CHANGELOG.md](../../CHANGELOG.md) for user-facing, release-relevant changes. Internal cleanup, refactors, tests, and documentation-only changes need no entry unless they affect released behavior or release operations.
+Release notes come from `## [Unreleased]` in the root [CHANGELOG.md](../../CHANGELOG.md). The stable workflow moves that section into a new version section; never write one by hand. Which changes get an entry and how to write it are in the [changelog skill](../../.agents/skills/changelog/SKILL.md).
 
-Read the unreleased section first and append to an existing subsection; never duplicate headers. Released version sections are immutable.
+## Versions
 
-Use these sections:
-
-- `### Breaking Changes`
-- `### Added`
-- `### Changed`
-- `### Fixed`
-- `### Removed`
-
-When a stable-channel release is run, the workflow moves the current `## [Unreleased]` entries into a new version section, for example `## [0.1.0]`, and uses that section as the GitHub release notes.
-
-Do not create the version section manually.
-
-### Entry style
-
-- Use one concise, product-facing sentence describing observable behavior, not implementation work or the wording of the request.
-- Use plain past tense: `Added ...`, `Changed ...`, `Fixed ...`, or `Removed ...`. Add a second sentence only to explain important user or release impact.
-- Mention technical details only when they are part of the user-facing surface, such as a command, setting, file type, provider, or platform.
-- Write `Changed the sidebar to keep project actions visible while resizing the window`, not `Implemented requested sidebar refactor`.
-
-Attribution:
-
-- Internal issue fixes: `Fixed foo bar ([#123](https://github.com/mattiacerutti/supernova/issues/123))`
-- External contributions: `Added feature X ([#456](https://github.com/mattiacerutti/supernova/pull/456) by [@username](https://github.com/username))`
-
-## Version inputs
-
-The workflow's inputs distinguish the release channel from its version:
-
-- `channel`: `stable` or `nightly`
-- `version`: the version for a stable release, for example `0.1.0` or `v0.1.0`; nightly versions are generated
-- `prerelease`: whether to publish the GitHub Release as a prerelease
-- `signed`: whether desktop signing is enabled; defaults to `true`
-
-A leading `v` is optional. `v0.1.0` and `0.1.0` both publish tag `v0.1.0`.
-
-Versions with suffixes, such as `0.1.0-beta.1`, are automatically treated as prereleases. Prereleases are not marked as GitHub's latest release.
+A version with a suffix (`0.1.0-beta.1`) is always a prerelease, and prereleases are never marked as GitHub's latest release.
 
 ## Release workflow
 

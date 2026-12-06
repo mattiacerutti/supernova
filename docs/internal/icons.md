@@ -22,18 +22,6 @@ The generator writes the selected variant into `apps/desktop/resources/icons`, w
 
 We do not reuse `macos.png` for Windows or Linux because the Icon Composer export includes macOS-specific diagonal light in the corners.
 
-## Commands
+## Regenerating
 
-After changing source artwork, regenerate explicitly: development startup may reuse existing generated files. Inspect the platform-specific results at small sizes as well as the full-size source.
-
-Generate icons for the current build variant:
-
-```sh
-bun run --filter @supernova/desktop generate:icons
-```
-
-Generate development icons:
-
-```sh
-bun run --filter @supernova/desktop generate:icons:dev
-```
+After changing source artwork, run `bun run --filter @supernova/desktop generate:icons` (or `generate:icons:dev`): development startup may reuse existing generated files. Inspect the results at small sizes as well as full size.

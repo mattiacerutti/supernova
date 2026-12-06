@@ -1,9 +1,9 @@
-import checkFile from "eslint-plugin-check-file";
 import {defineConfig} from "eslint/config";
 import {readdirSync} from "node:fs";
 import {dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import tseslint from "typescript-eslint";
+import {sharedConfig} from "../../eslint.shared.mjs";
 
 const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
 
@@ -40,18 +40,34 @@ export default defineConfig(
   {
     files: ["**/*.ts"],
     extends: [tseslint.configs.recommended],
-    plugins: {"check-file": checkFile},
     languageOptions: {
       parserOptions: {
         tsconfigRootDir,
       },
     },
     rules: {
-      "check-file/filename-naming-convention": ["error", {"**/*.ts": "KEBAB_CASE"}, {ignoreMiddleExtensions: true}],
-      "check-file/folder-naming-convention": ["error", {"src/**/": "KEBAB_CASE", "tests/**/": "KEBAB_CASE"}],
       // A class lists its fields; a constructor parameter never declares one.
       "@typescript-eslint/parameter-properties": "error",
     },
+  },
+  ...sharedConfig(),
+  {files: ["tests/**/*.ts"], rules: {"supernova/test-fakes": "error"}},
+  {
+    files: ["src/**/*.ts"],
+    rules: {
+      "no-restricted-globals": ["error", {name: "Bun", message: "The server runs on Node: use Node's APIs."}],
+    },
+  },
+  // A feature root holds only contract.ts, facet.ts and the fixed folders.
+  {
+    files: ["src/features/*/*.ts"],
+    ignores: ["src/features/*/contract.ts", "src/features/*/facet.ts"],
+    rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "A feature root holds contract.ts, facet.ts, natives/, lib/, operations/ and tools/ only."}]},
+  },
+  {
+    files: ["src/features/*/*/**/*.ts"],
+    ignores: ["src/features/*/{natives,lib,operations,tools}/**/*.ts"],
+    rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "A feature's folders are natives/, lib/, operations/ and tools/ only."}]},
   },
   // Every source file lives in a layer; nothing is loose at the root but the package entry.
   {
@@ -82,5 +98,24 @@ export default defineConfig(
       ],
     },
   },
-  ...featureBoundaryRules
+  ...featureBoundaryRules,
+  // The typescript-eslint variant, so the layer and boundary blocks, which set `no-restricted-imports`, do not replace it.
+  {
+    files: ["src/**/*.ts"],
+    ignores: ["src/features/extensions/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@earendil-works/pi-coding-agent", "@earendil-works/pi-coding-agent/*"],
+              message: "Only features/extensions loads Pi's coding agent, until Chord plugins replace it.",
+            },
+            {group: ["bun", "bun:*"], message: "The server runs on Node: use Node's APIs."},
+          ],
+        },
+      ],
+    },
+  }
 );
