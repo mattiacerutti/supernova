@@ -5,7 +5,7 @@ import {ArchiveSessionPayload, CreateSessionPayload, ForkSessionPayload} from "@
 import type {SessionWorktree} from "@supernova/contracts/services/sessions/schemas";
 import type {ListedSession, SessionStatuses} from "@supernova/contracts/services/sessions/services";
 import type {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
-import type {SessionRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import type {SessionRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import type {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 

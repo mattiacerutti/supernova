@@ -7,7 +7,7 @@ import {TerminalService, WorkspaceService} from "@supernova/contracts/services/w
 import {TerminalsNative, TerminalsState} from "@supernova/agent-runtime/features/workspace/contract";
 import {spawnPty} from "@supernova/agent-runtime/features/workspace/lib/terminal/pty";
 import {Terminals} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminals";
-import {getChanges, getDiffContents, listBranches, listFiles, listRepositories, readFile} from "@supernova/agent-runtime/features/workspace/workspace";
+import {Workspace} from "@supernova/agent-runtime/features/workspace/natives/workspace";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/agent-runtime/lib/chord/natives";
 import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals";
@@ -51,6 +51,7 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
     if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
 
     const terminals = self.get(TerminalsState, {});
+    const workspace = new Workspace();
 
     return {
       variant: "owner",
@@ -58,12 +59,12 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
         terminals: terminals.list,
         openTerminal: method((input, ctx) => terminals.open(input, ctx)),
         closeTerminal: method((input, ctx) => terminals.close(input, ctx)),
-        listBranches: method((input) => listBranches(input)),
-        getChanges: method((input) => getChanges(input)),
-        getDiffContents: method((input) => getDiffContents(input)),
-        listRepositories: method((input) => listRepositories(input)),
-        listFiles: method((input) => listFiles(input)),
-        readFile: method((input) => readFile(input)),
+        listBranches: method((input) => workspace.listBranches(input)),
+        getChanges: method((input) => workspace.getChanges(input)),
+        getDiffContents: method((input) => workspace.getDiffContents(input)),
+        listRepositories: method((input) => workspace.listRepositories(input)),
+        listFiles: method((input) => workspace.listFiles(input)),
+        readFile: method((input) => workspace.readFile(input)),
       },
     };
   });

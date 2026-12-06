@@ -4,7 +4,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {promisify} from "node:util";
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
-import * as workspace from "@supernova/agent-runtime/features/workspace/workspace";
+import {Workspace} from "@supernova/agent-runtime/features/workspace/natives/workspace";
+
+const workspace = new Workspace();
 
 const exec = promisify(execFile);
 

@@ -59,8 +59,7 @@ The features:
 features/<name>/
   contract.ts   its local contracts and native registries, and the types other features use from it
   facet.ts      every host.serve of the feature: its Data and State objects, its other local objects, its remote services
-  natives/      the stateful classes its Data and State objects open, one per file, named for the thing
-  <name>.ts     plain functions, when the feature's logic needs no class (`workspace.ts`, `folders.ts`)
+  natives/      the classes behind its objects and services, one per file, named for the thing
   lib/          plain helpers, in subfolders named for what they serve (`lib/checkpoints/`, `lib/prompt/`)
   operations/   multi-step work, one (input, deps, ctx) function per file
   tools/        the engine tools the feature contributes, a folder per tool once it has helpers (`tools/web-fetch/`)
@@ -68,7 +67,7 @@ features/<name>/
 
 Nothing else sits at a feature root. Do not name a folder for a library (`durable/`) or for its kind (`helpers/`, `lib/` inside `tools/`): a path should read as what it holds, `chat/lib/prompt/resources.ts` as the chat's prompt resources. Inside a folder, a file's name does not repeat the folder's (`transcript/document.ts`, not `transcript/chat-document.ts`).
 
-**A native** is a stateful class: `Sessions`, `SessionStatus`, `Chat`, `Terminals`, `TerminalProcess`, `Logins`. Exactly one `Data` or `State` object opens each with `self.open` and closes it; nobody else calls `new` on it. The exception is a per-process instance (`Providers`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`): `hosts/server.ts` creates it once, and features read it through its owner's registry. A feature without state is plain functions (`Workspace`, `Folders` and the settings screen's `getConfiguration` are). The store passes the class what it needs from other objects, as `self.get` references or values read from registries. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
+**A native** is the class a feature's service calls: `Sessions`, `SessionStatus`, `Chat`, `Terminals`, `Logins`. A service method is a method on it, never a loose function at the feature root. Exactly one `Data` or `State` object opens a stateful native with `self.open` and closes it; nobody else calls `new` on it. The exception is a per-process instance (`Providers`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`): `hosts/server.ts` creates it once, and features read it through its owner's registry. A native without state (`Workspace`, `Folders`, which read the disk on each call) is created by the service that uses it. What a native needs but does not own (a converter, a table definition, a parser) goes in `lib/`: `sessions/lib/catalog.ts`, `settings/lib/schema.ts`. The store passes the class what it needs from other objects, as `self.get` references or values read from registries. Methods take the contracts payload, return the contracts result, and throw the contracts error classes directly; no wrapping, no reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
 
 **`Deps`** is an interface naming what the class needs. Narrow another feature's instance with `Pick` (`Pick<PiExtensions, "load">`) so tests construct the class with only the methods it calls. The tripwire: if a feature class's test has to construct another feature to run, the boundary is wrong. Operations intentionally span features and are tested over the real server host.
 

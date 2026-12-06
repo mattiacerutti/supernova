@@ -9,7 +9,7 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {SessionsData, SessionsNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
-import {BY_RECENT, CATALOG_WINDOW, SessionRows, toRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import {BY_RECENT, CATALOG_WINDOW, SessionRows, toRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
 import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";

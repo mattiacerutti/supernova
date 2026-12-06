@@ -24,8 +24,8 @@ import {toComposerSuggestions} from "@supernova/agent-runtime/features/sessions/
 import {toListedSession} from "@supernova/agent-runtime/features/sessions/lib/listed-session";
 import {toAgentModelDetails} from "@supernova/agent-runtime/features/sessions/lib/map-model";
 import {refreshAuthAndModels} from "@supernova/agent-runtime/features/sessions/lib/refresh-models";
-import type {SessionRow, SessionTable} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
-import {toRecord, toRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import type {SessionRow, SessionTable} from "@supernova/agent-runtime/features/sessions/lib/catalog";
+import {toRecord, toRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import type {Resources} from "@supernova/agent-runtime/features/chat/contract";
 import type {Providers} from "@supernova/agent-runtime/features/providers/contract";

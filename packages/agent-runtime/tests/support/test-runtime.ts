@@ -15,7 +15,7 @@ import {createModels} from "@earendil-works/pi-ai/models";
 import {createRegistry, Harness} from "@earendil-works/pi-durable";
 import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/store";
 import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
-import type {SettingsData} from "@supernova/agent-runtime/features/settings/natives/settings-files";
+import type {SettingsData} from "@supernova/agent-runtime/features/settings/lib/schema";
 import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";

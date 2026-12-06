@@ -14,7 +14,7 @@ import {createSession} from "@supernova/agent-runtime/features/sessions/operatio
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
 import {forkSession} from "@supernova/agent-runtime/features/sessions/operations/fork-session";
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
-import {BY_RECENT, CATALOG_WINDOW, SessionRows} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import {BY_RECENT, CATALOG_WINDOW, SessionRows} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/agent-runtime/lib/chord/natives";

@@ -31,7 +31,7 @@ Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts
 
 Each session has its own store. This isolates storage failures and commit contention and allows idle sessions to close. One host writes a store; a reader outside it (a test's check of what was committed) opens a second, read-only connection. The catalog is a separate table because Durable cannot list sessions by project: lookup, listings and search must not open every session.
 
-The catalog is a Chord table served by `SessionsData`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [session-catalog.ts](../../packages/agent-runtime/src/features/sessions/natives/session-catalog.ts).
+The catalog is a Chord table served by `SessionsData`, with a live query over every row (`CATALOG_WINDOW`). Each write is one transaction of that store, which re-runs the query in its commit, so the sidebar's view, derived from the rows, is current before the write resolves. `Sessions` reads the query's last result: lookups, project windows and search run in memory. That costs one query per catalog write and every row in memory; revisit with per-project windows if a catalog reaches tens of thousands of sessions. The table lives in [catalog.ts](../../packages/agent-runtime/src/features/sessions/lib/catalog.ts).
 
 ### Persistence changes
 

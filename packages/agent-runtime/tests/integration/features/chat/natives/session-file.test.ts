@@ -11,7 +11,7 @@ import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcrip
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
-import {Settings} from "@supernova/agent-runtime/features/settings/natives/settings-files";
+import {Settings} from "@supernova/agent-runtime/features/settings/lib/schema";
 
 const ctx = BACKGROUND_CONTEXT;
 import type {EntryRecord} from "@earendil-works/pi-durable";

@@ -5,7 +5,8 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {promisify} from "node:util";
 import {afterEach, describe, expect, it} from "vitest";
-import {listBranches} from "@supernova/agent-runtime/features/workspace/workspace";
+import {Workspace} from "@supernova/agent-runtime/features/workspace/natives/workspace";
+
 import {createWorktree, removeWorktree} from "@supernova/agent-runtime/features/sessions/lib/worktrees";
 import {cleanupTempDirs} from "@tests/support/async";
 
@@ -43,7 +44,7 @@ describe("Worktrees", () => {
     expect(await git(worktree.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(worktree.branch);
     expect(existsSync(join(worktree.path, "a.txt"))).toBe(true);
 
-    const branches = await listBranches({projectPath: repo});
+    const branches = await new Workspace().listBranches({projectPath: repo});
     expect(branches.current).toBe("main");
     expect(branches.branches).toContainEqual({name: worktree.branch, remote: false, worktreePath: worktree.path});
     expect(branches.branches.find((branch) => branch.name === "main")).toMatchObject({remote: false, worktreePath: (await realpath(repo)).split(sep).join("/")});

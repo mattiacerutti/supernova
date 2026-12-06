@@ -3,7 +3,6 @@ import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ConfigurationService} from "@supernova/contracts/services/configuration/services";
 import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
-import {getConfiguration} from "@supernova/agent-runtime/features/settings/settings";
 import {method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf} from "@supernova/agent-runtime/lib/chord/natives";
 import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals";
@@ -14,6 +13,6 @@ export const settingsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincip
 
     const settings = nativeOf(self, SettingsNative);
 
-    return {variant: "owner", members: {get: method((input) => getConfiguration(settings(), input))}};
+    return {variant: "owner", members: {get: method((input) => settings().modelDefaults(input))}};
   });
 });

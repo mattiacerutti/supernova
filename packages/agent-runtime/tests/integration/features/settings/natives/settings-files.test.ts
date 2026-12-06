@@ -2,7 +2,6 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import {getConfiguration} from "@supernova/agent-runtime/features/settings/settings";
 import {PROJECT_SETTINGS_DIR, SettingsFiles} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 
 let root: string;
@@ -28,7 +27,7 @@ afterEach(async () => {
 
 // One reader per call, as a fresh start would: the last-good fallback is a running server's (tested below).
 function configuration(path?: string) {
-  return getConfiguration(new SettingsFiles(dataRoot), {projectPath: path});
+  return new SettingsFiles(dataRoot).modelDefaults({projectPath: path});
 }
 
 describe("client-safe configuration", () => {
@@ -137,7 +136,7 @@ describe("client-safe configuration", () => {
 
   it("reads edits on the next request, and keeps the last good settings when an edit breaks the file", async () => {
     const files = new SettingsFiles(dataRoot);
-    const read = () => getConfiguration(files, {projectPath}).modelDefaults.modelId;
+    const read = () => files.modelDefaults({projectPath}).modelDefaults.modelId;
     await writeFile(globalFile, JSON.stringify({defaultModel: "before"}));
     expect(read()).toBe("before");
     await writeFile(globalFile, JSON.stringify({defaultModel: "after", padding: "changes the size"}));

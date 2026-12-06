@@ -17,8 +17,8 @@ import {convertDurable, verifyDurable} from "@supernova/agent-runtime/migrations
 import {migrateToTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
 import {ProvidersData} from "@supernova/agent-runtime/features/providers/contract";
 import {SessionsData} from "@supernova/agent-runtime/features/sessions/contract";
-import type {SessionRow} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
-import {SessionRows} from "@supernova/agent-runtime/features/sessions/natives/session-catalog";
+import type {SessionRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
+import {SessionRows} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {resolveProjectPath} from "@supernova/agent-runtime/lib/project-path";
 import {CredentialRows, isCredential} from "@supernova/agent-runtime/features/providers/lib/storage";
