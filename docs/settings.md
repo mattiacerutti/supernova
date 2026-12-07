@@ -1,24 +1,22 @@
 # Settings
 
-`settings.json` controls how Supernova runs agents: the default model, compaction, retries, the network and the shell.
+`settings.json` sets the default model, compaction, retries, the network, and the shell. Preferences in the app's **Settings** screen, such as appearance and checkpoints, belong to each browser or desktop app, not to this file.
 
-The format of this file is borrowed from [Pi](https://pi.dev), whose team designed it well. It is Supernova's own file, though: keys may change or drift from Pi's over time. Rely on this page, not on Pi's documentation, and don't assume a setting that works in Pi works here.
+## Where the files are
 
-## Files
+- `~/.supernova/settings.json` applies everywhere.
+- `<project>/.supernova/settings.json` applies to one project. It overrides the global file key by key, inside groups too.
 
-- `~/.supernova/settings.json`: the global settings.
-- `<project>/.supernova/settings.json`: a project's settings. They override the global ones key by key, inside groups too: a project that sets `compaction.reserveTokens` keeps the global `compaction.enabled`.
+Both files can contain `//` comments and trailing commas. Unknown keys are ignored.
 
-Both files may contain `//` comments and trailing commas. Keys Supernova doesn't read are ignored. `steeringMode` and `followUpMode` (`all` or `one-at-a-time`) are accepted but have no effect yet: Supernova doesn't queue messages sent during a turn.
+## When changes apply
 
-## When a change applies
+Changes apply to the next turn of every open session, except:
 
-A change applies to the next turn of every open session, without reopening it, except:
+- `httpProxy` and `httpIdleTimeoutMs` apply after you restart Supernova.
+- `shellPath` applies to sessions you open afterwards.
 
-- `httpProxy` and `httpIdleTimeoutMs` apply after restarting the server.
-- `shellPath` applies when a session opens.
-
-If an edit breaks a file, by its syntax or by a wrong type, Supernova keeps the last settings it read and logs the error. A global file that is invalid when the server starts stops the start, and the error names the setting.
+If an edit breaks the file, Supernova keeps using the last valid version and reports the error. If the global file is invalid when Supernova starts, Supernova doesn't start, and the error names the setting.
 
 ## Example
 
@@ -44,7 +42,7 @@ If an edit breaks a file, by its syntax or by a wrong type, Supernova keeps the 
 
 ## Compaction
 
-When a conversation nears the model's context window, Supernova summarizes its older part.
+When a conversation nears the model's context window, Supernova summarizes the older part of it.
 
 | Setting                       | Type        | Default | Meaning                                                                                         |
 | ----------------------------- | ----------- | ------- | ----------------------------------------------------------------------------------------------- |
@@ -80,7 +78,3 @@ When a conversation nears the model's context window, Supernova summarizes its o
 | `shellPath`          | string  | the system shell | The shell the agent's `bash` tool runs.                                     |
 | `shellCommandPrefix` | string  | none             | Lines run before each of the agent's commands, such as `source ~/.profile`. |
 | `images.autoResize`  | boolean | `true`           | Shrink attached images to fit the model's limits.                           |
-
-## Pi extensions
-
-`packages` and `extensions` list the Pi extensions and packages Supernova loads. See [Configuration](configuration.md#pi-extensions-and-packages).

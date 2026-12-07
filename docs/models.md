@@ -1,12 +1,24 @@
-# Models
+# Add or change models
 
-Supernova offers `pi-ai`'s built-in providers, such as Anthropic, OpenAI, Google and OpenRouter. Their model lists update from [pi.dev](https://pi.dev/models) about every four hours, and the last list is kept, so models stay available offline. pi.dev changes only a model's description (its name, limits and prices), never where its requests go.
+Supernova includes the major providers, such as Anthropic, OpenAI, Google, and OpenRouter. To use one, connect it in **Settings → Providers**, then pick a model and thinking level in the composer. Edit `models.json` only when you need something Supernova doesn't include.
 
-`~/.supernova/models.json` adds providers, such as a local model server, and changes built-in ones.
+## Choose how to connect
 
-The format of this file is borrowed from [Pi](https://pi.dev), whose team designed it well. It is Supernova's own file, though: keys and behavior may change or drift from Pi's over time. Rely on this page, not on Pi's documentation, and don't assume a file that works in Pi works here the same way.
+| What you have                                                   | What to do                                                        |
+| --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| A subscription or API key for a built-in provider               | Connect it in **Settings → Providers**                            |
+| An API key in an environment variable, such as `OPENAI_API_KEY` | Nothing: Supernova uses it when the provider isn't connected      |
+| A local model server, such as Ollama, LM Studio, or llama.cpp   | [Add a provider](#add-a-provider) in `models.json`                |
+| A proxy or gateway in front of a built-in provider              | Set the provider's `baseUrl` in `models.json`                     |
+| A built-in model with the wrong limits or prices                | [Override the model](#override-a-built-in-model) in `models.json` |
 
-## Example
+Built-in model lists update from [pi.dev/models](https://pi.dev/models) about every four hours. The last list is kept, so models stay available offline.
+
+## Add a provider
+
+`~/.supernova/models.json` holds one object, `providers`, keyed by provider id. Use a built-in provider's id (`anthropic`, `openai`, …) to change it, or any other id to add a provider. The file can contain `//` comments and trailing commas.
+
+### Example
 
 ```json
 {
@@ -26,7 +38,7 @@ The format of this file is borrowed from [Pi](https://pi.dev), whose team design
 
 The file holds one object, `providers`, keyed by provider id. Use a built-in provider's id (`anthropic`, `openai`, …) to change it, and any other id to add a provider. The file may contain `//` comments and trailing commas.
 
-## Providers
+### Provider keys
 
 | Key              | Type       | Meaning                                                                                                                                                                              |
 | ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -37,13 +49,13 @@ The file holds one object, `providers`, keyed by provider id. Use a built-in pro
 | `headers`        | object     | Headers sent with every request, as [values](#values).                                                                                                                               |
 | `authHeader`     | boolean    | Also send the key as `Authorization: Bearer <key>`.                                                                                                                                  |
 | `compat`         | object     | Settings for servers that differ from the API they imitate, such as a server that doesn't take a `developer` role. Its keys depend on `api`.                                         |
-| `models`         | array      | [Models](#models-1) to add, or to replace by id.                                                                                                                                     |
-| `modelOverrides` | object     | [Changes](#model-overrides) to the provider's models, keyed by model id.                                                                                                             |
+| `models`         | array      | [Models](#model-keys) to add, or to replace by id.                                                                                                                                   |
+| `modelOverrides` | object     | [Changes](#override-a-built-in-model) to the provider's models, keyed by model id.                                                                                                   |
 | `oauth`          | `"radius"` | With `baseUrl`, adds a self-hosted Radius gateway, signed in to through its own login.                                                                                               |
 
 An entry that sets only `name` or `api` shows an error: it would change nothing.
 
-## Models
+### Model keys
 
 Each entry in `models` adds a chat model, or replaces the provider's model of the same id.
 
@@ -66,17 +78,9 @@ Each entry in `models` adds a chat model, or replaces the provider's model of th
 | `headers`                       | object                       | none                 | Headers sent with this model's requests, over the provider's.                                                 |
 | `compat`                        | object                       | the entry's `compat` | As the provider's `compat`, for this model, merged over it.                                                   |
 
-A definition doesn't inherit from the model it replaces: keys it leaves out take the defaults above. Only `api` and `baseUrl` come from the provider's models when neither the definition nor the provider sets them. To change a few fields of a built-in model, use `modelOverrides`.
+A definition doesn't inherit from the model it replaces: keys it leaves out take the defaults above. Only `api` and `baseUrl` come from the provider's models when neither the definition nor the provider sets them. To change a few fields of a built-in model, [override it](#override-a-built-in-model) instead.
 
-## Model overrides
-
-`modelOverrides` changes fields of a provider's models, by id, and leaves the rest as they are. It takes the same keys as a model, except `id`, `api` and `baseUrl`. Objects merge into the model's own: overriding `cost.input` keeps its other prices.
-
-```json
-{"providers": {"openai": {"modelOverrides": {"gpt-5": {"name": "GPT-5 (team)", "maxTokens": 32000}}}}}
-```
-
-## Values
+### Values
 
 `apiKey` and header values are used as written, except:
 
@@ -86,10 +90,24 @@ A definition doesn't inherit from the model it replaces: keys it leaves out take
 | `!command`           | The output of a shell command, run on the server at each request, with the server's permissions. |
 | `$$`, `$!`           | A literal `$` or `!`.                                                                            |
 
-A value whose variable is not set leaves the provider unconnected, and its requests fail naming the variable.
+## Override a built-in model
 
-## What applies when
+`modelOverrides` changes fields of a provider's models, by id, and leaves the rest as they are. It takes the same keys as a model, except `id`, `api` and `baseUrl`. Objects merge into the model's own: overriding `cost.input` keeps its other prices.
 
-The file is read again each time the model list opens. A file or provider that cannot apply shows its error there and leaves the rest as it was. When an edit breaks the file, the last version that worked stays in use.
+```json
+{"providers": {"openai": {"modelOverrides": {"gpt-5": {"name": "GPT-5 (team)", "maxTokens": 32000}}}}}
+```
 
-Definitions and overrides apply to chat models only. Built-in image and classifier models are left as they ship. Project folders' `models.json` files are not read.
+## Troubleshooting
+
+### A change doesn't show up
+
+Supernova reads `models.json` again each time you open the model list. Only the global file is read; a project's `models.json` is ignored.
+
+### A provider or model is missing
+
+An entry that can't apply shows its error in the model list, and the rest of the file still applies. When an edit breaks the whole file, Supernova keeps the last version that worked. A provider whose `apiKey` or header names an unset environment variable stays unconnected, and its requests fail naming the variable.
+
+### An override has no effect
+
+Definitions and overrides change chat models only. Built-in image and classifier models stay as they ship.

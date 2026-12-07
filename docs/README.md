@@ -1,10 +1,9 @@
 # Supernova documentation
 
-Guides for using Supernova:
+To install Supernova, download the desktop app or run it from source: see [Install](../README.md#install).
 
-- [Configuration](configuration.md) — the data folder, settings, models, instructions, skills, and what is not supported.
-- [Settings](settings.md) — every key of `settings.json`, its type and its default.
-- [Models](models.md) — adding and changing providers and models in `models.json`.
-- [Installation](../README.md#install) — download the desktop app or run it from source.
+## Set it up
 
-Building or contributing to Supernova? See [AGENTS.md](../AGENTS.md), which links the internal guides in [`internal/`](internal).
+- [Configure Supernova](configuration.md): where your files live, the instructions and skills the agent reads, and what isn't supported.
+- [Add or change models](models.md): connect a local model server or another endpoint, or adjust a built-in model.
+- [Look up a setting](settings.md): every key of `settings.json`, its type, and its default.
