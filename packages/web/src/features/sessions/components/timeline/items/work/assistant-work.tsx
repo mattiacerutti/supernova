@@ -77,8 +77,8 @@ export default function AssistantWork(props: AssistantWorkProps) {
         onClick={handleToggle}
         type="button"
       >
-        <span className="grid w-[22px] shrink-0 place-items-center">
-          <Icon className={cn("transition-transform duration-150 ease-out", !open && "-rotate-90")} name="chevron-down" size="xs" />
+        <span className="grid w-[15px] shrink-0 place-items-center justify-items-start">
+          <Icon className={cn("transition-transform duration-150 ease-out", open ? "-translate-x-[3px]" : "-translate-x-[4.5px] -rotate-90")} name="chevron-down" size="xs" />
         </span>
         <RollingText className="[--shimmer-duration:3.4s]" shimmer={item.live}>
           {summary}

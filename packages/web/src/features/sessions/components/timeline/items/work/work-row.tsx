@@ -11,7 +11,7 @@ import {cn} from "@/lib/cn";
 
 /** Row geometry (px); the rail is drawn from these so trunk, elbow, and icon line up at any row height. */
 const ROW_HEIGHT = 32;
-const TRUNK_X = 10.5;
+const TRUNK_X = 4;
 const BEND_RADIUS = 6;
 const BRANCH_END_X = 26;
 const ICON_LEFT = 30;
