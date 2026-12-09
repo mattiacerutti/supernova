@@ -8,12 +8,8 @@ export const ConfigurationService = remote("supernova.service.configuration", {
   version: 4,
   params: {},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      methods: {
-        get: method(GetConfigurationPayload, json<GetConfigurationResult>()),
-      },
-    },
+  methods: {
+    get: method(GetConfigurationPayload, json<GetConfigurationResult>()),
   },
 });
 

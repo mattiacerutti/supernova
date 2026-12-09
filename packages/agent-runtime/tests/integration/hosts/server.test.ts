@@ -2,6 +2,9 @@ import type {Reference, Watchable} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {FoldersService} from "@supernova/contracts/services/folders/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
+import type {ChatOwner} from "@supernova/contracts/services/chat/services";
+import type {Granted} from "@supernova/contracts/lib/ticks";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {SessionsView} from "@supernova/contracts/services/sessions/services";
@@ -14,10 +17,11 @@ import {shellCommand, testShell, TestViewer} from "@tests/support/terminal";
 const firstMessage = {contentParts: [{text: "Hi", type: "text" as const}], modelReference: selectedModelReference};
 
 type Owned = typeof SessionsService | typeof ChatService | typeof SessionStatusService | typeof WorkspaceService | typeof TerminalService | typeof FoldersService;
-type Owner<C extends Owned> = Extract<Reference<C>, {readonly variant: "owner"}>;
+/** The owner's tick of a contract that has ticks; a plain contract's reference as it is. */
+type Owner<C extends Owned> = C extends typeof ChatService ? ChatOwner : C extends typeof SessionStatusService ? Granted<typeof SessionStatusService, "owner"> : Reference<C>;
 
-function variantOf<C extends Owned>(_type: C, ref: Reference<C>): Owner<C> {
-  if (ref.variant !== "owner") throw new Error(`Expected the owner variant, got ${String(ref.variant)}`);
+function ownerOf<C extends Owned>(Type: C, ref: Reference<C>): Owner<C> {
+  if (Type === (ChatService as Owned) || Type === (SessionStatusService as Owned)) return expectGranted(ref as never, "owner" as never) as unknown as Owner<C>;
   return ref as Owner<C>;
 }
 
@@ -46,7 +50,7 @@ describe("the server host over the wire", () => {
     const get = async <C extends Owned>(Type: C, params: Parameters<typeof owner.get<C>>[1], host = owner) => {
       const ref = await host.get(Type, params, context);
       cleanups.push(async () => ref.release());
-      return variantOf(Type, ref);
+      return ownerOf(Type, ref);
     };
     const tab = (host = owner, clientId: string = crypto.randomUUID()) => get(SessionsService, {clientId}, host);
     type Viewed = {readonly view: {readonly value: SessionsView}};
@@ -115,9 +119,8 @@ describe("the server host over the wire", () => {
       });
       await pi.settled("disconnected-creator");
       const returning = await server.connectClient();
-      const chat = await returning.host.get(ChatService, {sessionId: "disconnected-creator"}, context);
+      const chat = expectGranted(await returning.host.get(ChatService, {sessionId: "disconnected-creator"}, context), "owner");
       cleanups.push(async () => chat.release());
-      if (chat.variant !== "owner") throw new Error("Expected the owner's chat.");
       expect(turnContents(chat.document.value)).toEqual([firstMessage.contentParts]);
       expect(assistantTexts(chat.document.value)).toEqual(["Finished without the browser."]);
       expect(await pi.sessions.exists({sessionId: "disconnected-creator"})).toBe(true);
@@ -183,7 +186,7 @@ describe("the server host over the wire", () => {
     await sessions.create({id: "released", message: firstMessage, projectPath: pi.defaultProjectRoot}, context);
     await pi.settled("released");
 
-    const first = variantOf(ChatService, await owner.get(ChatService, {sessionId: "released"}, context));
+    const first = ownerOf(ChatService, await owner.get(ChatService, {sessionId: "released"}, context));
     expect(await first.sendMessage({contentParts: [{text: "More", type: "text"}], modelReference: selectedModelReference}, context)).toBeNull();
     first.release();
     // The session's work runs on without a client: its host is kept until release.
@@ -294,26 +297,28 @@ describe("the server host over the wire", () => {
     await waitUntil(() => expect(status.statuses.value.sessions[info.id]).toBeUndefined());
   });
 
-  it("refuses browsers the workers' and the server's variants, and workers anything of another session", async () => {
+  it("refuses browsers the workers' and the server's ticks, and workers anything of another session", async () => {
     const {owner, pi, server, sessions} = await connect();
     await sessions.create({id: "mine", projectPath: pi.defaultProjectRoot}, context);
-    // A browser binds the owner variant; a forged call to the reporting method fails at the server.
+    // A browser is granted the owner tick only: the reporting method is not there, and a forged call is refused.
     const status = await owner.get(SessionStatusService, {}, context);
-    expect(status.variant).toBe("owner");
-    const forged = (status as unknown as {report(report: unknown, ctx: typeof context): Promise<unknown>}).report;
-    await expect(Promise.resolve().then(() => forged({kind: "activity", activity: "running"}, context))).rejects.toBeDefined();
+    expect([...status.granted]).toEqual(expect.arrayContaining(["owner", "statuses"]));
+    expect(status.granted.has("report")).toBe(false);
+    expect(status.report).toBeUndefined();
     status.release();
-    // A browser's chat is the owner variant, never the server's: the workflows' methods are not reachable from it.
+    // A browser's chat is the owner's, never the server's: the workflows' methods are not reachable from it.
     const chat = await owner.get(ChatService, {sessionId: "mine"}, context);
-    expect(chat.variant).toBe("owner");
-    const stopWork = (chat as unknown as {stopWork(ctx: typeof context): Promise<unknown>}).stopWork;
-    await expect(Promise.resolve().then(() => stopWork(context))).rejects.toBeDefined();
+    expect(chat.granted.has("owner")).toBe(true);
+    expect(chat.granted.has("server")).toBe(false);
+    expect(chat.forkSeed).toBeUndefined();
+    expect(chat.seed).toBeUndefined();
     chat.release();
 
     // A session host acts as its worker principal: it reports for its own session, and gets no tab's view.
     const {host} = await server.connectClient({kind: "worker", sessionId: "mine", generation: 0});
     const worker = await host.get(SessionStatusService, {}, context);
-    expect(worker.variant).toBe("worker");
+    expect(worker.granted.has("worker")).toBe(true);
+    expect(worker.statuses).toBeUndefined();
     worker.release();
     await expect(host.get(SessionsService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(ChatService, {sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
@@ -325,8 +330,7 @@ describe("the server host over the wire", () => {
     await pi.sessions.get({sessionId: info.id});
     // A host of this session whose generation is not the running one's, as one replaced since would be.
     const stale = await server.connectClient({kind: "worker", sessionId: info.id, generation: 0});
-    const reporter = await stale.host.get(SessionStatusService, {}, context);
-    if (reporter.variant !== "worker") throw new Error("Expected the worker variant.");
+    const reporter = expectGranted(await stale.host.get(SessionStatusService, {}, context), "worker");
 
     const status = await get(SessionStatusService, {});
     // Chord delivers what a call changed before its answer, so the report's answer means it changed nothing.

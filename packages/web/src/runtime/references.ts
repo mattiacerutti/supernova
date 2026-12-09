@@ -1,12 +1,14 @@
-import type {Contract, Held, RefIn, RefState, Watchable} from "@earendil-works/chord";
+import type {Contract, RefState, Reference, TickName, Watchable} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {NativeWatchable} from "@earendil-works/chord/watch";
+import type {Granted} from "@supernova/contracts/lib/ticks";
 
 const context = BACKGROUND_CONTEXT;
 
 export type HeldRef = {readonly state: NativeWatchable<RefState>; release(): void};
 
-export type OwnerOf<C extends Contract> = RefIn<C, "owner">;
+/** What a browser holds of `C`: a contract with ticks as the owner tick grants it, any other as it is. */
+export type OwnerOf<C extends Contract> = [TickName<C>] extends [never] ? Reference<C> : "owner" extends TickName<C> ? Granted<C, "owner"> : never;
 
 export function follow<T>(source: Watchable<T> | NativeWatchable<T>, listener: (value: T) => void): () => void {
   let stopped = false;
@@ -65,7 +67,8 @@ export function whenLive(ref: HeldRef): Promise<void> {
   });
 }
 
-export function asOwner<C extends Contract>(held: Held<C>): OwnerOf<C> {
-  // The server gives a browser only the owner variant.
+export function asOwner<C extends Contract>(held: Reference<C>): OwnerOf<C> {
+  // The server grants a browser the owner tick. Until a hold first binds, Chord shows every tick's members, so
+  // the owner's are there from the start.
   return held as unknown as OwnerOf<C>;
 }

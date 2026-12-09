@@ -13,6 +13,6 @@ export const settingsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincip
 
     const settings = nativeOf(self, SettingsNative);
 
-    return {variant: "owner", members: {get: method((input) => settings().modelDefaults(input))}};
+    return {get: method((input) => settings().modelDefaults(input))};
   });
 });

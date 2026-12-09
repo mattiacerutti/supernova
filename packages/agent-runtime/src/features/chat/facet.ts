@@ -1,6 +1,6 @@
 import type {Facet} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
-import {defineFacet} from "@earendil-works/chord";
+import {allow, constant, defineFacet, deny} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
@@ -15,7 +15,6 @@ import {Chat} from "@supernova/agent-runtime/features/chat/natives/chat";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/agent-runtime/lib/chord/natives";
-import {expectVariant, forbidden} from "@supernova/agent-runtime/lib/chord/principals";
 import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
 
 interface ContextRead {
@@ -46,7 +45,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
           {
             // Async: a reference the host's close ended rejects instead of throwing.
             report: async (report) => {
-              await expectVariant(status, "worker").report(report, context);
+              await status.report!(report, context);
             },
           },
           context
@@ -81,37 +80,29 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     return {document};
   });
 
-  host.serve(ChatService, (_params, principal, self) => {
-    if (principal.kind !== "owner" && principal.kind !== "server") throw forbidden("Only the owner may use a session's chat.");
+  host.serve(
+    ChatService,
+    (_params, _principal, _admitted, self) => {
+      const store = self.get(ChatState, {});
+      const chat = nativeOf(self, ChatNative);
 
-    const store = self.get(ChatState, {});
-    const chat = nativeOf(self, ChatNative);
-
-    if (principal.kind === "server") {
       return {
-        variant: "server",
-        members: {
-          sendMessage: method((input, ctx) => chat().sendMessage(input, ctx)),
-          forkSeed: method(({turnId}, ctx) => chat().forkSeed(turnId, ctx)),
-          seed: method((seed, ctx) => chat().seed(seed, ctx)),
-          reload: action(() => chat().reload()),
-          abort: action((ctx) => chat().abort(ctx)),
-        },
-      };
-    }
-
-    return {
-      variant: "owner",
-      members: {
-        document: store.document,
-        loadHistory: method((input, ctx) => chat().loadHistory(input, ctx)),
+        document: () => store.document,
         sendMessage: method((input, ctx) => chat().sendMessage(input, ctx)),
+        abort: action((ctx) => chat().abort(ctx)),
+        loadHistory: method((input, ctx) => chat().loadHistory(input, ctx)),
         compact: method((input, ctx) => chat().compact(input, ctx)),
         undoCheckpoint: method((input, ctx) => chat().undoCheckpoint(input, ctx)),
         redoCheckpoint: method((input, ctx) => chat().redoCheckpoint(input, ctx)),
         revertToMessage: method((input, ctx) => chat().revertToMessage(input, ctx)),
-        abort: action((ctx) => chat().abort(ctx)),
-      },
-    };
-  });
+        forkSeed: method(({turnId}, ctx) => chat().forkSeed(turnId, ctx)),
+        seed: method((seed, ctx) => chat().seed(seed, ctx)),
+        reload: action(() => chat().reload()),
+      };
+    },
+    {
+      admit: (_params, principal) =>
+        constant(principal.kind === "owner" || principal.kind === "server" ? allow({granted: [principal.kind]}) : deny("Only the owner may use a session's chat.")),
+    }
+  );
 });

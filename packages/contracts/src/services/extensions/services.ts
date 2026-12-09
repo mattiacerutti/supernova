@@ -8,12 +8,8 @@ export const ExtensionsService = remote("supernova.service.extensions", {
   version: 3,
   params: {},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      methods: {
-        update: method(undefined, nul()),
-      },
-    },
+  methods: {
+    update: method(undefined, nul()),
   },
 });
 

@@ -19,7 +19,7 @@ import type {SettingsData} from "@supernova/agent-runtime/features/settings/lib/
 import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
 import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import type {StatusChange} from "@supernova/agent-runtime/features/sessions/natives/session-status";
@@ -246,15 +246,15 @@ export async function createPiTestRuntime(input?: {
       }
     }
   });
-  const sessionsOwner = expectVariant(await owner.get(SessionsService, {clientId: "tests"}, ctx), "owner");
-  const statusOwner = expectVariant(await owner.get(SessionStatusService, {}, ctx), "owner");
+  const sessionsOwner = await owner.get(SessionsService, {clientId: "tests"}, ctx);
+  const statusOwner = expectGranted(await owner.get(SessionStatusService, {}, ctx), "owner");
 
   // An unknown session's route waits instead of failing, so this checks the catalog first.
   const withChat = async <T>(sessionId: string, call: (chat: ChatOwner) => Promise<T>): Promise<T> => {
     if (!(await store.exists(sessionId))) throw new Error("Session not found.");
     const chat = await owner.get(ChatService, {sessionId}, ctx);
     try {
-      return await call(expectVariant(chat, "owner"));
+      return await call(expectGranted(chat, "owner"));
     } finally {
       chat.release();
     }
@@ -344,7 +344,7 @@ export async function createPiTestRuntime(input?: {
   };
 
   const list = async (projectPath: string, depth = 100): Promise<ListedSession[]> => {
-    const view = expectVariant(await owner.get(SessionsService, {clientId: `list:${crypto.randomUUID()}`}, ctx), "owner");
+    const view = await owner.get(SessionsService, {clientId: `list:${crypto.randomUUID()}`}, ctx);
     try {
       await view.showProject({projectPath, depth}, ctx);
       // The view's state reaches this client after the call's result.
@@ -363,7 +363,7 @@ export async function createPiTestRuntime(input?: {
     if (!(await store.exists(sessionId))) throw new Error("Session not found.");
     const versions: ChatDocument[] = [];
     const board: SessionStatuses[] = [];
-    const chat = expectVariant(await owner.get(ChatService, {sessionId}, ctx), "owner");
+    const chat = expectGranted(await owner.get(ChatService, {sessionId}, ctx), "owner");
     const stopTranscript = await follow(chat.document, (value) => void versions.push(value));
     const stopBoard = await follow(statusOwner.statuses, (value) => void board.push(value));
     return {

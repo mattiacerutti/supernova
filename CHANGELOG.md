@@ -16,6 +16,7 @@ All notable changes to Supernova are documented in this file.
 ### Changed
 
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
+- Changed Supernova to run on Pi 1.9.1.
 
 ### Fixed
 

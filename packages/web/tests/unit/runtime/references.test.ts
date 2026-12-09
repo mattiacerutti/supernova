@@ -1,5 +1,5 @@
 import type {Host, Link} from "@earendil-works/chord";
-import {createHost, defineFacet, defineState, local, memoryLinkPair, method, num, obj, remote, str, unknown} from "@earendil-works/chord";
+import {createHost, defineFacet, defineDocument, local, memoryLinkPair, method, num, obj, remote, str, unknown} from "@earendil-works/chord";
 import {errorUnion, failureOf, TaggedError} from "@supernova/contracts/lib/errors";
 import type {Schema} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
@@ -12,19 +12,15 @@ const Echo = remote("test.echo", {
   version: 1,
   params: {},
   hostAddress: () => ({kind: "server", params: {}, key: "server"}),
-  variants: {
-    owner: {
-      state: {count: num()},
-      methods: {echo: method(unknown() as Schema<Record<string, unknown> | null>, unknown()), bump: method(), refuse: method(str())},
-    },
-  },
+  state: {count: num()},
+  methods: {echo: method(unknown() as Schema<Record<string, unknown> | null>, unknown()), bump: method(), refuse: method(str())},
 });
 
 class Refused extends TaggedError("Refused") {}
 class Other extends TaggedError("Other") {}
 const Declared = errorUnion(Refused, Other);
 
-const Count = defineState("test.count", {schema: obj({count: num()}), version: 1, initial: () => ({count: 0})});
+const Count = defineDocument("test.count", {schema: obj({count: num()}), version: 1, initial: () => ({count: 0})});
 
 const Counter = local("test.counter", {version: 1, params: {}, members: {count: obj({count: num()}), bump: method()}});
 
@@ -36,7 +32,7 @@ async function connect(): Promise<{browser: Host<P>; reconnect: () => void}> {
         name: "test",
         facet: defineFacet<P>((host) => {
           host.serve(Counter, (_params, self) => {
-            const count = self.state(Count);
+            const count = self.document(Count);
             return {
               count,
               bump: async (ctx) => {
@@ -48,16 +44,13 @@ async function connect(): Promise<{browser: Host<P>; reconnect: () => void}> {
           host.serve(Echo, (_params, _principal, self) => {
             const counter = self.get(Counter, {});
             return {
-              variant: "owner",
-              members: {
-                count: self.derive([counter.count], ([value]) => value.count),
-                echo: async (payload) => payload,
-                refuse: async (kind) => {
-                  if (kind === "declared") throw new Refused({message: "Refused here.", cause: new Error("/private/path")});
-                  throw new Error("Plain failure.");
-                },
-                bump: (ctx) => counter.bump(ctx),
+              count: self.derive([counter.count], ([value]) => value.count),
+              echo: async (payload) => payload,
+              refuse: async (kind) => {
+                if (kind === "declared") throw new Refused({message: "Refused here.", cause: new Error("/private/path")});
+                throw new Error("Plain failure.");
               },
+              bump: (ctx) => counter.bump(ctx),
             };
           });
         }),

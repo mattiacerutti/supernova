@@ -37,6 +37,6 @@ export const extensionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrinc
 
     const extensions = self.get(ExtensionsState, {});
 
-    return {variant: "owner", members: {update: action((ctx) => extensions.update(ctx))}};
+    return {update: action((ctx) => extensions.update(ctx))};
   });
 });

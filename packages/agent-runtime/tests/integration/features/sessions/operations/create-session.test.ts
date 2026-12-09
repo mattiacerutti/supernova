@@ -6,9 +6,9 @@ import {join, sep} from "node:path";
 import {promisify} from "node:util";
 import type {CreateSessionPayload} from "@supernova/contracts/services/sessions/procedures";
 import {afterEach, describe, expect, it} from "vitest";
-import type {Reference} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {cleanupTempDirs} from "@tests/support/async";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents} from "@tests/support/test-runtime";
 
@@ -74,7 +74,7 @@ describe("creating a session with its first turn", () => {
     pi.faux.setResponses([fauxAssistantMessage("Hello!")]);
 
     const setupSteps: Array<string | null> = [];
-    const watch = (await pi.server.client.get(SessionStatusService, {}, BACKGROUND_CONTEXT)) as Extract<Reference<typeof SessionStatusService>, {readonly variant: "owner"}>;
+    const watch = expectGranted(await pi.server.client.get(SessionStatusService, {}, BACKGROUND_CONTEXT), "owner");
     const watching = await watch.statuses.watch(BACKGROUND_CONTEXT);
     watching.start(async (call) => {
       if (call.kind !== "value") return;

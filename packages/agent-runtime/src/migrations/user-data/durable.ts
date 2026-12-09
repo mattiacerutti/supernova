@@ -1,7 +1,7 @@
 // p2's procedure (apps/p2/scripts/migrate-durable.ts). SQLite storage keeps no commit log, so the records are replayed
 // as commits in seq order: seqs are renumbered but keep their order, and ids stay.
 import {DatabaseSync} from "node:sqlite";
-import type {ChordStore, Store} from "@earendil-works/chord";
+import type {ChordStore} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import type {
   ConversationRecord,
@@ -39,7 +39,7 @@ const PAGE = 500;
 type Row = Record<string, string | number | null>;
 type StoredTask = TaskRecord<unknown, unknown, unknown> & {readonly id: TaskId};
 
-export async function convertDurable(oldPath: string, storage: Storage, store: Store, context: Context): Promise<{readonly seqs: SeqMap; readonly counts: DurableCounts}> {
+export async function convertDurable(oldPath: string, storage: Storage, store: ChordStore, context: Context): Promise<{readonly seqs: SeqMap; readonly counts: DurableCounts}> {
   const db = new DatabaseSync(oldPath, {readOnly: true});
   try {
     const records = <T>(sql: string): T[] => (db.prepare(sql).all() as Row[]).map((row) => JSON.parse(String(row.record)) as T);
@@ -68,7 +68,7 @@ export async function convertDurable(oldPath: string, storage: Storage, store: S
     for (const row of documents) replayDocument(row, revisions.get(Number(row.id)) ?? [], at);
     const meta = db.prepare("SELECT next_id FROM durable_metadata WHERE singleton = 1").get() as Row | undefined;
     // Ids Durable minted ahead stay taken: the allocator continues past the old next id.
-    (store as ChordStore).ids.raise(Number(meta?.next_id ?? 2) - 1);
+    store.ids.raise(Number(meta?.next_id ?? 2) - 1);
     const seqs = new Map<number, number>();
     const order = [...bySeq.keys()].sort((a, b) => a - b);
     const batches: {old: number | undefined; writes: StorageWrite[]}[] = [{old: undefined, writes: first}, ...order.map((old) => ({old, writes: bySeq.get(old)!}))];
@@ -82,7 +82,8 @@ export async function convertDurable(oldPath: string, storage: Storage, store: S
         },
         context
       );
-      if (result.stored !== chunk.length) throw new Error("The store refused a replayed commit", {cause: result.refused});
+      if (result.kind === "refused" || result.stored !== chunk.length)
+        throw new Error("The store refused a replayed commit", {cause: result.kind === "refused" ? result.refused : undefined});
     }
     return {
       seqs,

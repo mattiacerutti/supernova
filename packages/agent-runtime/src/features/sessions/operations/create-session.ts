@@ -6,7 +6,7 @@ import type {SessionWorktree} from "@supernova/contracts/services/sessions/schem
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
 import {releaseSession} from "@supernova/agent-runtime/features/sessions/operations/release-session";
 import {createWorktree, removeWorktree} from "@supernova/agent-runtime/features/sessions/lib/worktrees";
-import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
 
 export async function createSession(payload: CreateSessionPayload, deps: OperationDeps, ctx: Ctx): Promise<void> {
@@ -34,7 +34,7 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
     undos.push(() => releaseSession({sessionId: id, projectRoot: worktree?.path ?? projectPath}, deps));
 
     try {
-      const chat = expectVariant(await ctx.get(ChatService, {sessionId: id}), "server");
+      const chat = expectGranted(await ctx.get(ChatService, {sessionId: id}), "server");
       if (message) await chat.sendMessage(message, ctx);
     } catch (cause) {
       throw new CreateSessionError({cause, message: errorMessage(cause, "Failed to start the session.")});

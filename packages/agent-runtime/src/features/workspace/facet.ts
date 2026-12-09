@@ -54,18 +54,15 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
     const workspace = new Workspace();
 
     return {
-      variant: "owner",
-      members: {
-        terminals: terminals.list,
-        openTerminal: method((input, ctx) => terminals.open(input, ctx)),
-        closeTerminal: method((input, ctx) => terminals.close(input, ctx)),
-        listBranches: method((input) => workspace.listBranches(input)),
-        getChanges: method((input) => workspace.getChanges(input)),
-        getDiffContents: method((input) => workspace.getDiffContents(input)),
-        listRepositories: method((input) => workspace.listRepositories(input)),
-        listFiles: method((input) => workspace.listFiles(input)),
-        readFile: method((input) => workspace.readFile(input)),
-      },
+      terminals: terminals.list,
+      openTerminal: method((input, ctx) => terminals.open(input, ctx)),
+      closeTerminal: method((input, ctx) => terminals.close(input, ctx)),
+      listBranches: method((input) => workspace.listBranches(input)),
+      getChanges: method((input) => workspace.getChanges(input)),
+      getDiffContents: method((input) => workspace.getDiffContents(input)),
+      listRepositories: method((input) => workspace.listRepositories(input)),
+      listFiles: method((input) => workspace.listFiles(input)),
+      readFile: method((input) => workspace.readFile(input)),
     };
   });
 }
@@ -89,12 +86,9 @@ function serveTerminalService(host: FacetHost<RuntimePrincipal>): void {
     );
 
     return {
-      variant: "owner",
-      members: {
-        channel: action(() => ({token: terminals().grant(terminalId, viewers.value)})),
-        resize: method((input) => terminals().resize(terminalId, input)),
-        theme: method((input) => terminals().setTheme(terminalId, input)),
-      },
+      channel: action(() => ({token: terminals().grant(terminalId, viewers.value)})),
+      resize: method((input) => terminals().resize(terminalId, input)),
+      theme: method((input) => terminals().setTheme(terminalId, input)),
     };
   });
 }

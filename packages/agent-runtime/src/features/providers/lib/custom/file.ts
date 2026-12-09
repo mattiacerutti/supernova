@@ -1,4 +1,4 @@
-// models.json's schema, borrowed from Pi's (packages/coding-agent/src/core/model-config.ts at v1.5.1)
+// models.json's schema, borrowed from Pi's (packages/coding-agent/src/core/model-config.ts at v1.9.1)
 
 import {readFile} from "node:fs/promises";
 import type {Static} from "@earendil-works/pi-schema";
@@ -24,7 +24,10 @@ const SamplingParamsByThinkingLevelSchema = obj(
 );
 const HeadersSchema = map(str());
 // An override's cost: every rate optional.
-const PartialModelCostSchema = obj({input: opt(num()), output: opt(num()), cacheRead: opt(num()), cacheWrite: opt(num()), tiers: opt(arr(unknown()))}, {open: true});
+const PartialModelCostSchema = obj(
+  {input: opt(num()), output: opt(num()), cacheRead: opt(num()), cacheWrite: opt(num()), imageOutput: opt(num()), tiers: opt(arr(unknown()))},
+  {open: true}
+);
 const positive = () => num({exclusiveMinimum: 0});
 
 const ModelDefinitionSchema = obj(

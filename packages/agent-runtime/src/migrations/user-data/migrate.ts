@@ -6,8 +6,8 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {isDeepStrictEqual} from "node:util";
-import type {Columns, Store, Table, TableDefinition, Tx} from "@earendil-works/chord";
-import {createHost, defineFacet, defineState, local, map, query, str} from "@earendil-works/chord";
+import type {Columns, ChordStore, Table, TableDefinition, Tx} from "@earendil-works/chord";
+import {createHost, defineFacet, defineDocument, local, map, query, str} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {Credential} from "@earendil-works/pi-ai";
 import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -51,16 +51,16 @@ type Moved = {readonly kind: "migrated"; readonly count: number} | {readonly kin
 
 // Once nothing failed: later starts skip the scan.
 // When each migration finished, by name; later starts skip what is here.
-const CompletedDoc = defineState("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
+const CompletedDoc = defineDocument("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
 const MigrationsData = local("supernova.data.migrations", {version: 1, params: {}, members: {}});
 const USER_DATA = "user-data";
 
 /** Reads, then optionally changes, the completed migrations, on a host of `store` of its own. */
-async function withCompleted<T>(store: Store, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
+async function withCompleted<T>(store: ChordStore, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
   let outcome: {readonly ok: true; readonly value: T} | {readonly ok: false; readonly error: unknown} | undefined;
   const facet = defineFacet<RuntimePrincipal>((host) =>
     host.serve(MigrationsData, (_params, self) => {
-      const doc = self.state(CompletedDoc);
+      const doc = self.document(CompletedDoc);
       self.open(
         async () => {
           try {
@@ -93,7 +93,7 @@ type Run = <R>(fn: (tx: Tx) => R | Promise<R>) => Promise<R>;
 
 /** Rows are written under `owner`, the server object's type name, so that object finds them once the server starts. */
 async function withTable<C extends Columns, K extends readonly string[], T>(
-  store: Store,
+  store: ChordStore,
   owner: string,
   definition: TableDefinition<C, K>,
   fn: (table: Table<C, K>, run: Run) => Promise<T>
@@ -188,7 +188,7 @@ function readOldCredentials(path: string): Map<string, Credential> {
 
 /** A table that already holds rows is a finished move from an earlier start. */
 async function moveRows<C extends Columns, K extends readonly string[], R>(
-  store: Store,
+  store: ChordStore,
   owner: string,
   definition: TableDefinition<C, K>,
   rows: readonly R[],
@@ -264,7 +264,7 @@ function sessionIds(oldRoot: string): string[] {
 }
 
 /** `serverStore` must have no host open: the migration is its only writer. `dryRun` changes nothing in `root`. */
-export async function migrateUserData(input: {readonly root: string; readonly serverStore: Store; readonly dryRun?: boolean}): Promise<MigrationSummary | undefined> {
+export async function migrateUserData(input: {readonly root: string; readonly serverStore: ChordStore; readonly dryRun?: boolean}): Promise<MigrationSummary | undefined> {
   const {root, serverStore} = input;
   const dryRun = input.dryRun ?? false;
   const oldRoot = join(root, OLD_FOLDER);

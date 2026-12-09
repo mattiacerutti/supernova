@@ -1,6 +1,6 @@
 import type {Facet, Host, Self, Watchable} from "@earendil-works/chord";
 import type {Draft} from "@earendil-works/chord/delta";
-import {createHost, memoryLinkPair} from "@earendil-works/chord";
+import {allow, constant, createHost, memoryLinkPair} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ServerHost, SessionHost} from "@supernova/contracts/lib/protocol";
@@ -44,6 +44,9 @@ export class Published<T> {
     return (self.derive as (sources: readonly unknown[], compute: (values: readonly [T]) => T) => Watchable<T>)([writable], ([value]) => value);
   }
 }
+
+/** `host.serve`'s options for a contract with an owner tick: the browser is granted it, as the server grants it. */
+export const ownerTick = {admit: () => constant(allow({granted: ["owner" as const]}))};
 
 export function testRuntimeClient(input: {readonly server: Facet<RuntimePrincipal>; readonly session: (sessionId: string) => Facet<RuntimePrincipal>}): {
   readonly client: RuntimeClient;

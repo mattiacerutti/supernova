@@ -35,22 +35,18 @@ export const WorkspaceService = remote("supernova.service.workspace", {
   version: 4,
   params: {},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      state: {
-        terminals: json<TerminalList>(),
-      },
-      methods: {
-        openTerminal: method(TerminalOpenPayload, json<TerminalOpenResult>()),
-        closeTerminal: method(TerminalClosePayload, nul()),
-        listBranches: method(WorkspaceBranchesListPayload, json<WorkspaceBranchesListResult>()),
-        getChanges: method(WorkspaceChangesGetPayload, json<WorkspaceChangesGetResult>()),
-        getDiffContents: method(WorkspaceDiffContentsGetPayload, json<WorkspaceDiffContentsGetResult>()),
-        listRepositories: method(WorkspaceRepositoriesListPayload, json<WorkspaceRepositoriesListResult>()),
-        listFiles: method(WorkspaceFilesListPayload, json<WorkspaceFilesListResult>()),
-        readFile: method(WorkspaceFileReadPayload, json<WorkspaceFileReadResult>()),
-      },
-    },
+  state: {
+    terminals: json<TerminalList>(),
+  },
+  methods: {
+    openTerminal: method(TerminalOpenPayload, json<TerminalOpenResult>()),
+    closeTerminal: method(TerminalClosePayload, nul()),
+    listBranches: method(WorkspaceBranchesListPayload, json<WorkspaceBranchesListResult>()),
+    getChanges: method(WorkspaceChangesGetPayload, json<WorkspaceChangesGetResult>()),
+    getDiffContents: method(WorkspaceDiffContentsGetPayload, json<WorkspaceDiffContentsGetResult>()),
+    listRepositories: method(WorkspaceRepositoriesListPayload, json<WorkspaceRepositoriesListResult>()),
+    listFiles: method(WorkspaceFilesListPayload, json<WorkspaceFilesListResult>()),
+    readFile: method(WorkspaceFileReadPayload, json<WorkspaceFileReadResult>()),
   },
 });
 
@@ -70,14 +66,10 @@ export const TerminalService = remote("supernova.service.terminal", {
   version: 4,
   params: {terminalId: str()},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      methods: {
-        channel: method(undefined, json<TerminalChannelResult>()),
-        resize: method(TerminalResizePayload, nul()),
-        theme: method(TerminalThemePayload, nul()),
-      },
-    },
+  methods: {
+    channel: method(undefined, json<TerminalChannelResult>()),
+    resize: method(TerminalResizePayload, nul()),
+    theme: method(TerminalThemePayload, nul()),
   },
 });
 

@@ -1,5 +1,5 @@
 import {join} from "node:path";
-import type {Store} from "@earendil-works/chord";
+import type {ChordStore} from "@earendil-works/chord";
 import {openStore, sqliteBackend} from "@earendil-works/chord";
 import {privateDirectory, privateStore} from "@earendil-works/chord/app/files";
 import type {Context} from "@earendil-works/chord/context";
@@ -11,13 +11,13 @@ export const STORE_FILE = "store.sqlite";
 export const DURABLE_OWNER = "supernova.data.conversations";
 
 /** Private (0700 and 0600): the server's store holds credentials. */
-export async function openHostStore(dir: string, context: Context): Promise<Store> {
+export async function openHostStore(dir: string, context: Context): Promise<ChordStore> {
   await privateDirectory(dir);
   const path = join(dir, STORE_FILE);
   await privateStore(path);
   return openStore(sqliteBackend(await openNodeSqliteDatabase(path)), context);
 }
 
-export function durableStorage(store: Store, context: Context): Promise<StoreStorage> {
+export function durableStorage(store: ChordStore, context: Context): Promise<StoreStorage> {
   return StoreStorage.open(store, DURABLE_OWNER, context);
 }

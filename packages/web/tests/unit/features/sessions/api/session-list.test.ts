@@ -23,38 +23,35 @@ function fakeList(sessions: Record<string, readonly ListedSession[]>) {
   const {client, close} = testRuntimeClient({
     server: defineFacet<RuntimePrincipal>((host) => {
       host.serve(SessionsService, (_params, _principal, self) => ({
-        variant: "owner",
-        members: {
-          view: list.member(self),
-          showProject: async ({depth, projectPath}) => {
-            calls.push(`show ${projectPath} ${depth}`);
-            list.change((draft) => void (draft.projects[projectPath] = window(projectPath, depth)));
-            return ok;
-          },
-          hideProject: async ({projectPath}) => {
-            calls.push(`hide ${projectPath}`);
-            list.change((draft) => void delete draft.projects[projectPath]);
-            return ok;
-          },
-          loadMore: async ({by, projectPath}) => {
-            calls.push(`more ${projectPath} ${by}`);
-            list.change((draft) => {
-              const current = draft.projects[projectPath];
-              if (current) draft.projects[projectPath] = window(projectPath, current.depth + by);
-            });
-            return ok;
-          },
-          openSession: unused,
-          closeSession: unused,
-          create: unused,
-          fork: async () => listed("fork", "a"),
-          rename: unused,
-          pin: unused,
-          archive: async ({projectPath, sessionId}) => ({projectPath, sessionId}),
-          search: async () => ({sessions: [], nextCursor: null}),
-          listModels: async () => [],
-          listComposerSuggestions: async () => ({items: []}),
+        view: list.member(self),
+        showProject: async ({depth, projectPath}) => {
+          calls.push(`show ${projectPath} ${depth}`);
+          list.change((draft) => void (draft.projects[projectPath] = window(projectPath, depth)));
+          return ok;
         },
+        hideProject: async ({projectPath}) => {
+          calls.push(`hide ${projectPath}`);
+          list.change((draft) => void delete draft.projects[projectPath]);
+          return ok;
+        },
+        loadMore: async ({by, projectPath}) => {
+          calls.push(`more ${projectPath} ${by}`);
+          list.change((draft) => {
+            const current = draft.projects[projectPath];
+            if (current) draft.projects[projectPath] = window(projectPath, current.depth + by);
+          });
+          return ok;
+        },
+        openSession: unused,
+        closeSession: unused,
+        create: unused,
+        fork: async () => listed("fork", "a"),
+        rename: unused,
+        pin: unused,
+        archive: async ({projectPath, sessionId}) => ({projectPath, sessionId}),
+        search: async () => ({sessions: [], nextCursor: null}),
+        listModels: async () => [],
+        listComposerSuggestions: async () => ({items: []}),
       }));
     }),
     session: () => defineFacet<RuntimePrincipal>(() => undefined),

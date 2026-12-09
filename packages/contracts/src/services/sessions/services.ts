@@ -48,25 +48,21 @@ export const SessionsService = remote("supernova.service.sessions", {
   version: 7,
   params: {clientId: str()},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      state: {view: json<SessionsView>()},
-      methods: {
-        showProject: method(ShowProjectPayload, nul()),
-        hideProject: method(HideProjectPayload, nul()),
-        loadMore: method(LoadMoreProjectPayload, nul()),
-        openSession: method(OpenSessionPayload, nul()),
-        closeSession: method(undefined, nul()),
-        create: method(CreateSessionPayload, nul()),
-        fork: method(ForkSessionPayload, json<ListedSession>()),
-        rename: method(RenameSessionPayload, nul()),
-        pin: method(PinSessionPayload, nul()),
-        archive: method(ArchiveSessionPayload, json<ArchiveSessionResult>()),
-        search: method(SearchSessionsPayload, json<SearchSessionsResult>()),
-        listModels: method(ListModelsPayload, json<ListModelsResult>()),
-        listComposerSuggestions: method(ListComposerSuggestionsPayload, json<ListComposerSuggestionsResult>()),
-      },
-    },
+  state: {view: json<SessionsView>()},
+  methods: {
+    showProject: method(ShowProjectPayload, nul()),
+    hideProject: method(HideProjectPayload, nul()),
+    loadMore: method(LoadMoreProjectPayload, nul()),
+    openSession: method(OpenSessionPayload, nul()),
+    closeSession: method(undefined, nul()),
+    create: method(CreateSessionPayload, nul()),
+    fork: method(ForkSessionPayload, json<ListedSession>()),
+    rename: method(RenameSessionPayload, nul()),
+    pin: method(PinSessionPayload, nul()),
+    archive: method(ArchiveSessionPayload, json<ArchiveSessionResult>()),
+    search: method(SearchSessionsPayload, json<SearchSessionsResult>()),
+    listModels: method(ListModelsPayload, json<ListModelsResult>()),
+    listComposerSuggestions: method(ListComposerSuggestionsPayload, json<ListComposerSuggestionsResult>()),
   },
 });
 
@@ -92,12 +88,10 @@ export const SessionStatusService = remote("supernova.service.session-status", {
   version: 5,
   params: {},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      state: {statuses: json<SessionStatuses>()},
-    },
-    worker: {
-      methods: {report: method(SessionReport, nul())},
-    },
+  state: {statuses: json<SessionStatuses>()},
+  methods: {report: method(SessionReport, nul())},
+  ticks: {
+    owner: {gives: ["statuses"]},
+    worker: {gives: ["report"]},
   },
 });

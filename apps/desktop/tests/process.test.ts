@@ -37,7 +37,6 @@ test("Electron's Node mode starts and stops the bundled headless API", async () 
       client.connect(webSocketLink(socket as unknown as WebSocketLike), {principal: {kind: "server"}}, context);
       await client.load([], context);
       const configuration = await client.get(ConfigurationService, {}, context);
-      if (configuration.variant !== "owner") throw new Error("The owner's configuration variant did not bind.");
       expect(await configuration.get({}, context)).toMatchObject({modelDefaults: {}});
       await server.close();
       await closed;

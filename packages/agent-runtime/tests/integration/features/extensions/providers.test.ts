@@ -66,7 +66,6 @@ describe("providers from Pi extensions", () => {
     const pi = await runtime();
 
     const sessions = await pi.server.client.get(SessionsService, {clientId: "extension-models"}, context);
-    if (sessions.variant !== "owner") throw new Error("The owner's variant did not bind.");
     const models = await sessions.listModels({projectPath: pi.defaultProjectRoot}, context);
     expect(models).toEqual(expect.arrayContaining([expect.objectContaining({id: "acme-1", providerId: "acme-ext", providerName: "Acme (extension)"})]));
 
@@ -83,11 +82,9 @@ describe("providers from Pi extensions", () => {
   it("offers the extension's OAuth login and stores its credential in the server's store", async () => {
     const pi = await runtime();
     const sessions = await pi.server.client.get(SessionsService, {clientId: "extension-login"}, context);
-    if (sessions.variant !== "owner") throw new Error("The owner's variant did not bind.");
     await sessions.listModels({projectPath: pi.defaultProjectRoot}, context);
 
     const providers = await pi.server.client.get(ProvidersService, {}, context);
-    if (providers.variant !== "owner") throw new Error("The owner's variant did not bind.");
     cleanups.push(async () => providers.release());
     await waitUntil(() => expect(providers.providers.value.map((provider) => provider.id)).toContain("acme-ext"));
     const {attemptId} = await providers.start({providerId: "acme-ext", authType: "oauth"}, context);
@@ -111,7 +108,6 @@ describe("updating Pi extensions", () => {
     try {
       const sessions = await pi.server.client.get(SessionsService, {clientId: "update"}, context);
       const extensions = await pi.server.client.get(ExtensionsService, {}, context);
-      if (sessions.variant !== "owner" || extensions.variant !== "owner") throw new Error("The owner's variants did not bind.");
       const providerName = async () => (await sessions.listModels({projectPath: pi.defaultProjectRoot}, context)).find((model) => model.providerId === "versioned")?.providerName;
 
       expect(await providerName()).toBe("Version 1");

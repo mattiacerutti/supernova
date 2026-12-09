@@ -12,12 +12,9 @@ export const foldersFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipa
     const folders = new Folders();
 
     return {
-      variant: "owner",
-      members: {
-        create: method((input) => folders.create(input)),
-        listSuggestions: method((input) => folders.listSuggestions(input)),
-        listFiles: method((input) => folders.listFiles(input)),
-      },
+      create: method((input) => folders.create(input)),
+      listSuggestions: method((input) => folders.listSuggestions(input)),
+      listFiles: method((input) => folders.listFiles(input)),
     };
   });
 });

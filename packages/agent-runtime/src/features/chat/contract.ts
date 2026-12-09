@@ -1,4 +1,4 @@
-import type {Store} from "@earendil-works/chord";
+import type {ChordStore} from "@earendil-works/chord";
 import {local} from "@earendil-works/chord";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import {json} from "@supernova/contracts/lib/protocol";
@@ -28,4 +28,4 @@ export interface ChatRuntime {
 
 export const ChatRuntimeNative = nativeRegistry<ChatRuntime>("supernova.native.chat-runtime");
 
-export const SessionStoreNative = nativeRegistry<Store>("supernova.native.session-store");
+export const SessionStoreNative = nativeRegistry<ChordStore>("supernova.native.session-store");
