@@ -2,45 +2,38 @@ import {existsSync, mkdtempSync, renameSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it} from "vitest";
-import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
-import {createModels} from "@earendil-works/pi-ai/models";
-import type {Conversation, JsonObject} from "@earendil-works/pi-durable";
-import {createRegistry, defineDoc, Harness} from "@earendil-works/pi-durable";
-import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
-import {migrateToTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
+import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
+import {OldSessionFile} from "@tests/support/old-session-file";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel, turnContents, undoneContents} from "@tests/support/test-runtime";
 
 const SESSION_ID = "old-session";
+const AGENT = {model: {provider: selectedPiModel.provider, modelId: selectedPiModel.id}};
 
-/** Version 1: each turn a `pi.user` entry with a record in the state holding what the user wrote; undo moved `leaf`. */
-const VersionOneState = defineDoc<JsonObject>({kind: "supernova.session", version: 1, scope: "session", initial: () => ({branch: 1, turns: {}}), checkpointWhen: () => true});
-const ctx = BACKGROUND_CONTEXT;
-
-async function writeVersionOne(path: string, build: (harness: Harness, root: Conversation) => Promise<JsonObject>): Promise<void> {
-  const harness = await Harness.open(await openNodeSqliteStorage(path), {models: createModels(), registry: createRegistry()}, ctx);
-  try {
-    const root = await harness.root(ctx, {agent: {model: {provider: selectedPiModel.provider, modelId: selectedPiModel.id}}});
-    const state = await build(harness, root);
-    await harness.commit(async (tx) => void Object.assign(await tx.doc(VersionOneState), state), ctx);
-  } finally {
-    await harness.close(ctx);
-  }
+/**
+ * A 0.7.0 file (pi-durable 1.2.0): each turn a `pi.user` entry with a record in the version 1 state holding what the user
+ * wrote; undo moved `leaf`. `build` writes the conversations and returns the state.
+ */
+function writeVersionOne(path: string, build: (file: OldSessionFile, root: number) => object): void {
+  const file = new OldSessionFile(path, 1);
+  const root = file.conversation();
+  file.document("pi.agent", {kind: "conversation", conversationId: root}, AGENT, {history: "rewindable"});
+  // As 0.7.0 wrote it: a first base, then the state the session ended in as a delta that replaces it.
+  const state = file.document("supernova.session", {kind: "session"}, {branch: root, turns: {}});
+  file.change(state, "delta", 1, [["r", build(file, root)]]);
+  file.close();
 }
 
-async function appendTurns(conversation: Conversation, texts: readonly string[]): Promise<number[]> {
-  const ids: number[] = [];
-  await conversation.commit(async (tx) => {
-    for (const text of texts) {
-      ids.push((await tx.appendEntry(conversation.id, {kind: "pi.user", model: [{role: "user", content: text, timestamp: 0}]})).id);
-      await tx.appendEntry(conversation.id, {kind: "pi.assistant", model: [fauxAssistantMessage(`Answer to ${text}`)]});
-    }
-  }, ctx);
-  return ids;
+function appendTurns(file: OldSessionFile, conversation: number, texts: readonly string[]): number[] {
+  return texts.map((text) => {
+    const id = file.entry(conversation, {role: "user", text});
+    file.entry(conversation, {role: "assistant", text: `Answer to ${text}`});
+    return id;
+  });
 }
 
-function turnRecords(sessionId: string, entries: Readonly<Record<number, string>>): JsonObject {
+function turnRecords(sessionId: string, entries: Readonly<Record<number, string>>): object {
   const boundary = {checkpointId: "c", sessionId, status: "disabled"};
   return Object.fromEntries(Object.entries(entries).map(([id, text]) => [id, {contentParts: [{type: "text", text}], capture: false, before: boundary, after: boundary}]));
 }
@@ -59,7 +52,7 @@ describe("a version 1 session file", () => {
     const root = mkdtempSync(join(tmpdir(), "supernova-turn-entries-"));
     const projectPath = mkdtempSync(join(tmpdir(), "supernova-turn-entries-project-")).split(sep).join("/");
     tempDirs.push(root, projectPath);
-    await writeVersionOne(oldSessionFile(root, SESSION_ID), build);
+    writeVersionOne(oldSessionFile(root, SESSION_ID), build);
     // Main's rewrite renamed the file aside first; a crash before the second rename left only that one.
     if (options?.crashedRewrite) renameSync(oldSessionFile(root, SESSION_ID), join(oldFolder(root), "sessions", SESSION_ID, "session.pre-migration.sqlite"));
     const now = new Date().toISOString();
@@ -71,11 +64,11 @@ describe("a version 1 session file", () => {
 
   it("keeps only the branch's turns, though the state still has another one's, and keeps the old file", async () => {
     // A send after undoing every turn started a new branch, and left the old one's turn record behind.
-    const {pi, root, session} = await opened(async (harness, root) => {
-      const [first] = await appendTurns(root, ["Remember the number 2"]);
-      const restarted = await harness.createConversation({ownership: {kind: "ownerless"}}, ctx);
-      const [second, third] = await appendTurns(restarted, ["What was the number?", "hello"]);
-      return {branch: restarted.id, turns: turnRecords(SESSION_ID, {[first!]: "Remember the number 2", [second!]: "What was the number?", [third!]: "hello"})};
+    const {pi, root, session} = await opened((file, root) => {
+      const [first] = appendTurns(file, root, ["Remember the number 2"]);
+      const restarted = file.conversation();
+      const [second, third] = appendTurns(file, restarted, ["What was the number?", "hello"]);
+      return {branch: restarted, turns: turnRecords(SESSION_ID, {[first!]: "Remember the number 2", [second!]: "What was the number?", [third!]: "hello"})};
     });
 
     expect(turnContents(session)).toEqual([[{type: "text", text: "What was the number?"}], [{type: "text", text: "hello"}]]);
@@ -91,9 +84,9 @@ describe("a version 1 session file", () => {
   });
 
   it("keeps the undone turns after the undo point, and redo brings them back", async () => {
-    const {pi, session} = await opened(async (_harness, root) => {
-      const ids = await appendTurns(root, ["One", "Two", "Three"]);
-      return {branch: root.id, leaf: ids[0]! + 1, turns: turnRecords(SESSION_ID, {[ids[0]!]: "One", [ids[1]!]: "Two", [ids[2]!]: "Three"})};
+    const {pi, session} = await opened((file, root) => {
+      const ids = appendTurns(file, root, ["One", "Two", "Three"]);
+      return {branch: root, leaf: ids[0]! + 1, turns: turnRecords(SESSION_ID, {[ids[0]!]: "One", [ids[1]!]: "Two", [ids[2]!]: "Three"})};
     });
 
     expect(turnContents(session)).toEqual([[{type: "text", text: "One"}]]);
@@ -112,9 +105,9 @@ describe("a version 1 session file", () => {
   });
 
   it("keeps every turn undone when nothing was shown, and the next message starts over with the session's model", async () => {
-    const {pi, session} = await opened(async (_harness, root) => {
-      const ids = await appendTurns(root, ["One", "Two"]);
-      return {branch: root.id, leaf: null, turns: turnRecords(SESSION_ID, {[ids[0]!]: "One", [ids[1]!]: "Two"})};
+    const {pi, session} = await opened((file, root) => {
+      const ids = appendTurns(file, root, ["One", "Two"]);
+      return {branch: root, leaf: null, turns: turnRecords(SESSION_ID, {[ids[0]!]: "One", [ids[1]!]: "Two"})};
     });
 
     expect(turnContents(session)).toEqual([]);
@@ -131,16 +124,19 @@ describe("a version 1 session file", () => {
     const root = mkdtempSync(join(tmpdir(), "supernova-mixed-"));
     const projectPath = mkdtempSync(join(tmpdir(), "supernova-mixed-project-")).split(sep).join("/");
     tempDirs.push(root, projectPath);
-    await writeVersionOne(oldSessionFile(root, "version-one"), async (_harness, conversation) => {
-      const [id] = await appendTurns(conversation, ["Old format"]);
-      return {branch: conversation.id, turns: turnRecords("version-one", {[id!]: "Old format"})};
+    writeVersionOne(oldSessionFile(root, "version-one"), (file, conversation) => {
+      const [id] = appendTurns(file, conversation, ["Old format"]);
+      return {branch: conversation, turns: turnRecords("version-one", {[id!]: "Old format"})};
     });
-    // Opened once on main: rewritten in place, its version 1 file kept beside it.
-    await writeVersionOne(oldSessionFile(root, "version-two"), async (_harness, conversation) => {
-      const [id] = await appendTurns(conversation, ["Rewritten on main"]);
-      return {branch: conversation.id, turns: turnRecords("version-two", {[id!]: "Rewritten on main"})};
-    });
-    await migrateToTurnEntries(oldSessionFile(root, "version-two"), ctx);
+    // A file 0.8.0 had already rewritten (pi-durable 1.5.1): version 2 state, each turn a `supernova.user` entry.
+    const rewritten = new OldSessionFile(oldSessionFile(root, "version-two"), 2);
+    const conversation = rewritten.conversation();
+    rewritten.document("pi.agent", {kind: "conversation", conversationId: conversation}, AGENT, {history: "rewindable"});
+    const text = "Rewritten on main";
+    rewritten.entry(conversation, {role: "user", text}, {kind: USER_ENTRY_KIND, data: {contentParts: [{type: "text", text}], turnIndex: 0}});
+    rewritten.entry(conversation, {role: "assistant", text: `Answer to ${text}`});
+    rewritten.document("supernova.session", {kind: "session"}, {conversation, forks: {}, checkpoints: {}}, {version: 2});
+    rewritten.close();
     const now = new Date().toISOString();
     writeOldCatalog(root, [
       {id: "version-one", projectPath, pinned: false, createdAt: now, updatedAt: now},
@@ -156,9 +152,9 @@ describe("a version 1 session file", () => {
 
   it("moves a session a crash on main left as only its pre-migration file", async () => {
     const {pi, root} = await opened(
-      async (_harness, conversation) => {
-        const [id] = await appendTurns(conversation, ["Survived the crash"]);
-        return {branch: conversation.id, turns: turnRecords(SESSION_ID, {[id!]: "Survived the crash"})};
+      (file, conversation) => {
+        const [id] = appendTurns(file, conversation, ["Survived the crash"]);
+        return {branch: conversation, turns: turnRecords(SESSION_ID, {[id!]: "Survived the crash"})};
       },
       {crashedRewrite: true}
     );
