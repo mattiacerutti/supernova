@@ -8,14 +8,10 @@ export const FoldersService = remote("supernova.service.folders", {
   version: 4,
   params: {},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      methods: {
-        create: method(FolderCreatePayload, json<FolderCreateResult>()),
-        listSuggestions: method(FolderSuggestionsListPayload, json<FolderSuggestionsListResult>()),
-        listFiles: method(FolderFilesListPayload, json<FolderFilesListResult>()),
-      },
-    },
+  methods: {
+    create: method(FolderCreatePayload, json<FolderCreateResult>()),
+    listSuggestions: method(FolderSuggestionsListPayload, json<FolderSuggestionsListResult>()),
+    listFiles: method(FolderFilesListPayload, json<FolderFilesListResult>()),
   },
 });
 

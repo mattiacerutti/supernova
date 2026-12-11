@@ -30,7 +30,6 @@ describe("Terminals", () => {
 
   const hold = async (id: string) => {
     const held = await client.get(TerminalService, {terminalId: id}, context);
-    if (held.variant !== "owner") throw new Error("The owner's terminal variant did not bind.");
     holds.push(held);
     return held;
   };
@@ -73,7 +72,6 @@ describe("Terminals", () => {
     client.connect(up, {principal: {kind: "server"}}, context);
     await client.load([], context);
     const held = await client.get(WorkspaceService, {}, context);
-    if (held.variant !== "owner") throw new Error("The owner's workspace variant did not bind.");
     workspaceOwner = held;
     closeHosts = async () => {
       for (const held of holds.splice(0)) held.release();

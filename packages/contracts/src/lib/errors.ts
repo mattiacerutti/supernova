@@ -29,8 +29,9 @@ export function errorUnion<const M extends readonly DeclaredErrors[]>(...members
   };
 }
 
-type MethodsOf<C extends Contract> =
-  Reference<C> extends infer R ? (R extends unknown ? {[K in keyof R]: R[K] extends (...args: never[]) => Promise<unknown> ? K : never}[keyof R] & string : never) : never;
+// A tick's methods are optional on a reference: `-?` keeps them.
+type MethodsOf<C extends Contract> = {[K in keyof Reference<C>]-?: NonNullable<Reference<C>[K]> extends (...args: never[]) => Promise<unknown> ? K : never}[keyof Reference<C>] &
+  string;
 
 /** What each method may fail with besides `internal`. */
 export type Errors<C extends Contract> = Partial<Record<Exclude<MethodsOf<C>, "retry" | "release">, DeclaredErrors>>;

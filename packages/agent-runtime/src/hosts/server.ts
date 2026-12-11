@@ -1,5 +1,5 @@
 import {join} from "node:path";
-import type {Host, PluginFacet, Store} from "@earendil-works/chord";
+import type {Host, PluginFacet, ChordStore} from "@earendil-works/chord";
 import {createHost} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
@@ -108,7 +108,7 @@ async function startLockedServerHost(options: ServerHostOptions, unlock: () => v
   }
 }
 
-async function startServer(options: ServerHostOptions, serverStore: Store, unlock: () => void): Promise<ServerHostHandle> {
+async function startServer(options: ServerHostOptions, serverStore: ChordStore, unlock: () => void): Promise<ServerHostHandle> {
   const {root} = options;
   // Before any host: the migration is the store's only writer while it runs.
   const migration = await migrateUserData({root, serverStore});
@@ -191,7 +191,7 @@ async function startServer(options: ServerHostOptions, serverStore: Store, unloc
   };
 }
 
-function sessionFacets(paths: RuntimePaths, instances: ProcessInstances, record: SessionRecord, store: Store): readonly PluginFacet<RuntimePrincipal>[] {
+function sessionFacets(paths: RuntimePaths, instances: ProcessInstances, record: SessionRecord, store: ChordStore): readonly PluginFacet<RuntimePrincipal>[] {
   return [
     {name: "@supernova/hosts", facet: sessionHostFacet(paths, instances, record, store)},
     {name: "@supernova/chat", facet: chatFacet},

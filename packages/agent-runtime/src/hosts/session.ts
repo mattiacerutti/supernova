@@ -1,4 +1,4 @@
-import type {Host, Link, PluginFacet, RouteHandle, Store} from "@earendil-works/chord";
+import type {Host, Link, PluginFacet, RouteHandle, ChordStore} from "@earendil-works/chord";
 import {createHost, memoryLinkPair} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
@@ -6,22 +6,22 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {SessionHost as SessionHostKind} from "@supernova/contracts/lib/protocol";
 import type {ChatServer} from "@supernova/contracts/services/chat/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 
 interface SessionHost {
   readonly generation: number;
   readonly host: Host<RuntimePrincipal>;
   readonly link: Link;
-  readonly store: Store;
+  readonly store: ChordStore;
 }
 
 export interface SessionHostsDeps {
   readonly server: Host<RuntimePrincipal>;
   readonly find: (sessionId: string, context: Context) => Promise<SessionRecord | undefined>;
   /** The session's store: opened before its host, closed after it, one host at a time. */
-  readonly openStore: (sessionId: string, context: Context) => Promise<Store>;
-  readonly facets: (record: SessionRecord, store: Store) => readonly PluginFacet<RuntimePrincipal>[];
+  readonly openStore: (sessionId: string, context: Context) => Promise<ChordStore>;
+  readonly facets: (record: SessionRecord, store: ChordStore) => readonly PluginFacet<RuntimePrincipal>[];
   readonly onHostClosed: (sessionId: string) => void;
 }
 
@@ -85,7 +85,7 @@ export class SessionHosts {
   private async withChat<T>(sessionId: string, call: (chat: ChatServer) => Promise<T>, readyTimeout: number): Promise<T> {
     const chat = await this.deps.server.get(ChatService, {sessionId}, BACKGROUND_CONTEXT, {readyTimeout});
     try {
-      return await call(expectVariant(chat, "server"));
+      return await call(expectGranted(chat, "server"));
     } finally {
       chat.release();
     }

@@ -13,7 +13,7 @@ import {asOwner} from "@/runtime/references";
 
 const context = BACKGROUND_CONTEXT;
 
-type Members<C extends Contract> = Omit<OwnerOf<C>, "variant" | "state" | "retry" | "release">;
+type Members<C extends Contract> = Omit<OwnerOf<C>, "granted" | "state" | "retry" | "release">;
 
 export type ConfigurationOwner = Members<typeof ConfigurationService>;
 export type ExtensionsOwner = Members<typeof ExtensionsService>;

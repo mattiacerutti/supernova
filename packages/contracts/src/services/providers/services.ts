@@ -17,22 +17,18 @@ export const ProvidersService = remote("supernova.service.providers", {
   version: 5,
   params: {},
   hostAddress: serverHost,
-  variants: {
-    owner: {
-      state: {
-        providers: json<readonly Provider[]>(),
-        login: json<LoginState | null>(),
-      },
-      methods: {
-        start: method(ProviderLoginStartPayload, ProviderLoginStartResult),
-        answer: method(ProviderLoginAnswerPayload),
-        /** A login that finished first keeps its result. */
-        cancel: method(ProviderLoginAttemptPayload),
-        /** A working login stays; cancel it first. */
-        dismiss: method(ProviderLoginAttemptPayload),
-        logout: method(ProviderLogoutPayload),
-      },
-    },
+  state: {
+    providers: json<readonly Provider[]>(),
+    login: json<LoginState | null>(),
+  },
+  methods: {
+    start: method(ProviderLoginStartPayload, ProviderLoginStartResult),
+    answer: method(ProviderLoginAnswerPayload),
+    /** A login that finished first keeps its result. */
+    cancel: method(ProviderLoginAttemptPayload),
+    /** A working login stays; cancel it first. */
+    dismiss: method(ProviderLoginAttemptPayload),
+    logout: method(ProviderLogoutPayload),
   },
 });
 

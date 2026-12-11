@@ -1,20 +1,22 @@
-import {existsSync} from "node:fs";
-import {rename, rm} from "node:fs/promises";
+import type {ChordStore} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import {createModels} from "@earendil-works/pi-ai/models";
-import type {ConversationId, EntryDraft, EntryId, EntryRecord, JsonObject, Storage} from "@earendil-works/pi-durable";
+import type {ConversationId, Cursor, EntryDraft, EntryId, EntryRecord, JsonObject, Page, Storage} from "@earendil-works/pi-durable";
 import {AgentDoc, createRegistry, Harness, ROOT_CONVERSATION_ID, UsageDoc} from "@earendil-works/pi-durable";
-import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import type {CheckpointRef, SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {durableStorage} from "@supernova/agent-runtime/lib/chord/store";
+import type {OldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
+import {conversationEntries, documentValueAt, findOldDocument} from "@supernova/agent-runtime/migrations/user-data/old-session";
 
 interface OldTurnRecord extends TurnCheckpoints {
   readonly contentParts: UserMessageContentPart[];
 }
 
-interface OldState {
+/** Version 1: each turn a `pi.user` entry with a record here holding what the user wrote; undo moved `leaf`. */
+export interface VersionOneState {
   readonly branch?: ConversationId;
   /** The last shown entry of `branch`: absent at its end, `null` when nothing is shown. */
   readonly leaf?: number | null;
@@ -22,62 +24,19 @@ interface OldState {
   readonly turns?: Readonly<Record<string, OldTurnRecord>>;
 }
 
-interface OldConversation {
-  readonly entries: readonly EntryRecord[];
-  readonly agent: JsonObject | undefined;
-  readonly usage: JsonObject | undefined;
-}
-
-const SIDECARS = ["", "-wal", "-shm"];
 const BATCH = 500;
+const PAGE = 500;
 
-async function move(from: string, to: string): Promise<void> {
-  for (const suffix of SIDECARS) {
-    await rm(to + suffix, {force: true});
-    if (existsSync(from + suffix)) await rename(from + suffix, to + suffix);
-  }
+/** The session's state when it is version 1, which needs its entries rewritten; `undefined` for a later one. */
+export function versionOneState(old: OldSession): VersionOneState | undefined {
+  const document = findOldDocument(old, SessionStateDoc.definition.kind, {kind: "session"});
+  const stored = document && documentValueAt(document);
+  return stored && stored.version < SessionStateDoc.definition.version ? (stored.value as VersionOneState) : undefined;
 }
 
-async function remove(path: string): Promise<void> {
-  for (const suffix of SIDECARS) await rm(path + suffix, {force: true});
-}
-
-async function readDoc(
-  storage: Storage,
-  kind: string,
-  scope: {readonly kind: "session"} | {readonly kind: "conversation"; readonly conversationId: ConversationId},
-  context: Context
-) {
-  const record = await storage.findDocument({kind, scope}, "current", context);
-  return record === undefined ? undefined : storage.document(record.id, "current", context);
-}
-
-async function readConversation(storage: Storage, conversationId: ConversationId, context: Context): Promise<OldConversation> {
-  const entries: EntryRecord[] = [];
-  let cursor;
-  do {
-    const page = await storage.scanEntries({conversationId, order: "ascending"}, 512, cursor, context);
-    entries.push(...page.items);
-    cursor = page.next;
-  } while (cursor !== undefined);
-  const scope = {kind: "conversation", conversationId} as const;
-  return {
-    entries,
-    agent: (await readDoc(storage, AgentDoc.definition.kind, scope, context))?.value,
-    usage: (await readDoc(storage, UsageDoc.definition.kind, scope, context))?.value,
-  };
-}
-
-async function readOldFile(path: string, context: Context): Promise<{readonly state: OldState; readonly branch: OldConversation} | undefined> {
-  const storage = await openNodeSqliteStorage(path);
-  try {
-    const stored = await readDoc(storage, SessionStateDoc.definition.kind, {kind: "session"}, context);
-    if (!stored || stored.version >= SessionStateDoc.definition.version) return undefined;
-    const state = stored.value as OldState;
-    return {state, branch: await readConversation(storage, state.branch ?? (ROOT_CONVERSATION_ID as ConversationId), context)};
-  } finally {
-    await storage.close(context);
-  }
+function conversationDoc(old: OldSession, kind: string, conversationId: ConversationId): JsonObject | undefined {
+  const document = findOldDocument(old, kind, {kind: "conversation", conversationId});
+  return document && documentValueAt(document)?.value;
 }
 
 function draftOf(entry: EntryRecord, ids: ReadonlyMap<number, number>, turn: UserEntryData | undefined): EntryDraft {
@@ -95,20 +54,34 @@ function draftOf(entry: EntryRecord, ids: ReadonlyMap<number, number>, turn: Use
   } as EntryDraft;
 }
 
-async function writeNewFile(path: string, old: NonNullable<Awaited<ReturnType<typeof readOldFile>>>, context: Context): Promise<void> {
-  const {state, branch} = old;
+/** What `writeTurnEntries` wrote, for `verifyTurnEntries` to read back. */
+export interface Rewritten {
+  /** Each copied entry's new id, by its old one. */
+  readonly ids: ReadonlyMap<number, number>;
+  readonly state: Pick<SessionState, "conversation" | "redoConversation" | "forks" | "workspaceCheckpoint" | "checkpoints">;
+}
+
+/**
+ * Durable cannot edit entries, so a version 1 session's branch is copied into `store` as new entries, each turn's user
+ * entry a `supernova.user` one. Not copied: finished tasks, submissions, abandoned forks and the agent's history.
+ */
+export async function writeTurnEntries(old: OldSession, state: VersionOneState, store: ChordStore, context: Context): Promise<Rewritten> {
+  const branchId = state.branch ?? (ROOT_CONVERSATION_ID as ConversationId);
+  const branch = conversationEntries(old, branchId);
+  const agent = conversationDoc(old, AgentDoc.definition.kind, branchId);
+  const usage = conversationDoc(old, UsageDoc.definition.kind, branchId);
   const turns = state.turns ?? {};
-  const harness = await Harness.open(await openNodeSqliteStorage(path), {models: createModels(), registry: createRegistry()}, context);
+  const harness = await Harness.open(await durableStorage(store, context), {models: createModels(), registry: createRegistry()}, context);
   try {
     const root = await harness.root(context);
     // Before the entries: a fork takes the agent as of its fork point.
-    if (branch.agent) await root.commit(async (tx) => void Object.assign(await tx.doc(AgentDoc, root.id), branch.agent), context);
+    if (agent) await root.commit(async (tx) => void Object.assign(await tx.doc(AgentDoc, root.id), agent), context);
     const ids = new Map<number, number>();
     const checkpoints: Record<string, TurnCheckpoints> = {};
     let turnIndex = 0;
-    for (let start = 0; start < branch.entries.length; start += BATCH) {
+    for (let start = 0; start < branch.length; start += BATCH) {
       await root.commit(async (tx) => {
-        for (const entry of branch.entries.slice(start, start + BATCH)) {
+        for (const entry of branch.slice(start, start + BATCH)) {
           const record = entry.kind === "pi.user" ? turns[String(entry.id)] : undefined;
           const turn = record && {contentParts: record.contentParts, turnIndex: turnIndex++};
           const copied = await tx.appendEntry(root.id, draftOf(entry, ids, turn));
@@ -128,9 +101,9 @@ async function writeNewFile(path: string, old: NonNullable<Awaited<ReturnType<ty
           : await root.fork(point as EntryId, {ownership: {kind: "ownerless"}}, context);
 
     await harness.commit(async (tx) => {
-      if (branch.usage) Object.assign(await tx.doc(UsageDoc, root.id), branch.usage);
+      if (usage) Object.assign(await tx.doc(UsageDoc, root.id), usage);
       // An empty conversation has no fork point to take the agent from.
-      if (fork && point === null && branch.agent) Object.assign(await tx.doc(AgentDoc, fork.id), branch.agent);
+      if (fork && point === null && agent) Object.assign(await tx.doc(AgentDoc, fork.id), agent);
 
       const next = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
       next.checkpoints = checkpoints;
@@ -141,32 +114,81 @@ async function writeNewFile(path: string, old: NonNullable<Awaited<ReturnType<ty
         next.forks = {[String(point)]: fork.id};
       }
     }, context);
+    const written = {
+      conversation: fork?.id ?? root.id,
+      ...(fork ? {redoConversation: root.id} : {}),
+      forks: fork ? {[String(point)]: fork.id} : {},
+      ...(state.current ? {workspaceCheckpoint: state.current} : {}),
+      checkpoints,
+    };
+    return {ids, state: written};
   } finally {
     await harness.close(context);
   }
 }
 
 /**
- * Durable cannot edit entries, so a version 1 file's branch is copied into a new one, the old kept as `.pre-migration.sqlite`.
- * Not copied: finished tasks, submissions, abandoned forks and the agent's history.
+ * Reads the rewritten session back through `Storage` and compares it with the old one: the branch's entries in order
+ * with what each holds (a turn's `supernova.user` data, references to earlier entries mapped to their new ids), and the
+ * state's conversations, undo fork, workspace checkpoint and each turn's checkpoints.
  */
-export async function migrateToTurnEntries(path: string, context: Context): Promise<void> {
-  const backup = path.replace(/\.sqlite$/, ".pre-migration.sqlite");
-  const migrated = path.replace(/\.sqlite$/, ".migrating.sqlite");
-  // A crash between the two moves left only the backup.
-  if (!existsSync(path) && existsSync(backup)) await move(backup, path);
-  if (!existsSync(path)) return;
+export async function verifyTurnEntries(old: OldSession, state: VersionOneState, rewritten: Rewritten, after: Storage, context: Context): Promise<void> {
+  const same = (what: string, a: unknown, b: unknown): void => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what} changed in the rewrite`);
+  };
+  const turns = state.turns ?? {};
+  let turnIndex = 0;
+  const expected = conversationEntries(old, state.branch ?? (ROOT_CONVERSATION_ID as ConversationId)).map((entry) => {
+    const record = entry.kind === "pi.user" ? turns[String(entry.id)] : undefined;
+    const draft = draftOf(entry, rewritten.ids, record && {contentParts: record.contentParts, turnIndex: turnIndex++});
+    return {id: rewritten.ids.get(entry.id), ...draft};
+  });
+  const stored = await all((cursor) => after.scanEntries({conversationId: ROOT_CONVERSATION_ID as ConversationId, order: "ascending"}, PAGE, cursor, context));
+  // A draft names its own head "self"; the record names it by id.
+  const shape = (entry: EntryRecord) => ({
+    id: entry.id,
+    kind: entry.kind,
+    ...(entry.model ? {model: entry.model} : {}),
+    ...(entry.data === undefined ? {} : {data: entry.data}),
+    ...(entry.head === undefined ? {} : {head: entry.head === entry.id ? "self" : entry.head}),
+    ...(entry.edits === undefined ? {} : {edits: entry.edits}),
+  });
+  same("The session's entries", expected, stored.map(shape));
 
-  const old = await readOldFile(path, context);
-  if (!old) return;
-
-  await remove(migrated);
-  try {
-    await writeNewFile(migrated, old, context);
-  } catch (error) {
-    await remove(migrated);
-    throw error;
+  const document = await after.findDocument({kind: SessionStateDoc.definition.kind, scope: {kind: "session"}}, "current", context);
+  const written = document && (await after.document(document.id, "current", context));
+  if (written?.version !== SessionStateDoc.definition.version) throw new Error("The session's state was not rewritten");
+  const value = written.value as unknown as SessionState;
+  same("The session's state", rewritten.state, {
+    conversation: value.conversation,
+    ...(value.redoConversation === undefined ? {} : {redoConversation: value.redoConversation}),
+    forks: value.forks,
+    ...(value.workspaceCheckpoint === undefined ? {} : {workspaceCheckpoint: value.workspaceCheckpoint}),
+    checkpoints: value.checkpoints,
+  });
+  // The state's turns point at entries that hold them.
+  for (const id of Object.keys(rewritten.state.checkpoints)) {
+    if (!stored.some((entry) => String(entry.id) === id && entry.kind === USER_ENTRY_KIND)) throw new Error(`Turn ${id}'s checkpoints name no turn after the rewrite`);
   }
-  await move(path, backup);
-  await move(migrated, path);
+}
+
+/** What a rewritten session holds, as Durable reads it: for the migration's summary. */
+export async function rewrittenCounts(after: Storage, context: Context): Promise<{readonly conversations: number; readonly documents: number}> {
+  const conversations = await all((cursor) => after.scanConversations({}, PAGE, cursor, context));
+  let documents = (await all((cursor) => after.scanDocuments({scope: {kind: "session"}, at: "current"}, PAGE, cursor, context))).length;
+  for (const {id} of conversations) {
+    documents += (await all((cursor) => after.scanDocuments({scope: {kind: "conversation", conversationId: id}, at: "current"}, PAGE, cursor, context))).length;
+  }
+  return {conversations: conversations.length, documents};
+}
+
+async function all<T>(page: (cursor: Cursor | undefined) => Promise<Page<T, Cursor>>): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    const result = await page(cursor);
+    items.push(...result.items);
+    cursor = result.next;
+  } while (cursor !== undefined);
+  return items;
 }

@@ -32,7 +32,6 @@ describe("composer suggestions", () => {
     const root = join(home, ".supernova");
     const server = await startTestServerHost({root, home: () => home});
     const service = await server.client.get(SessionsService, {clientId: "composer"}, context);
-    if (service.variant !== "owner") throw new Error("The owner's variant did not bind.");
     return {
       root,
       close: () => server.close(),

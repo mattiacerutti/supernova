@@ -165,7 +165,7 @@ function attachTerminal(runtime: RuntimeClient, input: AttachTerminalInput): Ter
   };
 
   const holdTerminal = (): void => {
-    const held: OwnerOf<typeof TerminalService> = asOwner(runtime.host.hold(TerminalService, {terminalId: id}, context));
+    const held: OwnerOf<typeof TerminalService> = asOwner<typeof TerminalService>(runtime.host.hold(TerminalService, {terminalId: id}, context));
     hold = held;
     cleanups.push(follow(held.state, (state) => state.kind === "ended" && close()));
     whenLive(held).then(

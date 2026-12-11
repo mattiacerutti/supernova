@@ -80,16 +80,13 @@ function serveProvidersService(host: FacetHost<RuntimePrincipal>): void {
     );
 
     return {
-      variant: "owner",
-      members: {
-        providers: derivedState(self, [providers], ([value]) => value),
-        login: derivedState(self, [login], ([value]) => value),
-        start: method(async ({providerId, authType}) => ({attemptId: logins.value.start(providerId, authType)})),
-        answer: method(({attemptId, promptId, value}) => logins.value.answer(attemptId, promptId, value)),
-        cancel: method(({attemptId}) => logins.value.cancel(attemptId)),
-        dismiss: method(({attemptId}) => logins.value.dismiss(attemptId)),
-        logout: method(({providerId}) => logins.value.logout(providerId)),
-      },
+      providers: derivedState(self, [providers], ([value]) => value),
+      login: derivedState(self, [login], ([value]) => value),
+      start: method(async ({providerId, authType}) => ({attemptId: logins.value.start(providerId, authType)})),
+      answer: method(({attemptId, promptId, value}) => logins.value.answer(attemptId, promptId, value)),
+      cancel: method(({attemptId}) => logins.value.cancel(attemptId)),
+      dismiss: method(({attemptId}) => logins.value.dismiss(attemptId)),
+      logout: method(({providerId}) => logins.value.logout(providerId)),
     };
   });
 }

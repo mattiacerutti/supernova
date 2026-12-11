@@ -60,8 +60,9 @@ describe("persisted names", () => {
         "supernova.data.conversations:submissions",
         "supernova.data.conversations:tasks",
       ],
-      // Durable stores its kinds JSON-quoted; `pi.*` are pi-durable's own, `supernova.session` ours (shipped in nightlies).
-      documents: expect.arrayContaining(['supernova.data.conversations "supernova.session"']),
+      // `pi.*` are pi-durable's own, `supernova.session` ours (shipped in nightlies). Durable 1.8.0 and later store kinds as plain
+      // text; it rewrites the JSON-quoted kinds of earlier stores when it opens them.
+      documents: expect.arrayContaining(["supernova.data.conversations supernova.session"]),
     });
   });
 });

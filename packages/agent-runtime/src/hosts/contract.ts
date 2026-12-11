@@ -1,4 +1,4 @@
-import {defineState, local, obj, str} from "@earendil-works/chord";
+import {defineDocument, local, obj, str} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 
@@ -10,7 +10,7 @@ export interface RuntimePaths {
 export const RuntimeConfig = local("supernova.runtime-config", {version: 1, params: {}, members: {paths: json<RuntimePaths>()}});
 
 /** This installation's stable id: pi-ai's `getDeviceId`, which a login that sends it must answer the same every time. */
-export const InstallationDoc = defineState("id", {
+export const InstallationDoc = defineDocument("id", {
   schema: obj({id: str()}),
   version: 1,
   initial: () => ({id: ""}),

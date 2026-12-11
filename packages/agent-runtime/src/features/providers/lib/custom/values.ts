@@ -1,4 +1,4 @@
-// models.json's value syntax, borrowed from Pi (packages/coding-agent/src/core/resolve-config-value.ts at v1.5.1).
+// models.json's value syntax, borrowed from Pi (packages/coding-agent/src/core/resolve-config-value.ts at v1.9.1).
 
 import {execSync} from "node:child_process";
 

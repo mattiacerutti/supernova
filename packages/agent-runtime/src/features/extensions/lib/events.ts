@@ -129,8 +129,8 @@ export function eventHooks(subscribed: ReadonlySet<string>, emit: Emit): HookReg
             preparation: {messagesToSummarize: compaction.messages, firstKeptEntryId: String(compaction.firstKept)},
           });
           const decision = results.find((result) => result !== undefined) as {cancel?: boolean; compaction?: {summary?: string}} | undefined;
-          if (decision?.cancel) return {decline: true};
-          return decision?.compaction?.summary === undefined ? undefined : {summary: decision.compaction.summary};
+          if (decision?.cancel) return {kind: "decline"};
+          return decision?.compaction?.summary === undefined ? undefined : {kind: "summary", summary: decision.compaction.summary};
         },
       })
     );

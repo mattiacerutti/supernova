@@ -205,6 +205,30 @@ describe("sending messages", () => {
     expect(assistantTexts(session)).toEqual(["Reviewed."]);
   });
 
+  it("applies settings.json's thinking budgets and WebSocket connect timeout to turns and compactions, and edits to the next request", async () => {
+    const pi = await createPiTestRuntime({settings: {thinkingBudgets: {high: 4096}, websocketConnectTimeoutMs: 7000, compaction: {enabled: false}}});
+    runtimes.push(pi);
+    const {info} = await pi.createSession();
+    const seen: unknown[] = [];
+    const answer = (text: string) => (_context: unknown, options: {readonly thinkingBudgets?: unknown; readonly websocketConnectTimeoutMs?: unknown} | undefined) => {
+      seen.push({thinkingBudgets: options?.thinkingBudgets, websocketConnectTimeoutMs: options?.websocketConnectTimeoutMs});
+      return fauxAssistantMessage(text);
+    };
+    pi.faux.setResponses([answer("First.")]);
+    await pi.sendMessage({message: "One", modelReference: selectedModelReference, sessionId: info.id, captureCheckpoints: false});
+    // Enough history that the compaction has something to summarize.
+    await pi.appendConversation(info.id, {requestText: "x".repeat(selectedPiModel.contextWindow * 4), assistantText: "Old response."});
+
+    pi.setSettings({thinkingBudgets: {high: 8192}, compaction: {enabled: false}});
+    pi.faux.setResponses([answer("Summary.")]);
+    await pi.chat.compact({sessionId: info.id, modelReference: selectedModelReference});
+
+    expect(seen).toEqual([
+      {thinkingBudgets: {high: 4096}, websocketConnectTimeoutMs: 7000},
+      {thinkingBudgets: {high: 8192}, websocketConnectTimeoutMs: undefined},
+    ]);
+  });
+
   it("gives the model each selected skill once and text attachments escaped, but stores only what the user wrote", async () => {
     const skill = {
       baseDir: "/skills/demo",

@@ -1,4 +1,4 @@
-import type {Facet, FacetHost, FacetSelf, Store} from "@earendil-works/chord";
+import type {Facet, FacetHost, FacetSelf, ChordStore} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
@@ -48,7 +48,7 @@ export function serverHostFacet(paths: RuntimePaths, instances: ProcessInstances
     self.contribute(SessionHostsNative, {value: hosts});
 
     host.serve(InstallationData, (_params, data) => {
-      const doc = data.state(InstallationDoc);
+      const doc = data.document(InstallationDoc);
       // Written at the first start: until then the document reads its `initial()`.
       data.open(
         async (context) => {
@@ -62,7 +62,7 @@ export function serverHostFacet(paths: RuntimePaths, instances: ProcessInstances
   });
 }
 
-export function sessionHostFacet(paths: RuntimePaths, instances: ProcessInstances, record: SessionRecord, store: Store): Facet<RuntimePrincipal> {
+export function sessionHostFacet(paths: RuntimePaths, instances: ProcessInstances, record: SessionRecord, store: ChordStore): Facet<RuntimePrincipal> {
   return defineFacet<RuntimePrincipal>((host, self) => {
     serveInstances(host, self, paths, instances);
     host.serve(SessionInfo, () => ({record: constantState(record)}));

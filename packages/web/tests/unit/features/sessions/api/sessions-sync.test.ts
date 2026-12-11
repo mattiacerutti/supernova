@@ -19,7 +19,7 @@ import {ChatService} from "@supernova/contracts/services/chat/services";
 import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import type {OwnerOf} from "@/runtime/references";
 import {asOwner, currentValue} from "@/runtime/references";
-import {Published, testRuntimeClient} from "@tests/support/test-server";
+import {ownerTick, Published, testRuntimeClient} from "@tests/support/test-server";
 
 const model = {
   id: "claude-sonnet",
@@ -125,6 +125,9 @@ function fakeServices(): FakeServices {
     undoCheckpoint: vi.fn(async () => ok),
   } as FakeServices["chat"];
   const unused = async () => ok;
+  const unserved = async (): Promise<never> => {
+    throw new Error("Not served to a browser.");
+  };
   const sessions = {
     showProject: unused,
     hideProject: unused,
@@ -142,13 +145,17 @@ function fakeServices(): FakeServices {
   } as unknown as FakeServices["sessions"];
   const {client, close} = testRuntimeClient({
     server: defineFacet<RuntimePrincipal>((host) => {
-      host.serve(SessionsService, (_params, _principal, self) => ({variant: "owner", members: {view: view.member(self), ...current(sessions)}}));
-      host.serve(SessionStatusService, (_params, _principal, self) => ({variant: "owner", members: {statuses: statuses.member(self)}}));
+      host.serve(SessionsService, (_params, _principal, self) => ({view: view.member(self), ...current(sessions)}));
+      host.serve(SessionStatusService, (_params, _principal, _admitted, self) => ({statuses: () => statuses.member(self), report: unserved}), ownerTick);
     }),
     session: (sessionId) =>
       defineFacet<RuntimePrincipal>((host) => {
         held.push(sessionId);
-        host.serve(ChatService, (_params, _principal, self) => ({variant: "owner", members: {document: documentOf(sessionId).member(self), ...current(chat)}}));
+        host.serve(
+          ChatService,
+          (_params, _principal, _admitted, self) => ({document: () => documentOf(sessionId).member(self), ...current(chat), forkSeed: unserved, seed: unserved, reload: unserved}),
+          ownerTick
+        );
       }),
   });
   return {client, close, statuses, documents, records, view, held, chat, sessions};

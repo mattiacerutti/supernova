@@ -5,7 +5,7 @@ import {ForkSessionError} from "@supernova/contracts/services/sessions/procedure
 import type {ListedSession} from "@supernova/contracts/services/sessions/services";
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
 import {releaseSession} from "@supernova/agent-runtime/features/sessions/operations/release-session";
-import {expectVariant} from "@supernova/agent-runtime/lib/chord/principals";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
 
 export async function forkSession(input: ForkSessionPayload, deps: OperationDeps, ctx: Ctx): Promise<ListedSession> {
@@ -13,7 +13,7 @@ export async function forkSession(input: ForkSessionPayload, deps: OperationDeps
   if (!source || source.archivedAt !== undefined) throw new ForkSessionError({message: "Session not found."});
 
   try {
-    const seed = await expectVariant(await ctx.get(ChatService, {sessionId: input.sessionId}), "server").forkSeed({turnId: input.turnId}, ctx);
+    const seed = await expectGranted(await ctx.get(ChatService, {sessionId: input.sessionId}), "server").forkSeed({turnId: input.turnId}, ctx);
 
     const id = crypto.randomUUID();
     await deps.sessions().create({
@@ -25,7 +25,7 @@ export async function forkSession(input: ForkSessionPayload, deps: OperationDeps
     });
 
     try {
-      await expectVariant(await ctx.get(ChatService, {sessionId: id}), "server").seed(seed, ctx);
+      await expectGranted(await ctx.get(ChatService, {sessionId: id}), "server").seed(seed, ctx);
     } catch (error) {
       await releaseSession({sessionId: id, projectRoot: source.worktree?.path ?? source.projectPath}, deps).catch(() => undefined);
       await deps.sessions().delete({sessionId: id});

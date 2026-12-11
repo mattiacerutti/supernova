@@ -53,10 +53,10 @@ describe("models.json", () => {
     },
     {
       name: "a built-in model's fields changed by modelOverrides, its other models untouched",
-      file: {providers: {shipped: {modelOverrides: {m1: {name: "Renamed", contextWindow: 5000, cost: {input: 2}}}}}},
+      file: {providers: {shipped: {modelOverrides: {m1: {name: "Renamed", contextWindow: 5000, cost: {input: 2, imageOutput: 30}}}}}},
       provider: "shipped",
       expected: [
-        {id: "m1", name: "Renamed", contextWindow: 5000, cost: {input: 2, output: 0}},
+        {id: "m1", name: "Renamed", contextWindow: 5000, cost: {input: 2, output: 0, imageOutput: 30}},
         {id: "m2", name: "Shipped M2", contextWindow: 2000},
       ],
     },

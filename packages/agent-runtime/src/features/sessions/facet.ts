@@ -1,5 +1,5 @@
 import type {Facet, FacetHost} from "@earendil-works/chord";
-import {defineFacet} from "@earendil-works/chord";
+import {allow, constant, defineFacet, deny} from "@earendil-works/chord";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
@@ -104,43 +104,44 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
 }
 
 function serveStatusService(host: FacetHost<RuntimePrincipal>): void {
-  host.serve(SessionStatusService, (_params, principal, self) => {
-    if (principal.kind === "worker") {
-      const {generation, sessionId} = principal;
+  host.serve(
+    SessionStatusService,
+    (_params, principal, _admitted, self) => {
       self.get(SessionsData, {});
-      self.get(SessionStatusState, {});
+      const state = self.get(SessionStatusState, {});
       const hosts = nativeOf(self, SessionHostsNative);
       const sessions = nativeOf(self, SessionsNative);
       const status = nativeOf(self, SessionStatusNative);
 
       return {
-        variant: "worker",
-        members: {
-          report: method(async (report) => {
-            // Drops a report of a host that stopped while it travelled.
-            if (!hosts().current(sessionId, generation)) return;
+        statuses: () => state.statuses,
+        report: method(async (report) => {
+          // Only the worker tick gives `report`; this narrows the principal to the session it reports on.
+          if (principal.kind !== "worker") throw forbidden("Only a session host reports its session's status.");
+          const {generation, sessionId} = principal;
+          // Drops a report of a host that stopped while it travelled.
+          if (!hosts().current(sessionId, generation)) return;
 
-            switch (report.kind) {
-              case "activity":
-                status().change(sessionId, report);
-                if (report.activity === "idle" && report.at !== undefined) await sessions().touch({sessionId, at: report.at});
-                return;
-              case "notice":
-                return status().change(sessionId, {kind: "notice", notice: report.notice});
-              case "entries":
-                return sessions().touch({sessionId, at: report.at});
-              case "title":
-                return sessions().proposeTitle({sessionId, title: report.title});
-            }
-          }),
-        },
+          switch (report.kind) {
+            case "activity":
+              status().change(sessionId, report);
+              if (report.activity === "idle" && report.at !== undefined) await sessions().touch({sessionId, at: report.at});
+              return;
+            case "notice":
+              return status().change(sessionId, {kind: "notice", notice: report.notice});
+            case "entries":
+              return sessions().touch({sessionId, at: report.at});
+            case "title":
+              return sessions().proposeTitle({sessionId, title: report.title});
+          }
+        }),
       };
+    },
+    {
+      admit: (_params, principal) =>
+        constant(principal.kind === "owner" || principal.kind === "worker" ? allow({granted: [principal.kind]}) : deny("Only the owner reads session status.")),
     }
-
-    if (!isOwner(principal)) throw forbidden("Only the owner reads session status.");
-
-    return {variant: "owner", members: {statuses: self.get(SessionStatusState, {}).statuses}};
-  });
+  );
 }
 
 interface Shown {
@@ -167,53 +168,50 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
       };
 
       return {
-        variant: "owner",
-        members: {
-          view: derivedState(self, [catalog.rows, shown, status.statuses], ([, value, board]) => {
-            const anchors = new Map<string, string>();
-            for (const [id, entry] of Object.entries(board.sessions)) {
-              if (entry.activeTurnSentAt !== undefined) anchors.set(id, entry.activeTurnSentAt);
-            }
-            return sessions().view(value as Shown, anchors);
-          }),
+        view: derivedState(self, [catalog.rows, shown, status.statuses], ([, value, board]) => {
+          const anchors = new Map<string, string>();
+          for (const [id, entry] of Object.entries(board.sessions)) {
+            if (entry.activeTurnSentAt !== undefined) anchors.set(id, entry.activeTurnSentAt);
+          }
+          return sessions().view(value as Shown, anchors);
+        }),
 
-          showProject: method(async ({depth, projectPath}) => {
-            projects((next) => {
-              next[projectPath] = depth;
-            });
-          }),
+        showProject: method(async ({depth, projectPath}) => {
+          projects((next) => {
+            next[projectPath] = depth;
+          });
+        }),
 
-          hideProject: method(async ({projectPath}) => {
-            projects((next) => {
-              delete next[projectPath];
-            });
-          }),
+        hideProject: method(async ({projectPath}) => {
+          projects((next) => {
+            delete next[projectPath];
+          });
+        }),
 
-          loadMore: method(async ({by, projectPath}) => {
-            projects((next) => {
-              const depth = next[projectPath];
-              if (depth !== undefined) next[projectPath] = depth + by;
-            });
-          }),
+        loadMore: method(async ({by, projectPath}) => {
+          projects((next) => {
+            const depth = next[projectPath];
+            if (depth !== undefined) next[projectPath] = depth + by;
+          });
+        }),
 
-          openSession: method(async ({sessionId}) => {
-            shown.set({...shown.value, openId: sessionId});
-          }),
+        openSession: method(async ({sessionId}) => {
+          shown.set({...shown.value, openId: sessionId});
+        }),
 
-          closeSession: action(async () => {
-            shown.set({...shown.value, openId: null});
-          }),
+        closeSession: action(async () => {
+          shown.set({...shown.value, openId: null});
+        }),
 
-          // Accepted work outlives the browser's call.
-          create: method((input, ctx) => operations.create(input, withoutAbortSignal(ctx))),
-          fork: method((input, ctx) => operations.fork(input, withoutAbortSignal(ctx))),
-          rename: method((input) => sessions().rename(input)),
-          pin: method((input) => sessions().pin(input)),
-          archive: method((input, ctx) => operations.archive(input, withoutAbortSignal(ctx))),
-          search: method((input) => sessions().search(input)),
-          listModels: method((input) => sessions().listModels(input)),
-          listComposerSuggestions: method((input) => sessions().listComposerSuggestions(input)),
-        },
+        // Accepted work outlives the browser's call.
+        create: method((input, ctx) => operations.create(input, withoutAbortSignal(ctx))),
+        fork: method((input, ctx) => operations.fork(input, withoutAbortSignal(ctx))),
+        rename: method((input) => sessions().rename(input)),
+        pin: method((input) => sessions().pin(input)),
+        archive: method((input, ctx) => operations.archive(input, withoutAbortSignal(ctx))),
+        search: method((input) => sessions().search(input)),
+        listModels: method((input) => sessions().listModels(input)),
+        listComposerSuggestions: method((input) => sessions().listComposerSuggestions(input)),
       };
     },
     // A reloaded page takes its view back within this.

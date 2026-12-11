@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import type {Context} from "@earendil-works/chord/context";
-import type {Store} from "@earendil-works/chord";
+import type {ChordStore} from "@earendil-works/chord";
 import type {ImageContent, Models, TextContent} from "@earendil-works/pi-ai";
 import type {AgentState, CompactionResult, Conversation, ConversationId, EntryId, Harness, Registry} from "@earendil-works/pi-durable";
 import {AgentDoc, ConversationBusy, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
@@ -14,7 +14,7 @@ import type {CheckpointRef, CheckpointStatus, SessionState, TurnCheckpoints, Tur
 import {SessionStateDoc, turnPositions} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import type {SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 import {createCodingTools} from "@supernova/agent-runtime/features/chat/tools/coding";
-import {engineModels, engineSettings} from "@supernova/agent-runtime/features/chat/lib/engine-settings";
+import {engineSettings} from "@supernova/agent-runtime/features/chat/lib/engine-settings";
 import {getConversation, getConversationView, getEntries, getFirstEntryId, getLastEntryId, getLastTurn, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import type {PromptResources} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
@@ -79,7 +79,7 @@ export class SessionFile {
     input: SessionFileSetup & {
       readonly sessionId: string;
       /** The session host's store: one host, so one writer, per session. */
-      readonly store: Store;
+      readonly store: ChordStore;
       readonly checkpoints: CheckpointStore;
       readonly onReport: (error: unknown) => void;
       readonly onEntriesCommitted?: (at: string) => void;
@@ -92,7 +92,7 @@ export class SessionFile {
     const harness = await HarnessFactory.open(
       await durableStorage(input.store, context),
       {
-        models: engineModels({models: input.models, settings: input.settings}),
+        models: input.models,
         registry,
         settings: engineSettings(input.settings),
         env: () => env,

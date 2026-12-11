@@ -1,4 +1,4 @@
-import type {Store} from "@earendil-works/chord";
+import type {ChordStore} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {Api, ImageContent, Model, Models, ModelThinkingLevel} from "@earendil-works/pi-ai";
@@ -37,7 +37,7 @@ export interface ChatDeps extends ChatRuntime {
   readonly piExtensions: PiExtensions;
   readonly record: SessionRecord;
   /** The session host's store. */
-  readonly store: Store;
+  readonly store: ChordStore;
 }
 
 export interface ChatPorts {

@@ -6,15 +6,18 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {isDeepStrictEqual} from "node:util";
-import type {Columns, Store, Table, TableDefinition, Tx} from "@earendil-works/chord";
-import {createHost, defineFacet, defineState, local, map, query, str} from "@earendil-works/chord";
+import type {Columns, ChordStore, Table, TableDefinition, Tx} from "@earendil-works/chord";
+import {createHost, defineFacet, defineDocument, local, map, query, str} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {Credential} from "@earendil-works/pi-ai";
-import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
+import type {StoreStorage} from "@earendil-works/pi-durable/storage/store";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {DurableCounts} from "@supernova/agent-runtime/migrations/user-data/durable";
 import {convertDurable, verifyDurable} from "@supernova/agent-runtime/migrations/user-data/durable";
-import {migrateToTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
+import type {OldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
+import {readOldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
+import type {Rewritten, VersionOneState} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
+import {rewrittenCounts, verifyTurnEntries, versionOneState, writeTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
 import {ProvidersData} from "@supernova/agent-runtime/features/providers/contract";
 import {SessionsData} from "@supernova/agent-runtime/features/sessions/contract";
 import type {SessionRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
@@ -51,16 +54,16 @@ type Moved = {readonly kind: "migrated"; readonly count: number} | {readonly kin
 
 // Once nothing failed: later starts skip the scan.
 // When each migration finished, by name; later starts skip what is here.
-const CompletedDoc = defineState("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
+const CompletedDoc = defineDocument("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
 const MigrationsData = local("supernova.data.migrations", {version: 1, params: {}, members: {}});
 const USER_DATA = "user-data";
 
 /** Reads, then optionally changes, the completed migrations, on a host of `store` of its own. */
-async function withCompleted<T>(store: Store, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
+async function withCompleted<T>(store: ChordStore, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
   let outcome: {readonly ok: true; readonly value: T} | {readonly ok: false; readonly error: unknown} | undefined;
   const facet = defineFacet<RuntimePrincipal>((host) =>
     host.serve(MigrationsData, (_params, self) => {
-      const doc = self.state(CompletedDoc);
+      const doc = self.document(CompletedDoc);
       self.open(
         async () => {
           try {
@@ -93,7 +96,7 @@ type Run = <R>(fn: (tx: Tx) => R | Promise<R>) => Promise<R>;
 
 /** Rows are written under `owner`, the server object's type name, so that object finds them once the server starts. */
 async function withTable<C extends Columns, K extends readonly string[], T>(
-  store: Store,
+  store: ChordStore,
   owner: string,
   definition: TableDefinition<C, K>,
   fn: (table: Table<C, K>, run: Run) => Promise<T>
@@ -188,7 +191,7 @@ function readOldCredentials(path: string): Map<string, Credential> {
 
 /** A table that already holds rows is a finished move from an earlier start. */
 async function moveRows<C extends Columns, K extends readonly string[], R>(
-  store: Store,
+  store: ChordStore,
   owner: string,
   definition: TableDefinition<C, K>,
   rows: readonly R[],
@@ -217,37 +220,62 @@ async function migrateSession(oldRoot: string, work: string, id: string, dryRun:
   const staging = join(work, "sessions", `.${id}.migrating`);
   // What a crash left of an earlier attempt is built again.
   rmSync(staging, {recursive: true, force: true});
+  // A copy: opening the file read-only may still checkpoint its journal.
   const copy = join(staging, ".old", OLD_SESSION_FILE);
   copySqlite(oldSessionPath(oldDir)!, copy);
-  // pi-durable's 1.2.0 session format first, on the copy: the conversion reads only the current one.
-  await migrateToTurnEntries(copy, context);
+  const old = readOldSession(copy);
+  rmSync(join(staging, ".old"), {recursive: true, force: true});
 
+  // A version 1 session's entries are rewritten into turns; a later one is replayed as it is.
+  const versionOne = versionOneState(old);
+  const counts = versionOne ? await rewriteVersionOne(old, versionOne, staging) : await replay(old, staging);
+  if (!dryRun) renameSync(staging, target);
+  return counts;
+}
+
+async function replay(old: OldSession, staging: string): Promise<DurableCounts> {
   const store = await openHostStore(staging, context);
-  let counts: DurableCounts;
-  let seqs: Awaited<ReturnType<typeof convertDurable>>["seqs"];
+  let converted: Awaited<ReturnType<typeof convertDurable>>;
   try {
     const storage = await durableStorage(store, context);
-    ({seqs, counts} = await convertDurable(copy, storage, store, context));
+    converted = await convertDurable(old, storage, store, context);
     await storage.close(context);
   } finally {
     await store.close(context);
   }
-  const reopened = await openHostStore(staging, context);
+  // Read back on a store of its own: what was committed is what is stored.
+  await withDurable(staging, (after) => verifyDurable(old, after, converted.seqs, context));
+  return converted.counts;
+}
+
+async function rewriteVersionOne(old: OldSession, state: VersionOneState, staging: string): Promise<DurableCounts> {
+  const store = await openHostStore(staging, context);
+  let rewritten: Rewritten;
   try {
-    const before = await openNodeSqliteStorage(copy);
-    const after = await durableStorage(reopened, context);
+    rewritten = await writeTurnEntries(old, state, store, context);
+  } finally {
+    await store.close(context);
+  }
+  let counts: {readonly conversations: number; readonly documents: number} = {conversations: 0, documents: 0};
+  await withDurable(staging, async (after) => {
+    await verifyTurnEntries(old, state, rewritten, after, context);
+    counts = await rewrittenCounts(after, context);
+  });
+  return {...counts, entries: rewritten.ids.size, tasks: 0, submissions: 0, revisions: 0};
+}
+
+async function withDurable(dir: string, read: (storage: StoreStorage) => Promise<void>): Promise<void> {
+  const store = await openHostStore(dir, context);
+  try {
+    const storage = await durableStorage(store, context);
     try {
-      await verifyDurable(before, after, copy, seqs, context);
+      await read(storage);
     } finally {
-      await after.close(context);
-      await before.close(context);
+      await storage.close(context);
     }
   } finally {
-    await reopened.close(context);
+    await store.close(context);
   }
-  rmSync(join(staging, ".old"), {recursive: true, force: true});
-  if (!dryRun) renameSync(staging, target);
-  return counts;
 }
 
 function oldSessionPath(dir: string): string | undefined {
@@ -264,7 +292,7 @@ function sessionIds(oldRoot: string): string[] {
 }
 
 /** `serverStore` must have no host open: the migration is its only writer. `dryRun` changes nothing in `root`. */
-export async function migrateUserData(input: {readonly root: string; readonly serverStore: Store; readonly dryRun?: boolean}): Promise<MigrationSummary | undefined> {
+export async function migrateUserData(input: {readonly root: string; readonly serverStore: ChordStore; readonly dryRun?: boolean}): Promise<MigrationSummary | undefined> {
   const {root, serverStore} = input;
   const dryRun = input.dryRun ?? false;
   const oldRoot = join(root, OLD_FOLDER);

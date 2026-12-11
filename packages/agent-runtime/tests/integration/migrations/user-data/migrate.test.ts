@@ -3,58 +3,38 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
-import {createModels} from "@earendil-works/pi-ai/models";
-import type {Conversation} from "@earendil-works/pi-durable";
-import {createRegistry, Harness} from "@earendil-works/pi-durable";
-import {openNodeSqliteStorage} from "@earendil-works/pi-durable/storage/sqlite/node";
 import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/migrate";
-import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
 import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
+import {OldSessionFile} from "@tests/support/old-session-file";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel, turnContents} from "@tests/support/test-runtime";
 
 const now = "2026-01-01T00:00:00.000Z";
 
-/** A session file in the current format, written as the server before stores wrote it: turns, a fork, a document. */
-async function writeSession(path: string, texts: readonly string[], options?: {readonly fork?: boolean}): Promise<void> {
-  const harness = await Harness.open(await openNodeSqliteStorage(path), {models: createModels(), registry: createRegistry()}, ctx);
-  try {
-    const root = await harness.root(ctx, {agent: {model: {provider: selectedPiModel.provider, modelId: selectedPiModel.id}}});
-    const [first] = await appendTurns(root, texts);
-    let forked: Conversation | undefined;
-    // After the first turn's answer: the second is undone.
-    if (options?.fork) forked = await root.fork((first! + 1) as never, {ownership: {kind: "ownerless"}}, ctx);
-    await harness.commit(async (tx) => {
-      const state = (await tx.doc(SessionStateDoc)) as unknown as {conversation: number; redoConversation?: number; forks: Record<string, number>};
-      if (forked) {
-        state.conversation = forked.id;
-        state.redoConversation = root.id;
-        state.forks = {[String(first! + 1)]: forked.id};
-      }
-    }, ctx);
-  } finally {
-    await harness.close(ctx);
+/** A 0.8.0 session file (pi-durable 1.5.1): turns, an undo fork after the first answer when `fork`, the state document. */
+function writeSession(path: string, texts: readonly string[], options?: {readonly fork?: boolean}): void {
+  const file = new OldSessionFile(path, 2);
+  const root = file.conversation();
+  const agent = {model: {provider: selectedPiModel.provider, modelId: selectedPiModel.id}};
+  file.document("pi.agent", {kind: "conversation", conversationId: root}, agent, {history: "rewindable"});
+  const answers = texts.map((text, turnIndex) => {
+    file.entry(root, {role: "user", text}, {kind: "supernova.user", data: {contentParts: [{type: "text", text}], turnIndex}});
+    return file.entry(root, {role: "assistant", text: `Answer to ${text}`});
+  });
+  // Undone after the first turn's answer: the session shows a fork that ends there, the rest kept to redo.
+  const forked = options?.fork ? file.conversation({conversationId: root, at: answers[0]!}) : undefined;
+  if (forked !== undefined) file.document("pi.agent", {kind: "conversation", conversationId: forked}, agent, {history: "rewindable"});
+  // As 0.8.0 wrote it: a base, then a delta per change, so the conversion replays the deltas.
+  const state = file.document("supernova.session", {kind: "session"}, {conversation: root, forks: {}, checkpoints: {}}, {version: 2});
+  if (forked !== undefined) {
+    file.change(state, "delta", 2, [
+      ["s", ["conversation"], forked],
+      ["s", ["redoConversation"], root],
+      ["s", ["forks", String(answers[0])], forked],
+    ]);
   }
-}
-
-async function appendTurns(conversation: Conversation, texts: readonly string[]): Promise<number[]> {
-  const ids: number[] = [];
-  await conversation.commit(async (tx) => {
-    for (const [turnIndex, text] of texts.entries()) {
-      ids.push(
-        (
-          await tx.appendEntry(conversation.id, {
-            kind: "supernova.user",
-            model: [{role: "user", content: text, timestamp: 0}],
-            data: {contentParts: [{type: "text", text}], turnIndex},
-          } as never)
-        ).id
-      );
-      await tx.appendEntry(conversation.id, {kind: "pi.assistant", model: [fauxAssistantMessage(`Answer to ${text}`)]});
-    }
-  }, ctx);
-  return ids;
+  file.close();
 }
 
 describe("migrating a data root to stores", () => {
@@ -87,8 +67,8 @@ describe("migrating a data root to stores", () => {
     writeFileSync(join(old, "checkpoints", "projects", "marker"), "kept");
     mkdirSync(join(old, "npm"), {recursive: true});
     writeFileSync(join(old, "npm", "marker"), "installed");
-    await writeSession(oldSessionFile(root, "plain"), ["One", "Two"]);
-    await writeSession(oldSessionFile(root, "forked"), ["Alpha", "Beta"], {fork: true});
+    writeSession(oldSessionFile(root, "plain"), ["One", "Two"]);
+    writeSession(oldSessionFile(root, "forked"), ["Alpha", "Beta"], {fork: true});
     writeOldCatalog(root, [
       {id: "plain", projectPath, title: "Plain", pinned: true, createdAt: now, updatedAt: now},
       {id: "forked", projectPath, title: "Forked", pinned: false, createdAt: now, updatedAt: "2026-01-02T00:00:00.000Z", worktree: {branch: "supernova/x", path: "/wt"}},
@@ -220,6 +200,43 @@ describe("migrating a data root to stores", () => {
     const pi = await createPiTestRuntime({root});
     runtimes.push(pi);
     expect(turnContents(await pi.chat.current("plain"))).toHaveLength(2);
+  });
+
+  it("keeps each past state of a document whose changes edit what an earlier one set", async () => {
+    const projectPath = project();
+    const root = mkdtempSync(join(tmpdir(), "sn-migrate-"));
+    dirs.push(root);
+    // The agent's model set as an object, then one of its fields changed: the later delta edits what the earlier set.
+    const file = new OldSessionFile(oldSessionFile(root, "rewound"), 2);
+    const conversation = file.conversation();
+    const agent = file.document("pi.agent", {kind: "conversation", conversationId: conversation}, {cwd: projectPath}, {history: "rewindable"});
+    const first = file.entry(conversation, {role: "user", text: "One"}, {kind: "supernova.user", data: {contentParts: [{type: "text", text: "One"}], turnIndex: 0}});
+    file.change(agent, "delta", 1, [["s", ["model"], {provider: "anthropic", modelId: "first-model"}]]);
+    file.entry(conversation, {role: "assistant", text: "Answer"});
+    file.change(agent, "delta", 1, [["s", ["model", "modelId"], "second-model"]]);
+    file.document("supernova.session", {kind: "session"}, {conversation, forks: {}, checkpoints: {}}, {version: 2});
+    file.close();
+    writeOldCatalog(root, [{id: "rewound", projectPath, pinned: false, createdAt: now, updatedAt: now}]);
+
+    const serverStore = await openHostStore(join(root, "server"), ctx);
+    try {
+      expect(await migrateUserData({root, serverStore})).toMatchObject({sessions: {migrated: ["rewound"], failed: []}});
+    } finally {
+      await serverStore.close(ctx);
+    }
+
+    // The model as it was at each change, as a fork at that point reads it.
+    const store = await openHostStore(join(root, "sessions", "rewound"), ctx);
+    const storage = await durableStorage(store, ctx);
+    try {
+      const id = (await storage.findDocument({kind: "pi.agent", scope: {kind: "conversation", conversationId: conversation as never}}, "current", ctx))!.id;
+      const seqOf = async (entryId: number) => (await storage.entry(entryId as never, ctx))!.commitSeq;
+      expect((await storage.document(id, (await seqOf(first + 1)) as never, ctx))?.value).toMatchObject({model: {modelId: "first-model"}});
+      expect((await storage.document(id, "current", ctx))?.value).toMatchObject({model: {modelId: "second-model"}});
+    } finally {
+      await storage.close(ctx);
+      await store.close(ctx);
+    }
   });
 
   it("refuses a credentials file it cannot read, changing nothing", async () => {

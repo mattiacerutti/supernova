@@ -86,7 +86,6 @@ describe("provider authentication over the wire", () => {
     const server = await startTestServerHost({root, providers: () => native});
     cleanups.push(() => rm(root, {force: true, recursive: true}), server.close);
     const held = await server.client.get(ProvidersService, {}, context);
-    if (held.variant !== "owner") throw new Error("The owner's providers variant did not bind.");
 
     const logins: LoginState[] = [];
     const watch = await held.login.watch(context);

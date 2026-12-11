@@ -35,8 +35,7 @@ export async function prepareImages(
       continue;
     }
     const limits = options.autoResize ? limitsOf(options.model) : {maxWidth: Number.MAX_SAFE_INTEGER, maxHeight: Number.MAX_SAFE_INTEGER, maxBytes: Number.MAX_SAFE_INTEGER};
-    // A copy in its own memory: the worker takes the bytes' buffer, and a small Buffer shares Node's pool.
-    const bytes = new Uint8Array(Buffer.from(image.data, "base64"));
+    const bytes = Buffer.from(image.data, "base64");
     const result = await options.processor.prepare(bytes, mimeType, limits).catch(() => undefined);
     if (!result) {
       hints.push(

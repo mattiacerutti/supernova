@@ -15,7 +15,7 @@ import {ChatService} from "@supernova/contracts/services/chat/services";
 import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import type {RuntimeClient} from "@/runtime/client";
-import {Published, testRuntimeClient} from "@tests/support/test-server";
+import {ownerTick, Published, testRuntimeClient} from "@tests/support/test-server";
 import {assistantEntry, isTurnEntry, page, runningLive, transcript, userEntry} from "@tests/support/session";
 import {
   createTimelineSessions,
@@ -30,6 +30,9 @@ import type {TimelineMockState} from "@tests/timeline/test-api";
 
 const STREAM_LINES_PER_FRAME = 2;
 const ok = null;
+const unserved = async (): Promise<never> => {
+  throw new Error("Not served to a browser.");
+};
 
 const value = async <T>(result: T): Promise<T> => result;
 
@@ -80,74 +83,62 @@ class TimelineServer {
     // One page holds every timeline session; paging is the server's and covered by its tests.
     const server = defineFacet<RuntimePrincipal>((host) => {
       host.serve(SessionsService, (_params, _principal, self) => ({
-        variant: "owner",
-        members: {
-          view: this.view.member(self),
-          showProject: async ({depth, projectPath}) => (this.view.change((draft) => void (draft.projects[projectPath] = this.window(projectPath, depth))), ok),
-          hideProject: async ({projectPath}) => (this.view.change((draft) => void delete draft.projects[projectPath]), ok),
-          loadMore: () => value(null),
-          openSession: async ({sessionId}) => ((this.openId = sessionId), this.refreshView(), ok),
-          closeSession: async () => ((this.openId = null), this.refreshView(), ok),
-          create: async (payload) => (this.createSession(payload), ok),
-          fork: async ({sessionId}) => this.record(sessionId),
-          rename: async ({sessionId, title}) => (this.writeRecord({...this.record(sessionId), title}), ok),
-          pin: async ({pinned, sessionId}) => (this.writeRecord({...this.record(sessionId), pinned}), ok),
-          archive: ({projectPath, sessionId}) => value({projectPath, sessionId}),
-          search: async ({text}) => ({sessions: this.matching((session) => session.title.toLowerCase().includes(text.toLowerCase())), nextCursor: null}),
-          listComposerSuggestions: () => value({items: []}),
-          listModels: () => value([timelineModelDetails]),
-        },
+        view: this.view.member(self),
+        showProject: async ({depth, projectPath}) => (this.view.change((draft) => void (draft.projects[projectPath] = this.window(projectPath, depth))), ok),
+        hideProject: async ({projectPath}) => (this.view.change((draft) => void delete draft.projects[projectPath]), ok),
+        loadMore: () => value(null),
+        openSession: async ({sessionId}) => ((this.openId = sessionId), this.refreshView(), ok),
+        closeSession: async () => ((this.openId = null), this.refreshView(), ok),
+        create: async (payload) => (this.createSession(payload), ok),
+        fork: async ({sessionId}) => this.record(sessionId),
+        rename: async ({sessionId, title}) => (this.writeRecord({...this.record(sessionId), title}), ok),
+        pin: async ({pinned, sessionId}) => (this.writeRecord({...this.record(sessionId), pinned}), ok),
+        archive: ({projectPath, sessionId}) => value({projectPath, sessionId}),
+        search: async ({text}) => ({sessions: this.matching((session) => session.title.toLowerCase().includes(text.toLowerCase())), nextCursor: null}),
+        listComposerSuggestions: () => value({items: []}),
+        listModels: () => value([timelineModelDetails]),
       }));
-      host.serve(SessionStatusService, (_params, _principal, self) => ({variant: "owner", members: {statuses: this.statuses.member(self)}}));
+      host.serve(SessionStatusService, (_params, _principal, _admitted, self) => ({statuses: () => this.statuses.member(self), report: unserved}), ownerTick);
       host.serve(TerminalService, () => {
         throw new Error("Terminals are not available in timeline tests.");
       });
-      host.serve(ConfigurationService, () => ({variant: "owner", members: {get: () => value({modelDefaults: {}})}}));
-      host.serve(ExtensionsService, () => ({variant: "owner", members: {update: () => value(null)}}));
+      host.serve(ConfigurationService, () => ({get: () => value({modelDefaults: {}})}));
+      host.serve(ExtensionsService, () => ({update: () => value(null)}));
       host.serve(FoldersService, () => ({
-        variant: "owner",
-        members: {
-          create: ({path}) => value({path}),
-          listFiles: ({query}) => value({items: [], query}),
-          listSuggestions: ({query}) => value({homePath: TIMELINE_PROJECT_PATH, query, queryPath: query || TIMELINE_PROJECT_PATH, queryPathType: "directory", suggestions: []}),
-        },
+        create: ({path}) => value({path}),
+        listFiles: ({query}) => value({items: [], query}),
+        listSuggestions: ({query}) => value({homePath: TIMELINE_PROJECT_PATH, query, queryPath: query || TIMELINE_PROJECT_PATH, queryPathType: "directory", suggestions: []}),
       }));
       host.serve(ProvidersService, (_params, _principal, self) => ({
-        variant: "owner",
-        members: {
-          providers: new Published<readonly never[]>([]).member(self),
-          login: this.login.member(self),
-          start: async () => fail("ProviderLoginError", "No login."),
-          answer: async () => fail("ProviderLoginError", "No login."),
-          cancel: async () => fail("ProviderLoginError", "No login."),
-          dismiss: () => value(null),
-          logout: () => value(null),
-        },
+        providers: new Published<readonly never[]>([]).member(self),
+        login: this.login.member(self),
+        start: async () => fail("ProviderLoginError", "No login."),
+        answer: async () => fail("ProviderLoginError", "No login."),
+        cancel: async () => fail("ProviderLoginError", "No login."),
+        dismiss: () => value(null),
+        logout: () => value(null),
       }));
       host.serve(WorkspaceService, (_params, _principal, self) => ({
-        variant: "owner",
-        members: {
-          terminals: this.terminals.member(self),
-          closeTerminal: () => value(null),
-          openTerminal: async () => fail("TerminalError", "Terminals are not available in timeline tests."),
-          getChanges: () => value({uncommitted: []}),
-          getDiffContents: () => value({newContents: "", oldContents: ""}),
-          listBranches: async () => fail("WorkspaceNotARepositoryError", "Not a repository."),
-          listFiles: () => value({files: []}),
-          listRepositories: () => value({repositories: []}),
-          readFile: () => value({content: ""}),
-        },
+        terminals: this.terminals.member(self),
+        closeTerminal: () => value(null),
+        openTerminal: async () => fail("TerminalError", "Terminals are not available in timeline tests."),
+        getChanges: () => value({uncommitted: []}),
+        getDiffContents: () => value({newContents: "", oldContents: ""}),
+        listBranches: async () => fail("WorkspaceNotARepositoryError", "Not a repository."),
+        listFiles: () => value({files: []}),
+        listRepositories: () => value({repositories: []}),
+        readFile: () => value({content: ""}),
       }));
     });
     // As on the server, a chat is one session's, and holding an unknown one fails.
     const session = (sessionId: string) =>
       defineFacet<RuntimePrincipal>((host) => {
-        host.serve(ChatService, (_params, _principal, self) => {
-          if (!this.sessions.has(sessionId)) throw new Error("Session not found.");
-          return {
-            variant: "owner",
-            members: {
-              document: this.document(sessionId).member(self),
+        host.serve(
+          ChatService,
+          (_params, _principal, _admitted, self) => {
+            if (!this.sessions.has(sessionId)) throw new Error("Session not found.");
+            return {
+              document: () => this.document(sessionId).member(self),
               abort: async () => (this.settleStream("aborted"), ok),
               compact: async () => ok,
               // Only the paged session has history beyond its first page; paging itself is the server's and covered by its tests.
@@ -156,9 +147,13 @@ class TimelineServer {
               revertToMessage: async ({turnId}) => (this.revertToMessage(sessionId, turnId), ok),
               sendMessage: async ({contentParts}) => (this.startStream(sessionId, contentParts), ok),
               undoCheckpoint: async () => (this.undoCheckpoint(sessionId), ok),
-            },
-          };
-        });
+              forkSeed: unserved,
+              seed: unserved,
+              reload: unserved,
+            };
+          },
+          ownerTick
+        );
       });
     return {server, session};
   }

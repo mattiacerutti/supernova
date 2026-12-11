@@ -1,5 +1,5 @@
 // How models.json fields merge over a provider's models and auth, borrowed from Pi's provider composer
-// (packages/coding-agent/src/core/provider-composer.ts at v1.5.1), chat models only.
+// (packages/coding-agent/src/core/provider-composer.ts at v1.9.1), chat models only.
 
 import type {AnyModel, Api, ApiKeyAuth, AuthContext, AuthInteraction, AuthResult, Model, ModelAuth, OAuthAuth, ProviderAuth, ProviderHeaders} from "@earendil-works/pi-ai";
 import {isModelType} from "@earendil-works/pi-ai";
@@ -64,6 +64,7 @@ export function applyModelOverride(model: Model<Api>, override: ModelsJsonModelO
           output: override.cost.output ?? model.cost.output,
           cacheRead: override.cost.cacheRead ?? model.cost.cacheRead,
           cacheWrite: override.cost.cacheWrite ?? model.cost.cacheWrite,
+          imageOutput: override.cost.imageOutput ?? model.cost.imageOutput,
           tiers: (override.cost.tiers as Model<Api>["cost"]["tiers"]) ?? model.cost.tiers,
         }
       : model.cost,

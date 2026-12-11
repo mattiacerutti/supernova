@@ -49,6 +49,7 @@ These stores are user data across releases. Migrate in place; never require dele
 - **Everything written is verified before it counts.** Tables are read back on a separate host and compared; each session is built in `sessions/.<id>.migrating/`, every Durable record read back and compared, and only then renamed into place.
 - **A crash redoes only the part it was in.** Each part is skipped by what it wrote. A session that fails is logged and retried at the next start; the others are unaffected. Completion is recorded in `supernova.data.migrations`, and later starts skip the scan.
 - A dry run builds and verifies everything in a temporary folder and changes nothing. Only production roots are migrated; a development root starts empty.
+- **No library opens an old session file.** The conversion reads it with SQL alone (`old-session.ts`), so the file stays in the schema its release wrote, and a pi-durable upgrade cannot change what the conversion reads. A version 1 session's turns are rewritten while its records go into the new store (`turn-entries.ts`); a later one is replayed record for record (`durable.ts`). Stores written before a pi-durable upgrade are migrated in place by pi-durable and Chord at their first open, in a transaction.
 
 ## Observation and publication
 
