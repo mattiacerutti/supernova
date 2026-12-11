@@ -4,7 +4,7 @@ import {join, sep} from "node:path";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
 import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/migrate";
-import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
+import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
 import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
 import {OldSessionFile} from "@tests/support/old-session-file";
@@ -200,6 +200,43 @@ describe("migrating a data root to stores", () => {
     const pi = await createPiTestRuntime({root});
     runtimes.push(pi);
     expect(turnContents(await pi.chat.current("plain"))).toHaveLength(2);
+  });
+
+  it("keeps each past state of a document whose changes edit what an earlier one set", async () => {
+    const projectPath = project();
+    const root = mkdtempSync(join(tmpdir(), "sn-migrate-"));
+    dirs.push(root);
+    // The agent's model set as an object, then one of its fields changed: the later delta edits what the earlier set.
+    const file = new OldSessionFile(oldSessionFile(root, "rewound"), 2);
+    const conversation = file.conversation();
+    const agent = file.document("pi.agent", {kind: "conversation", conversationId: conversation}, {cwd: projectPath}, {history: "rewindable"});
+    const first = file.entry(conversation, {role: "user", text: "One"}, {kind: "supernova.user", data: {contentParts: [{type: "text", text: "One"}], turnIndex: 0}});
+    file.change(agent, "delta", 1, [["s", ["model"], {provider: "anthropic", modelId: "first-model"}]]);
+    file.entry(conversation, {role: "assistant", text: "Answer"});
+    file.change(agent, "delta", 1, [["s", ["model", "modelId"], "second-model"]]);
+    file.document("supernova.session", {kind: "session"}, {conversation, forks: {}, checkpoints: {}}, {version: 2});
+    file.close();
+    writeOldCatalog(root, [{id: "rewound", projectPath, pinned: false, createdAt: now, updatedAt: now}]);
+
+    const serverStore = await openHostStore(join(root, "server"), ctx);
+    try {
+      expect(await migrateUserData({root, serverStore})).toMatchObject({sessions: {migrated: ["rewound"], failed: []}});
+    } finally {
+      await serverStore.close(ctx);
+    }
+
+    // The model as it was at each change, as a fork at that point reads it.
+    const store = await openHostStore(join(root, "sessions", "rewound"), ctx);
+    const storage = await durableStorage(store, ctx);
+    try {
+      const id = (await storage.findDocument({kind: "pi.agent", scope: {kind: "conversation", conversationId: conversation as never}}, "current", ctx))!.id;
+      const seqOf = async (entryId: number) => (await storage.entry(entryId as never, ctx))!.commitSeq;
+      expect((await storage.document(id, (await seqOf(first + 1)) as never, ctx))?.value).toMatchObject({model: {modelId: "first-model"}});
+      expect((await storage.document(id, "current", ctx))?.value).toMatchObject({model: {modelId: "second-model"}});
+    } finally {
+      await storage.close(ctx);
+      await store.close(ctx);
+    }
   });
 
   it("refuses a credentials file it cannot read, changing nothing", async () => {

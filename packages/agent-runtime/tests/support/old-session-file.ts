@@ -41,8 +41,8 @@ interface Message {
 }
 
 /**
- * Writes one session file as an old release did, a record at a time: ids from one counter, each write its own commit
- * (seq). Indexed strings are JSON string literals, as both schemas stored them.
+ * Writes one session file as an old release did, a record at a time: ids from one counter, each write its own Durable
+ * commit (seq). Indexed strings are JSON string literals, as both schemas stored them.
  */
 export class OldSessionFile {
   private readonly db: DatabaseSync;
@@ -53,6 +53,8 @@ export class OldSessionFile {
     mkdirSync(dirname(path), {recursive: true});
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA(schema));
+    // One transaction for the whole file: SQLite syncs every autocommitted write, which is slow on Windows runners.
+    this.db.exec("BEGIN");
   }
 
   public conversation(parent?: {readonly conversationId: number; readonly at: number}): number {
@@ -104,6 +106,7 @@ export class OldSessionFile {
 
   public close(): void {
     this.db.prepare("INSERT INTO durable_metadata VALUES (1, ?, ?)").run(String(this.nextId), this.seq + 1);
+    this.db.exec("COMMIT");
     this.db.close();
   }
 

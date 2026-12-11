@@ -84,7 +84,8 @@ export function documentValueAt(document: OldDocument, seq?: number): {readonly 
   let value = structuredClone(base.content) as JsonObject;
   for (const revision of kept.slice(baseIndex + 1)) {
     if (revision.version !== base.version) throw new Error(`Document ${document.record.id} changes version without a base.`);
-    value = apply(value, revision.content as readonly Op[]) as JsonObject;
+    // Chord's `apply` keeps the objects a delta sets: applied as stored, a later delta would edit this one's content.
+    value = apply(value, structuredClone(revision.content) as readonly Op[]) as JsonObject;
   }
   return {version: base.version, value};
 }
@@ -99,10 +100,25 @@ export function findOldDocument(session: OldSession, kind: string, scope: Docume
 }
 
 /** A conversation's entries in id order: each ancestor's up to the lowest fork point below it first, as Durable scans them. */
-export function conversationEntries(session: OldSession, conversationId: ConversationId, upper = Number.POSITIVE_INFINITY): EntryRecord[] {
-  const conversation = session.conversations.find((candidate) => candidate.id === conversationId);
-  const own = session.entries.filter(({record}) => record.conversationId === conversationId && record.id <= upper).map(({record}) => record);
-  if (!conversation?.parent) return own;
-  const {conversationId: parent, at} = conversation.parent;
-  return [...conversationEntries(session, parent, Math.min(upper, at)), ...own];
+export function conversationEntries(session: OldSession, conversationId: ConversationId): EntryRecord[] {
+  // A loop, not a recursion: every undo followed by a send forks, so a chain can be as long as the session.
+  const parents = new Map(session.conversations.map((conversation) => [conversation.id, conversation.parent]));
+  const byConversation = new Map<ConversationId, EntryRecord[]>();
+  for (const {record} of session.entries) {
+    const list = byConversation.get(record.conversationId);
+    if (list) list.push(record);
+    else byConversation.set(record.conversationId, [record]);
+  }
+  const segments: EntryRecord[][] = [];
+  let current: ConversationId | undefined = conversationId;
+  let upper = Number.POSITIVE_INFINITY;
+  while (current !== undefined) {
+    const limit = upper;
+    segments.push((byConversation.get(current) ?? []).filter((entry) => entry.id <= limit));
+    const parent = parents.get(current);
+    if (parent !== undefined) upper = Math.min(upper, parent.at);
+    current = parent?.conversationId;
+  }
+  // The root's segment first, as Durable scans; entries were read in id order.
+  return segments.reverse().flat();
 }

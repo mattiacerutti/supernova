@@ -16,8 +16,8 @@ import type {DurableCounts} from "@supernova/agent-runtime/migrations/user-data/
 import {convertDurable, verifyDurable} from "@supernova/agent-runtime/migrations/user-data/durable";
 import type {OldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
 import {readOldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
-import type {VersionOneState} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
-import {verifyTurnEntries, versionOneState, writeTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
+import type {Rewritten, VersionOneState} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
+import {rewrittenCounts, verifyTurnEntries, versionOneState, writeTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
 import {ProvidersData} from "@supernova/agent-runtime/features/providers/contract";
 import {SessionsData} from "@supernova/agent-runtime/features/sessions/contract";
 import type {SessionRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
@@ -250,14 +250,18 @@ async function replay(old: OldSession, staging: string): Promise<DurableCounts> 
 
 async function rewriteVersionOne(old: OldSession, state: VersionOneState, staging: string): Promise<DurableCounts> {
   const store = await openHostStore(staging, context);
-  let entries: number;
+  let rewritten: Rewritten;
   try {
-    entries = await writeTurnEntries(old, state, store, context);
+    rewritten = await writeTurnEntries(old, state, store, context);
   } finally {
     await store.close(context);
   }
-  await withDurable(staging, (after) => verifyTurnEntries(old, state, after, context));
-  return {conversations: 1, entries, tasks: 0, submissions: 0, documents: 0, revisions: 0};
+  let counts: {readonly conversations: number; readonly documents: number} = {conversations: 0, documents: 0};
+  await withDurable(staging, async (after) => {
+    await verifyTurnEntries(old, state, rewritten, after, context);
+    counts = await rewrittenCounts(after, context);
+  });
+  return {...counts, entries: rewritten.ids.size, tasks: 0, submissions: 0, revisions: 0};
 }
 
 async function withDurable(dir: string, read: (storage: StoreStorage) => Promise<void>): Promise<void> {
