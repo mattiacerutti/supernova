@@ -49,8 +49,11 @@ export class PiExtensions {
     let result = this.loaded.get(projectPath);
     if (!result) {
       const fresh = this.stale.delete(projectPath);
-      result = loadPiExtensions(this.setup, projectPath, {fresh}).then((loaded) => {
+      result = loadPiExtensions(this.setup, projectPath, {fresh}).then(async (loaded) => {
         if (loaded.errors.length > 0) throw new Error(loaded.errors.map(({path, error}) => `${path}: ${error}`).join("\n"));
+        // A registration builds its provider anew, without the models its last refresh found, so a session opened in a
+        // new path, such as a worktree, would not find its selected model.
+        await this.providers.refresh({allowNetwork: false});
         return loaded;
       });
       result.catch(() => this.loaded.delete(projectPath));
