@@ -1,10 +1,11 @@
 import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {Models} from "@earendil-works/pi-ai";
-import type {AgentState, ConversationId, ConversationView, EntryId, EntryRecord, Observation, Observer} from "@earendil-works/pi-durable";
+import type {AgentState, ConversationId, ConversationView, EntryId, EntryRecord, Observation, Observer, TaskGraph} from "@earendil-works/pi-durable";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
-import type {ChatContextUsage, ChatEntries} from "@supernova/contracts/services/chat/schemas";
+import type {ChatContextUsage, ChatDocument, ChatEntries} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import type {HarnessReader} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import {getConversation, getEntries, getLastEntryId, getLastTurn, getState, readEntries} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
@@ -15,6 +16,7 @@ import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 export interface TranscriptFrame {
   readonly state: SessionState;
   readonly view: ConversationView;
+  readonly checkpoint?: ChatDocument["checkpoint"];
   readonly undone: readonly EntryRecord[];
   readonly lastUndoneTurnIndex?: number;
 }
@@ -38,11 +40,19 @@ function turnsOf(observation: ConversationObservation): number {
   return turnsThrough(observation.view().entries);
 }
 
-function frameOf(state: SessionState, observation: ConversationObservation): TranscriptFrame {
-  if (state.redoConversation === undefined) return {state, view: observation.view(), undone: []};
+function turnPhase(graph: TaskGraph): ChatDocument["checkpoint"] {
+  const turn = Object.values(graph.tasks).find((task) => task.kind === TURN_TASK);
+  if (!turn) return undefined;
+  return turn.state.status !== "completing" && turn.state.phase === "before" ? "before" : "after";
+}
+
+function frameOf(state: SessionState, observation: ConversationObservation, phase: ChatDocument["checkpoint"]): TranscriptFrame {
+  const view = observation.view();
+  const checkpoint = view.docs["pi.live"]?.run ? undefined : phase;
+  const frame = {state, view, ...(checkpoint ? {checkpoint} : {})};
+  if (state.redoConversation === undefined) return {...frame, undone: []};
   return {
-    state,
-    view: observation.view(),
+    ...frame,
     undone: observation.undone,
     ...(observation.lastUndoneTurnIndex === undefined ? {} : {lastUndoneTurnIndex: observation.lastUndoneTurnIndex}),
   };
@@ -61,20 +71,24 @@ export class Transcript {
   public async follow(observer: Observer<TranscriptFrame>, attaching: Context): Promise<Observation<TranscriptFrame>> {
     let state: SessionState | undefined;
     let conversationObservation: ConversationObservation | undefined;
+    let tasks: Observation<TaskGraph> | undefined;
+    let phase: ChatDocument["checkpoint"];
     let requestedKey: string | undefined;
     let detached = false;
     // The follow outlives the attach call; its replacements keep the call's telemetry, not its cancellation.
     const following = withoutAbortSignal(attaching);
 
+    // Advance synchronously so Chord batches all three sources in the same Durable commit.
     const emit = (at: Context) => {
       if (detached || !conversationObservation || conversationObservation.conversation !== state!.conversation) return;
-      this.latest = frameOf(state!, conversationObservation);
+      this.latest = frameOf(state!, conversationObservation, phase);
       observer.advance({kind: "value", value: this.latest, ops: [["r", this.latest as never]], retired: false}, at);
     };
 
     const detach = () => {
       detached = true;
       this.latest = undefined;
+      tasks?.detach();
       stateObservation?.detach();
       conversationObservation?.detach();
     };
@@ -128,10 +142,31 @@ export class Transcript {
     const initialState = state ?? (stateObservation.value as SessionState);
     state = initialState;
 
-    conversationObservation = await this.observeCurrentConversation(initialState, {changed: step, end: fail}, attaching);
+    let advanced = false;
+    try {
+      tasks = await this.harness.observeTaskGraph(
+        {
+          advance: (call, at) => {
+            if (call.kind !== "value") return;
+            advanced = true;
+            const next = turnPhase(call.value);
+            if (phase === next) return;
+            phase = next;
+            emit(at);
+          },
+          end: fail,
+        },
+        attaching
+      );
+      if (!advanced) phase = turnPhase(tasks.value);
+      conversationObservation = await this.observeCurrentConversation(initialState, {changed: step, end: fail}, attaching);
+    } catch (error) {
+      detach();
+      throw error;
+    }
     requestedKey = observationKey(initialState, turnsOf(conversationObservation));
 
-    const firstFrame = frameOf(initialState, conversationObservation);
+    const firstFrame = frameOf(initialState, conversationObservation, phase);
     this.latest = firstFrame;
 
     // A state change during the attachment could not emit yet; Chord applies this advance over the first frame.
@@ -145,7 +180,9 @@ export class Transcript {
     const state = await getState(this.harness, context);
     const observation = await this.observeCurrentConversation(state, {changed: () => undefined, end: () => undefined}, context);
     observation.detach();
-    return frameOf(state, observation);
+    const tasks = await this.harness.observeTaskGraph({advance: () => undefined, end: () => undefined}, context);
+    tasks.detach();
+    return frameOf(state, observation, turnPhase(tasks.value));
   }
 
   private async observeCurrentConversation(

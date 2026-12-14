@@ -6,8 +6,8 @@ import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storag
 
 const UNOBSERVED = {advance: () => undefined, end: () => undefined};
 
-// Only the session file writes.
-export type HarnessReader = Pick<Harness, "conversation" | "observeConversation" | "observeDoc" | "snapshot" | "snapshotAsOf">;
+// Only the session file and the turn task write.
+export type HarnessReader = Pick<Harness, "conversation" | "observeConversation" | "observeDoc" | "observeTaskGraph" | "snapshot" | "snapshotAsOf">;
 
 export async function getState(harness: HarnessReader, context: Context): Promise<SessionState> {
   const state = (await harness.snapshot(SessionStateDoc, context)) as SessionState | undefined;

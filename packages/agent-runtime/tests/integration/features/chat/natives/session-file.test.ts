@@ -64,8 +64,8 @@ describe("a session file", () => {
       const model = {provider: selectedPiModel.provider, modelId: selectedPiModel.id, thinkingLevel: "off"};
       const send = async (text: string) => {
         pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-        const sent = await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
-        expect((await sent.answered()).status).toBe("done");
+        await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
+        await waitUntil(async () => expect(await file.isRunning(ctx)).toBe(false));
       };
       const userTexts = (entries: readonly {readonly kind: string; readonly model?: readonly unknown[]}[]) =>
         entries.filter((entry) => entry.kind === USER_ENTRY_KIND).map((entry) => (entry.model?.[0] as {content?: unknown} | undefined)?.content);
@@ -145,8 +145,8 @@ describe("a session file", () => {
     const model = {provider: selectedPiModel.provider, modelId: selectedPiModel.id, thinkingLevel: "off"};
     const send = async (text: string) => {
       pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-      const sent = await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
-      expect((await sent.answered()).status).toBe("done");
+      await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
+      await waitUntil(async () => expect(await file.isRunning(ctx)).toBe(false));
     };
     const following = await file.transcript.follow({advance: (call) => void (call.kind === "value" && frames.push(call.value)), end: () => undefined}, ctx);
     try {
@@ -221,7 +221,7 @@ describe("a session file", () => {
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
     });
-    const sent = await file.send(
+    await file.send(
       {
         content: "What does hello.txt say?",
         contentParts: [{type: "text", text: "What does hello.txt say?"}],
@@ -230,7 +230,7 @@ describe("a session file", () => {
       },
       ctx
     );
-    expect((await sent.answered()).status).toBe("done");
+    await waitUntil(async () => expect(await file.isRunning(ctx)).toBe(false));
     const snapshot = await documentOf(file, record);
     const [user] = snapshot.entries.items;
     expect(snapshot.entries.items.map((entry) => entry.kind)).toEqual([USER_ENTRY_KIND, "pi.assistant", "pi.tool-result", "pi.assistant"]);
@@ -238,7 +238,6 @@ describe("a session file", () => {
     expect(snapshot).not.toHaveProperty("turns");
     expect(snapshot.entries.items[2]?.model?.[0]).toMatchObject({role: "toolResult", toolName: "read", content: [{type: "text", text: "hi there\n"}]});
     expect(systemPrompt).toContain("read: Read file contents");
-    await file.recordAfterTurnCheckpoints(ctx);
     expect((await file.transcript.currentFrame(ctx)).state.checkpoints[String(user!.id)]?.after).toMatchObject({status: "disabled"});
     await file.close(ctx);
   });

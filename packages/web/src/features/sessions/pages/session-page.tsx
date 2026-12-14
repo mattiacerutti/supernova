@@ -268,7 +268,7 @@ export default function SessionPage(props: SessionPageProps) {
                 }
                 onInterrupt={commands.stop}
                 onSubmit={target.kind === "new" ? (contentParts) => void startSession(contentParts) : commands.sendMessage}
-                slashCommandActions={hasSession ? {compact: commands.compact, redo: handleRedo, undo: handleUndo} : undefined}
+                slashCommandActions={hasSession && idle ? {compact: commands.compact, redo: handleRedo, undo: handleUndo} : undefined}
                 streamStatus={view.status}
                 topExtension={
                   hasSession && (
@@ -301,7 +301,7 @@ export default function SessionPage(props: SessionPageProps) {
                 items={committedItems}
                 liveItems={liveItems}
                 onForkFromTurn={idle ? handleForkFromTurn : undefined}
-                onRevertToMessage={handleRevertToMessage}
+                onRevertToMessage={idle ? handleRevertToMessage : undefined}
                 sessionId={sessionId}
                 setupStep={view.setupStep}
                 streamError={view.error}

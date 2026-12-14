@@ -1,13 +1,13 @@
 import {lit, obj, oneOf, opt, type Static, str, union} from "@earendil-works/chord";
-import type {LiveState} from "@supernova/contracts/services/chat/schemas";
+import type {ChatDocument, LiveState} from "@supernova/contracts/services/chat/schemas";
 
 export const SessionSetupStep = oneOf("worktree");
 
 export const SessionActivity = oneOf("idle", "running", "compacting");
 
-export function sessionActivityOf(live: LiveState): SessionActivity {
+export function sessionActivityOf(live: LiveState, checkpoint?: ChatDocument["checkpoint"]): SessionActivity {
   if ((live.compactions ?? []).some((compaction) => compaction.blocking || compaction.trigger === "manual")) return "compacting";
-  return live.run === undefined ? "idle" : "running";
+  return live.run || checkpoint ? "running" : "idle";
 }
 
 const NoticeFields = {

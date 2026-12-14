@@ -19,7 +19,7 @@ Client-owned execution, durable client replay of every stream event, and multi-c
 
 ## Ownership and storage
 
-Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its store: the hosts open `sessions/<id>/store.sqlite` before the host and closes it after, `ChatState` opens `Chat` over it, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
+Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it installs the turn task and owns writes to the harness. Its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. [SessionHosts](../../packages/agent-runtime/src/hosts/session.ts) opens `sessions/<id>/store.sqlite` before the session host starts and closes it after the host stops. `ChatState` opens `Chat` over that store. The host gets its catalog record once, at startup. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
 
 | State                                 | Owner                                | Lifetime       |
 | ------------------------------------- | ------------------------------------ | -------------- |
@@ -67,7 +67,7 @@ Status must be available without following every full transcript. A subscription
 
 Chord owns snapshot/delta synchronization. Reconnect from a new authoritative snapshot rather than maintaining hand-written replay counters. A slow client can be disconnected and resynchronize; do not retain unbounded output for it or assume clients saw every intermediate transition.
 
-`ChatState` follows Durable instead of rebuilding on demand: one `self.follow` over the state document and the view of its current conversation, and a synchronous derive over it builds the document for each commit. Durable's view carries the entries, so the derive needs no read for them; the one routine reads the context usage. Context usage therefore settles a moment after the commit that changed it.
+`ChatState` follows Durable instead of rebuilding on demand: one `self.follow` over the state document, the live task graph and the view of the current conversation, and a synchronous derive over it builds the document for each commit. Durable's view carries the entries, so the derive needs no read for them; the one routine reads the context usage. Context usage therefore settles a moment after the commit that changed it.
 
 Publication must preserve coherence:
 
@@ -94,7 +94,11 @@ Keep server truth separate from pending client intent; apply optimism in one sha
 
 ## Admission, settlement, and engine capabilities
 
-Sending resolves when the engine has placed the input, not when the run finishes. Work and any later failures belong to the session after that point. Settlement must catch runs completed while nothing watched them, including missing after-turn checkpoints after a restart. Do not depend only on observing a running-to-idle transition.
+[Admission](../../packages/agent-runtime/src/features/chat/lib/turns/admission.ts) checks for active work and reserves one foreground `supernova.turn` in the same transaction. The command guard also excludes preparation, navigation and manual compaction. Sending resolves at input placement, not reservation or completion. A client waiting for that acknowledgement does not drive the work.
+
+Install the [turn task](../../packages/agent-runtime/src/features/chat/lib/turns/task.ts) before resuming the harness. Its input holds the prepared message so a restart before placement doesn't reread skills or resize images again. It sleeps on its submission's settlement, including unanswered outcomes. Settlement can precede `afterRun` work. Generation is a sibling and can hand off to a new task, so join the current generation until the run ends. Never wait for conversation idle from inside the turn: it would wait for itself.
+
+Derive busy state from the live task graph and `pi.live`, not a persisted flag. No run does not mean idle: the turn can still be capturing either checkpoint. Activity observers report progress only; the task completes even when nobody watches.
 
 Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
 
@@ -104,7 +108,7 @@ Similarly, background compaction needs a timeline design before enabling it. Kee
 
 - **Command rejection:** preparation or admission failure rejects the command; remove its pending client intent without pretending work was accepted.
 - **Run failure:** preserve produced output and surface the failure in the turn or a session notice. A returned send response does not mean later work succeeded.
-- **User abort:** end the run through its normal settlement path, retaining what was produced.
+- **User abort:** before placement, cancel without changing history or redo. After placement, drain generation and tools and checkpoint partial work. Hide Stop during final capture; a late abort must still finish it.
 - **Browser disconnect:** release that connection's holds only. Reestablish subscriptions and refresh stale query data on reconnect.
 - **Server shutdown or crash:** close storage without converting work into user cancellation. On reopening, let the engine resume from committed state and decide replay safety; non-replay-safe tools must not be blindly rerun.
 - **Archival:** mark the catalog record archived before cleanup so new session hosts are refused, including automatic retries from existing references after host release. This is not equivalent to closing storage for shutdown.

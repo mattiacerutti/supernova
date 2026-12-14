@@ -25,6 +25,7 @@ import {prepareImages} from "@supernova/agent-runtime/features/chat/lib/user-mes
 import {messageText} from "@supernova/agent-runtime/features/chat/lib/user-message/text";
 import type {SessionModel} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
+import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import type {PiExtensions, SessionExtensions} from "@supernova/agent-runtime/features/extensions/contract";
 import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
@@ -78,11 +79,12 @@ export class Chat {
 
   private piExtensions: SessionExtensions;
   private titled: boolean;
-  private activity: SessionActivity | undefined;
+  private reportedActivity: SessionActivity | "preparing" | undefined;
 
   // Durable knows nothing of checkpoint navigation, so it cannot say this session is busy with one.
   private commandRunning = false;
-  private cancelled = false;
+  // Stop can arrive while we prepare attachments, before there is a task for Durable to abort.
+  private preparationCancelled = false;
 
   private constructor(input: {readonly deps: ChatDeps; readonly ports: ChatPorts; readonly file: SessionFile; readonly piExtensions: SessionExtensions}) {
     this.deps = input.deps;
@@ -112,7 +114,11 @@ export class Chat {
         store: deps.store,
         checkpoints: deps.checkpointStore,
         onEntriesCommitted: (at) => void ports.report({kind: "entries", at}).catch(() => undefined),
-        onReport: (error) => void ports.report({kind: "notice", notice: {level: "warning", message: errorMessage(error, String(error))}}).catch(() => undefined),
+        onReport: (report) => {
+          const {kind, error} = report;
+          const level = kind === "task_faulted" || (kind === "task_error" && report.task.kind === TURN_TASK) ? "error" : "warning";
+          void ports.report({kind: "notice", notice: {level, message: errorMessage(error, String(error))}}).catch(() => undefined);
+        },
       },
       context
     );
@@ -144,17 +150,16 @@ export class Chat {
     await this.file.close(context);
   }
 
-  public async updateActivity(frame: TranscriptFrame, context: Context): Promise<void> {
+  public async updateActivity(frame: TranscriptFrame): Promise<void> {
     const live = (frame.view.docs["pi.live"] ?? {}) as LiveState;
-    const activity = sessionActivityOf(live);
-    if (activity !== this.activity) {
-      // A resumed run keeps the time of its durable user entry, not the time the host reopened.
-      const at = activity === "idle" && this.activity !== undefined ? Date.now() : live.run && frame.view.entries.findLast(isTurnStart)?.model?.[0]?.timestamp;
-      this.activity = activity;
-      await this.ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
-    }
-
-    if (activity === "idle") await this.file.recordAfterTurnCheckpoints(context);
+    const activity = sessionActivityOf(live, frame.checkpoint);
+    // Busy starts before placement. Anchor the sidebar when the actual user entry lands, also on resume.
+    const stage = frame.checkpoint === "before" ? "preparing" : activity;
+    if (stage === this.reportedActivity) return;
+    const sentAt = live.run || frame.checkpoint === "after" ? frame.view.entries.findLast(isTurnStart)?.model?.[0]?.timestamp : undefined;
+    const at = activity === "idle" && this.reportedActivity !== undefined ? Date.now() : sentAt;
+    this.reportedActivity = stage;
+    await this.ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
   }
 
   public loadHistory(input: LoadHistoryPayload, context: Context): Promise<LoadHistoryResult> {
@@ -162,7 +167,7 @@ export class Chat {
   }
 
   public async abort(context: Context): Promise<void> {
-    this.cancelled = true;
+    this.preparationCancelled = true;
     await this.file.stop(context);
   }
 
@@ -174,10 +179,11 @@ export class Chat {
     return this.file.seed(seed, context);
   }
 
-  public async sendMessage(input: SendMessagePayload, context: Context): Promise<void> {
-    if (this.commandRunning) throw new Error(BUSY);
-    this.cancelled = false;
+  public sendMessage(input: SendMessagePayload, context: Context): Promise<void> {
+    return this.command(context, (commandContext) => this.prepareMessage(input, commandContext));
+  }
 
+  private async prepareMessage(input: SendMessagePayload, context: Context): Promise<void> {
     const model = findSelectedModel(this.deps.models, input.modelReference);
     if (!(await this.deps.models.checkAuth(model.provider))) throw new Error(`No API key for ${model.provider}/${model.id}`);
 
@@ -198,28 +204,16 @@ export class Chat {
     });
     const text = hints.length > 0 ? `${prompt}\n\n${hints.join("\n")}` : prompt;
 
-    if (this.cancelled) throw new Error("Session was cancelled.");
+    if (this.preparationCancelled) throw new Error("Session was cancelled.");
 
-    // Once the message is being placed, its turn record must land even if the caller leaves.
-    const sent = await this.file.send(
+    await this.file.send(
       {
         content: images.length > 0 ? [{type: "text", text}, ...images] : text,
         contentParts,
         captureCheckpoint: input.captureCheckpoints ?? true,
         model: {provider: model.provider, modelId: model.id, thinkingLevel: toPiThinkingLevel(input.modelReference.thinkingLevel)},
       },
-      withoutAbortSignal(context)
-    );
-
-    void sent.answered().then(
-      (settled) => {
-        // Aborts are the user's; model errors show in the turn.
-        if (settled.status === "unanswered" && settled.reason !== "aborted" && settled.reason !== "model_error") {
-          this.reportError(typeof settled.detail === "string" ? settled.detail : `The message was not answered (${settled.reason}).`);
-        }
-      },
-      // Closing the session ends the wait, not the turn, which resumes when it opens again.
-      () => undefined
+      context
     );
   }
 
@@ -276,10 +270,10 @@ export class Chat {
   private async command(context: Context, run: (context: Context) => Promise<void>): Promise<void> {
     if (this.commandRunning) throw new Error(BUSY);
     this.commandRunning = true;
-    this.cancelled = false;
+    this.preparationCancelled = false;
     try {
       if (await this.file.isRunning(context)) throw new Error(BUSY);
-      // A restore or compaction must not stop halfway because the caller left.
+      // A disconnect is not a request to stop server-owned work.
       await run(withoutAbortSignal(context));
     } finally {
       this.commandRunning = false;

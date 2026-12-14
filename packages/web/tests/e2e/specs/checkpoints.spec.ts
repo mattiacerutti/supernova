@@ -3,9 +3,7 @@ import {expect, test} from "@tests/e2e/harness/fixtures";
 test.describe("checkpoints", () => {
   test.use({projectFiles: {"notes.md": "original\n"}, projectGit: true});
 
-  // TODO(pi-tasks): enable once checkpoints run as pi-durable tasks. The after-checkpoint lands after the turn reports finished, so
-  // an undo right then restores the wrong checkpoint; pi-durable extensions cannot yet start a task at each turn's end.
-  test.fixme("undo restores the files a turn changed, redo puts them back, and both survive a reload", async ({app, model, project}) => {
+  test("undo restores the files a turn changed, redo puts them back, and both survive a reload", async ({app, model, project}) => {
     model.reply("Nothing to change.");
     await app.composer.send("Look first");
     await expect(app.timeline.text("Nothing to change.")).toBeVisible();
@@ -30,7 +28,7 @@ test.describe("checkpoints", () => {
     await app.timeline.expectExchange("Look first", "Rewrite the notes");
   });
 
-  test.fixme("reverting to a message rolls back that turn and every later one, files included", async ({app, model, project}) => {
+  test("reverting to a message rolls back that turn and every later one, files included", async ({app, model, project}) => {
     model.useTools([{name: "write", arguments: {path: "a.txt", content: "a\n"}}], "Wrote a.");
     await app.composer.send("Write a");
     await expect(app.timeline.text("Wrote a.")).toBeVisible();
@@ -45,6 +43,23 @@ test.describe("checkpoints", () => {
     await expect(app.timeline.text("Write a")).toHaveCount(0);
     await expect.poll(async () => [await project.read("a.txt"), await project.read("b.txt")]).toEqual([undefined, undefined]);
     expect(await project.read("notes.md")).toBe("original\n");
+  });
+
+  test("Stop keeps a tool's changes undoable and redoable", async ({app, model, project}) => {
+    const write = model.hold({after: {name: "write", arguments: {path: "notes.md", content: "partial\n"}}});
+    const answer = model.hold({before: "Working on it"});
+    await app.composer.send("Edit the notes");
+    await write.started;
+    write.release();
+    await answer.started;
+    expect(await project.read("notes.md")).toBe("partial\n");
+    await expect(app.page.getByRole("button", {name: "Revert to this message"})).toHaveCount(0);
+    await app.composer.stop();
+
+    await app.composer.command("undo");
+    await expect.poll(() => project.read("notes.md")).toBe("original\n");
+    await app.composer.command("redo");
+    await expect.poll(() => project.read("notes.md")).toBe("partial\n");
   });
 
   test("a new message after an undo replaces the undone turn, so there is nothing to redo", async ({app, model}) => {

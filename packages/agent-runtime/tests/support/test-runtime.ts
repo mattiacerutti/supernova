@@ -196,19 +196,7 @@ export async function createPiTestRuntime(input?: {
   };
 
   const checkpointStore = input?.checkpointStore ?? new FileCheckpointStore(join(root, "checkpoints"));
-  // `settled` waits on running captures instead of reading the session file while git snapshots the project.
-  const capturing = new Set<Promise<void>>();
-  const countedStore: CheckpointStore = {
-    capture: (capture) => {
-      const running = checkpointStore.capture(capture);
-      const tracked = running.finally(() => capturing.delete(tracked)).catch(() => undefined);
-      capturing.add(tracked);
-      return running;
-    },
-    deleteSession: (session) => checkpointStore.deleteSession(session),
-    restore: (restore) => checkpointStore.restore(restore),
-  };
-  const server = await startTestServerHost({root, providers: providersOf, checkpointStore: countedStore, resources});
+  const server = await startTestServerHost({root, providers: providersOf, checkpointStore, resources});
   await providers!.refresh({allowNetwork: false});
   const ctx = BACKGROUND_CONTEXT;
   const owner = server.client;
@@ -388,31 +376,16 @@ export async function createPiTestRuntime(input?: {
     }
   };
 
-  const settled = async (sessionId: string, timeoutMs?: number): Promise<void> => {
+  // Settlement includes Git capture across every repository in the project.
+  const settled = async (sessionId: string, timeoutMs = 10_000): Promise<void> => {
     await waitUntil(
       async () => {
-        if ((await chat.current(sessionId)).live.run !== undefined) throw new Error("Session is still running.");
+        const session = await chat.current(sessionId);
+        if (session.live.run || session.checkpoint) throw new Error("Session is still running.");
+        await showsCurrentConversation(sessionId, (await committed(sessionId))?.lastEntryId);
       },
       {timeoutMs}
     );
-    const recorded = async () => {
-      const files = await committed(sessionId);
-      if (Object.values(files?.state.checkpoints ?? {}).some((record) => record.after === undefined)) throw new Error("A turn has no after-turn checkpoint yet.");
-      await showsCurrentConversation(sessionId, files?.lastEntryId);
-    };
-    // A capture takes as long as git does on the machine: the wait for its record starts once it finished.
-    let done = false;
-    while (!done) {
-      while (capturing.size > 0) await Promise.all(capturing);
-      await waitUntil(
-        async () => {
-          // A capture that started meanwhile ends this wait; the next one starts after it.
-          if (capturing.size === 0) await recorded();
-          done = capturing.size === 0;
-        },
-        {timeoutMs, intervalMs: 25}
-      );
-    }
   };
 
   const showsCurrentConversation = async (sessionId: string, lastEntryId: number | undefined) => {

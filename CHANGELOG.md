@@ -17,8 +17,11 @@ All notable changes to Supernova are documented in this file.
 
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 - Changed Supernova to run on Pi 1.9.1.
+- Changed how older sessions handle missing checkpoints: reopening a session no longer saves today's files as the result of a past turn.
 
 ### Fixed
+
+- Fixed undo and redo sometimes restoring the wrong files when used immediately after a turn finished or was stopped.
 
 ### Removed
 

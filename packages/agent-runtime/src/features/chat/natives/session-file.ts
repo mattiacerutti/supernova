@@ -1,21 +1,22 @@
-import {randomUUID} from "node:crypto";
 import type {Context} from "@earendil-works/chord/context";
 import type {ChordStore} from "@earendil-works/chord";
 import type {ImageContent, Models, TextContent} from "@earendil-works/pi-ai";
-import type {AgentState, CompactionResult, Conversation, ConversationId, EntryId, Harness, Registry} from "@earendil-works/pi-durable";
-import {AgentDoc, ConversationBusy, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
+import type {AgentState, CompactionResult, Conversation, ConversationId, EntryId, Harness, Registry, Report} from "@earendil-works/pi-durable";
+import {AgentDoc, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import type {ForkSeed} from "@supernova/contracts/services/chat/procedures";
 import {CheckpointConflictError, CheckpointInheritedError, CheckpointUncapturedError} from "@supernova/contracts/services/chat/procedures";
-import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
-import type {CheckpointRef, CheckpointStatus, SessionState, TurnCheckpoints, TurnPosition} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
+import {createTurnTask, TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
+import {hasActiveWork, startTurn} from "@supernova/agent-runtime/features/chat/lib/turns/admission";
+import type {CheckpointRef, SessionState, TurnCheckpoints, TurnPosition} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {SessionStateDoc, turnPositions} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {dropRedo} from "@supernova/agent-runtime/features/chat/lib/storage/writes";
 import type {SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 import {createCodingTools} from "@supernova/agent-runtime/features/chat/tools/coding";
 import {engineSettings} from "@supernova/agent-runtime/features/chat/lib/engine-settings";
-import {getConversation, getConversationView, getEntries, getFirstEntryId, getLastEntryId, getLastTurn, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
+import {getConversation, getConversationView, getEntries, getFirstEntryId, getLastEntryId, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import type {PromptResources} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
@@ -38,10 +39,6 @@ export interface SessionModel {
   readonly thinkingLevel: string;
 }
 
-export interface SentMessage {
-  readonly answered: () => Promise<{readonly status: string; readonly reason?: string; readonly detail?: unknown}>;
-}
-
 function strictJson<T>(value: T): T {
   // Documents reject `undefined`.
   return JSON.parse(JSON.stringify(value)) as T;
@@ -55,6 +52,7 @@ export class SessionFile {
   private readonly registry: Registry;
   private readonly env: NodeExecutionEnv;
   private readonly checkpoints: CheckpointStore;
+  private readonly turn: ReturnType<typeof createTurnTask>;
   private builtIn: readonly SessionExtension[] = [];
 
   private constructor(input: {
@@ -72,6 +70,7 @@ export class SessionFile {
     this.registry = input.registry;
     this.env = input.env;
     this.checkpoints = input.checkpoints;
+    this.turn = createTurnTask(input.sessionId, input.cwd, input.checkpoints);
     this.transcript = new Transcript({harness: input.harness, models: input.models});
   }
 
@@ -81,7 +80,7 @@ export class SessionFile {
       /** The session host's store: one host, so one writer, per session. */
       readonly store: ChordStore;
       readonly checkpoints: CheckpointStore;
-      readonly onReport: (error: unknown) => void;
+      readonly onReport: (report: Report) => void;
       readonly onEntriesCommitted?: (at: string) => void;
     },
     context: Context
@@ -125,6 +124,7 @@ export class SessionFile {
 
   public replaceSetup(setup: SessionFileSetup): void {
     this.builtIn = [
+      defineExtension({name: TURN_TASK, tasks: [this.turn]}),
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
     ];
@@ -143,8 +143,7 @@ export class SessionFile {
     }
   }
 
-  // TODO(queue): with `whenBusy: "steer" | "followUp"`, record the turn's checkpoints when the engine places the input.
-  public async send(
+  public send(
     input: {
       readonly content: string | (TextContent | ImageContent)[];
       readonly contentParts: readonly UserMessageContentPart[];
@@ -152,33 +151,19 @@ export class SessionFile {
       readonly model: SessionModel;
     },
     context: Context
-  ): Promise<SentMessage> {
-    const checkpoints: TurnCheckpoints = {capture: input.captureCheckpoint, before: await this.checkpoint(input.captureCheckpoint)};
-    const conversation = await this.conversationFor(input.model, context);
-    const previous = userEntryData(await getLastTurn(this.harness, conversation.id, undefined, context));
-    const data: UserEntryData = {contentParts: [...input.contentParts], turnIndex: (previous?.turnIndex ?? -1) + 1};
-
-    let submission;
-    let entryId;
-    try {
-      submission = await conversation.submit({type: "input", content: input.content, whenBusy: "reject", entry: {kind: USER_ENTRY_KIND, data: strictJson(data) as never}}, context);
-      const placed = await submission.status(context);
-      if (placed.type !== "input" || placed.entry === undefined) throw new Error("The message was not placed.");
-      entryId = placed.entry;
-    } catch (error) {
-      throw error instanceof ConversationBusy ? new Error("Session already has active work.") : error;
-    }
-
-    await this.update((state) => {
-      state.checkpoints[String(entryId)] = strictJson(checkpoints);
-      state.workspaceCheckpoint = checkpoints.before;
-    }, context);
-
-    return {answered: () => submission.wait(context)};
+  ): Promise<void> {
+    return startTurn(this.harness, this.turn, {...input, agent: agentChange(input.model)}, context);
   }
 
   public async compact(model: SessionModel, context: Context): Promise<void> {
-    const taskId = await (await this.conversationFor(model, context)).compact(undefined, context);
+    const conversation = await this.harness.commit(async (tx) => {
+      const state = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
+      await dropRedo(tx, state);
+      return state.conversation;
+    }, context);
+    const target = await getConversation(this.harness, conversation, context);
+    await target.configure(agentChange(model), context);
+    const taskId = await target.compact(undefined, context);
     const {outcome} = (await this.harness.waitForTask(taskId, context)).state;
     if (outcome.status === "aborted") return;
     if (outcome.status !== "completed") throw new Error(outcome.error?.message ?? `Compaction ${outcome.status}.`);
@@ -192,8 +177,7 @@ export class SessionFile {
   }
 
   public async isRunning(context: Context): Promise<boolean> {
-    const view = await getConversationView(this.harness, (await getState(this.harness, context)).conversation, context);
-    return view.docs["pi.live"]?.run !== undefined;
+    return this.harness.commit(hasActiveWork, context);
   }
 
   /**
@@ -210,8 +194,10 @@ export class SessionFile {
 
     const count = target({turns, active});
     const boundary = count < active ? turns[count]?.checkpoints?.before : turns[count - 1]?.checkpoints?.after;
+    // An unfinished turn can still have its before-tree recorded as the current workspace in older sessions.
+    const unfinished = active === turns.length && !turns.at(-1)?.checkpoints?.after;
     // Restore first: a failed restore leaves the session where it was.
-    if (boundary?.status === "captured") await this.restore(boundary, state.workspaceCheckpoint, force);
+    if (boundary?.status === "captured") await this.restore(boundary, unfinished ? undefined : state.workspaceCheckpoint, force);
 
     const fullEnd = await getLastEntryId(this.harness, fullConversation, context);
     const point = count >= turns.length ? (fullEnd ?? null) : (turns[count - 1]?.endId ?? null);
@@ -224,21 +210,7 @@ export class SessionFile {
       else draft.redoConversation = fullConversation;
       if (conversation !== fullConversation) draft.forks[String(point)] = conversation;
       if (boundary) draft.workspaceCheckpoint = boundary;
-    }, context);
-  }
-
-  public async recordAfterTurnCheckpoints(context: Context): Promise<void> {
-    // Every open record, so turns whose run ended while the host was down get one too.
-    const open = Object.entries((await getState(this.harness, context)).checkpoints).filter(([, record]) => record.after === undefined);
-    if (open.length === 0) return;
-
-    const after = await this.checkpoint(open.some(([, record]) => record.capture));
-    await this.update((state) => {
-      for (const [turnId] of open) {
-        const record = state.checkpoints[turnId];
-        if (record) state.checkpoints[turnId] = {...record, after: record.capture ? after : {...after, status: "disabled"}};
-      }
-      state.workspaceCheckpoint = after;
+      else delete draft.workspaceCheckpoint;
     }, context);
   }
 
@@ -275,23 +247,12 @@ export class SessionFile {
       Object.assign(((await tx.doc(SessionStateDoc)) as unknown as SessionState).checkpoints, checkpoints);
     }, context);
 
-    if (seed.model) await this.configure(root, seed.model, context);
+    if (seed.model) await root.configure(agentChange(seed.model), context);
   }
 
   public async close(context: Context): Promise<void> {
     await this.harness.close(context);
     await this.env.cleanup(context);
-  }
-
-  private async checkpoint(capture: boolean): Promise<CheckpointRef> {
-    const checkpointId = randomUUID();
-    const status: CheckpointStatus = !capture
-      ? "disabled"
-      : await this.checkpoints
-          .capture({checkpointId, projectRoot: this.cwd, sessionId: this.sessionId})
-          .then(() => "captured" as const)
-          .catch(() => "failed" as const);
-    return {checkpointId, sessionId: this.sessionId, status};
   }
 
   private async restore(boundary: CheckpointRef, workspaceCheckpoint: CheckpointRef | undefined, force: boolean): Promise<void> {
@@ -322,29 +283,6 @@ export class SessionFile {
     }, context);
   }
 
-  private async configure(conversation: Conversation, model: SessionModel, context: Context): Promise<void> {
-    await conversation.configure(
-      {model: {provider: model.provider, modelId: model.modelId}, thinkingLevel: model.thinkingLevel as NonNullable<AgentState["thinkingLevel"]>},
-      context
-    );
-  }
-
-  private async conversationFor(model: SessionModel, context: Context): Promise<Conversation> {
-    const {conversation, redoConversation} = await getState(this.harness, context);
-    // Acting on the shown turns drops the undone ones and their checkpoints: nothing reaches them again.
-    if (redoConversation !== undefined) {
-      const end = await getLastEntryId(this.harness, conversation, context);
-      await this.update((state) => {
-        for (const turnId of Object.keys(state.checkpoints)) if (end === undefined || Number(turnId) > end) delete state.checkpoints[turnId];
-        delete state.redoConversation;
-      }, context);
-    }
-
-    const target = await getConversation(this.harness, conversation, context);
-    await this.configure(target, model, context);
-    return target;
-  }
-
   /**
    * `fullConversation` up to `point` (`null`: before its first entry): a fork navigation made, else a new one. Entry IDs
    * are session-wide, so any conversation ending at `point` has the same history.
@@ -366,6 +304,10 @@ export class SessionFile {
   private async copyAgent(from: ConversationId, to: Conversation, context: Context): Promise<void> {
     const first = await getFirstEntryId(this.harness, from, context);
     const agent = first === undefined ? undefined : await this.harness.snapshotAsOf(AgentDoc, from, first as EntryId, context);
-    if (agent?.model) await this.configure(to, {provider: agent.model.provider, modelId: agent.model.modelId, thinkingLevel: agent.thinkingLevel ?? "off"}, context);
+    if (agent?.model) await to.configure({model: agent.model, thinkingLevel: agent.thinkingLevel ?? "off"}, context);
   }
+}
+
+function agentChange(model: SessionModel) {
+  return {model: {provider: model.provider, modelId: model.modelId}, thinkingLevel: model.thinkingLevel as NonNullable<AgentState["thinkingLevel"]>};
 }

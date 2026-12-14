@@ -6,7 +6,7 @@ import {buildSessionTurns} from "@/features/sessions/lib/timeline/turns/build-tu
 import type {PendingMessage, SessionOptimism} from "@/features/sessions/stores/session-optimism-store";
 import type {SessionTurn} from "@/features/sessions/types/session-turn";
 
-export type SessionStatusKind = "checkpoint-navigating" | "compacting" | "idle" | "stopping" | "streaming";
+export type SessionStatusKind = "checkpoint-navigating" | "compacting" | "finalizing" | "idle" | "stopping" | "streaming";
 
 export interface SessionStatus {
   readonly status: SessionStatusKind;
@@ -44,11 +44,11 @@ function navigated(turns: readonly SessionTurn[], undoneTurns: readonly SessionT
   return {turns: all.slice(0, shown), undoneTurns: all.slice(shown)};
 }
 
-export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: SessionOptimism = {}, session?: Pick<ChatDocument, "live">): SessionStatus {
+export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: SessionOptimism = {}, session?: Pick<ChatDocument, "live" | "checkpoint">): SessionStatus {
   // The document's `live` wins: status can lag it by a frame.
-  const activity = session ? sessionActivityOf(session.live) : (entry?.activity ?? "idle");
+  const activity = session ? sessionActivityOf(session.live, session.checkpoint) : (entry?.activity ?? "idle");
   return {
-    status: statusOf(activity, optimism),
+    status: session?.checkpoint === "after" ? "finalizing" : statusOf(activity, optimism),
     // Until the runtime reports a step or the run starts.
     setupStep: entry?.setupStep ?? (activity === "idle" ? (optimism.setupStep ?? null) : null),
     error: optimism.error ?? null,

@@ -1,4 +1,4 @@
-import {arr, int, nul, num, obj, opt, type Static, str, union} from "@earendil-works/chord";
+import {arr, int, nul, num, obj, oneOf, opt, type Static, str, union} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
 import type {AgentState, EntryRecord, LiveState, UsageState} from "./engine";
 import {UserMessageContentPart} from "./user-message";
@@ -29,6 +29,8 @@ export const ChatDocument = obj({
   undone: ChatEntries,
   agent: json<AgentState>(),
   live: json<LiveState>(),
+  /** Turn work outside pi.live.run. Only the before-capture is cancellable. */
+  checkpoint: opt(oneOf("before", "after")),
   usage: json<UsageState>(),
   /** The active run's first user entry. */
   runStart: opt(num()),

@@ -357,6 +357,7 @@ describe("checkpoint store", () => {
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     await writeFile(manifestPath, `${JSON.stringify({...manifest, sessionId: "another-session"})}\n`);
 
+    await expect(capture(storageRoot, repo, "before")).rejects.toThrow("Checkpoint manifest ownership is invalid.");
     await expect(restore(storageRoot, repo, "after", "before")).rejects.toThrow("Checkpoint manifest ownership is invalid.");
     await expect(readFile(join(repo, "tracked.txt"), "utf8")).resolves.toBe("after\n");
   });
@@ -374,6 +375,7 @@ describe("checkpoint store", () => {
     const shadowGitDir = join(projectStorage, "repositories", manifest.repositories[0].repositoryId, "git");
     await git(shadowGitDir, ["update-ref", "-d", manifest.repositories[0].refName]);
 
+    await expect(capture(storageRoot, repo, "before")).rejects.toThrow();
     await expect(restore(storageRoot, repo, "after", "before")).rejects.toThrow();
     await expect(readFile(join(repo, "tracked.txt"), "utf8")).resolves.toBe("after\n");
   });

@@ -1,0 +1,10 @@
+import type {Tx} from "@earendil-works/pi-durable";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+
+/** Sending or compacting on the shown branch makes the undone turns unreachable. */
+export async function dropRedo(tx: Tx, state: SessionState): Promise<void> {
+  if (state.redoConversation === undefined) return;
+  const end = await tx.latestEntryId(state.conversation);
+  for (const turnId of Object.keys(state.checkpoints)) if (end === undefined || Number(turnId) > end) delete state.checkpoints[turnId];
+  delete state.redoConversation;
+}

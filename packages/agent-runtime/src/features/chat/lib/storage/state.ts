@@ -41,7 +41,7 @@ export const SessionStateDoc = defineDoc<SessionState & JsonObject>({
 
 export interface TurnPosition {
   readonly turnId: string;
-  /** Absent between placing the message and recording them. */
+  /** Older sessions and inherited entries may have no recorded boundaries. */
   readonly checkpoints: TurnCheckpoints | undefined;
   readonly previousId: number | undefined;
   readonly endId: number;

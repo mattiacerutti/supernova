@@ -5,9 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {promisify} from "node:util";
 import type {AssistantMessage} from "@earendil-works/pi-ai";
-import {afterEach, describe, expect, it} from "vitest";
-import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {
@@ -517,28 +515,20 @@ describe("checkpoint navigation", () => {
     }
   );
 
-  // TODO(pi-tasks): enable once checkpoints run as pi-durable tasks. The after-checkpoint lands after the run is published as
-  // finished, so an undo in between restores the wrong checkpoint; pi-durable extensions cannot yet start such a task.
-  it.skip("restores files on an undo that arrives before the finished turn's after-checkpoint is captured", async () => {
+  it("refuses commands until after-capture finishes, then restores the changed files on undo", async () => {
     const projectPath = await createGitProject();
     tempDirs.push(projectPath);
-    const storageRoot = mkdtempSync(join(tmpdir(), "supernova-checkpoint-storage-"));
-    tempDirs.push(storageRoot);
-    const files = new FileCheckpointStore(storageRoot);
-    // Holds the after-turn capture, as a slow capture of a large repository would.
-    let captures = 0;
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
     let releaseCapture!: () => void;
     const captureReleased = new Promise<void>((resolve) => (releaseCapture = resolve));
-    const checkpointStore: CheckpointStore = {
-      capture: async (input) => {
-        if (captures++ > 0) await captureReleased;
-        await files.capture(input);
-      },
-      deleteSession: (input) => files.deleteSession(input),
-      restore: (input) => files.restore(input),
-    };
-    const pi = await createPiTestRuntime({checkpointStore});
-    runtimes.push(pi);
+    const capture = pi.checkpointStore.capture.bind(pi.checkpointStore);
+    vi.spyOn(pi.checkpointStore, "capture")
+      .mockImplementationOnce(capture)
+      .mockImplementationOnce(async (input) => {
+        await captureReleased;
+        await capture(input);
+      });
     const {info} = await pi.createSession(projectPath);
     pi.faux.setResponses([
       async () => {
@@ -549,11 +539,21 @@ describe("checkpoint navigation", () => {
     const observation = await pi.observe(info.id);
 
     await pi.chat.sendMessage({contentParts: [{text: "change", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
-    await waitUntil(() => expect(observation.versions.at(-1)?.live.run === undefined && assistantTexts(observation.versions.at(-1)!).includes("changed")).toBe(true));
-    observation.stop();
-    const undo = pi.chat.undoCheckpoint({sessionId: info.id});
-    releaseCapture();
-    await undo;
+    try {
+      await waitUntil(() => expect(observation.versions.at(-1)?.checkpoint).toBe("after"));
+      expect(assistantTexts(observation.versions.at(-1)!)).toContain("changed");
+      await expect(pi.chat.undoCheckpoint({sessionId: info.id})).rejects.toThrow("Session already has active work.");
+      await expect(pi.chat.compact({sessionId: info.id, modelReference: selectedModelReference})).rejects.toThrow("Session already has active work.");
+      await expect(pi.chat.sendMessage({sessionId: info.id, contentParts: [], modelReference: selectedModelReference})).rejects.toThrow("Session already has active work.");
+      const start = observation.board.findIndex((value) => value.sessions[info.id]?.activity === "running");
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(observation.board.slice(start).every((value) => value.sessions[info.id]?.activity === "running")).toBe(true);
+    } finally {
+      releaseCapture();
+      observation.stop();
+    }
+    await pi.settled(info.id);
+    await pi.chat.undoCheckpoint({sessionId: info.id});
 
     await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
     expect(turnContents(await pi.chat.current(info.id))).toEqual([]);

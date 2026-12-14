@@ -35,7 +35,7 @@ A fork inherits conversation history, not ownership of its source session's work
 
 ### Checkpoint coverage
 
-A boundary is `captured` only when it has a durable manifest. `disabled` means no capture was attempted; `failed` means capture was attempted but no manifest was published. Conversation boundaries remain valid without workspace coverage.
+A boundary is `captured` only when it has a durable manifest. `disabled` means no capture was attempted; `failed` means capture or verification failed. Conversation boundaries remain valid without workspace coverage.
 
 - **Uncovered target:** move the conversation alone and leave files untouched. Do not imply that transcript movement proves file recovery.
 - **Captured current and target:** restore their delta, checking affected paths against the current tree.
@@ -45,7 +45,9 @@ Conversation-only navigation can therefore leave files and transcript at differe
 
 ## Capture
 
-With checkpointing enabled, capture is attempted before submission and after the run ends. Settlement catches up on missing after-turn boundaries when a session is reopened, including runs that finished while nothing watched them.
+The [turn task](session-runtime.md#admission-settlement-and-engine-capabilities) runs Git outside database transactions. Placement, the before-checkpoint and dropping redo commit together. Clear the workspace baseline there: the before-tree cannot tell us what the agent will change. After generation drains, commit the after-checkpoint, the new baseline and task completion together. Reject navigation until then.
+
+A restart or Stop can repeat a capture between Git publication and the database commit. Use the same identity for each attempt and verify and reuse a published manifest and its refs. Never replace that snapshot with later manual edits. Without a published manifest, a retry can only capture the workspace it finds. Never fill historical gaps from today's files. If an older session ends with no after-checkpoint, treat its workspace baseline as uncovered, even if it still points to the before-tree.
 
 Capture is best-effort: failure marks the boundary uncovered but must not block provider work or erase conversation history. A turn started from an undone position still invalidates redo even if its capture fails. A workspace without discovered repositories can have a valid empty manifest; that does not protect loose files.
 

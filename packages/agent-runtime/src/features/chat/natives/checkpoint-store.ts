@@ -170,7 +170,21 @@ export class FileCheckpointStore implements CheckpointStore {
   private async captureProject(projectRoot: string, input: {readonly checkpointId: string; readonly sessionId: string}): Promise<void> {
     const projectStorage = projectStorageRoot(this.storageRoot, projectRoot);
     const repositoriesRoot = join(projectStorage, "repositories");
+    // A restart or Stop may replay capture after Git published but before the task committed.
+    const published = await loadManifest(projectStorage, {...input, projectRoot}).catch((cause: unknown) => {
+      if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return undefined;
+      throw cause;
+    });
     const repositories = await discoverRepositories(projectRoot, repositoriesRoot);
+    if (published) {
+      const byKey = new Map(repositories.map((repository) => [repositoryKey(repository), repository]));
+      for (const state of published.repositories) {
+        const repository = byKey.get(repositoryKey(state));
+        if (!repository) throw new Error("A repository required by the checkpoint is missing or was replaced.");
+        await verifyCheckpointRef(repository, state);
+      }
+      return;
+    }
 
     const results = await Promise.allSettled(repositories.map((repository) => captureRepository(repository, input.sessionId, input.checkpointId)));
     const captured = repositories.flatMap((repository, index) => {

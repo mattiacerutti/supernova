@@ -82,6 +82,8 @@ describe("sending messages", () => {
 
     expect(session.agent).toMatchObject({model: {modelId: "claude-sonnet", provider: "anthropic"}, thinkingLevel: "high"});
     expect(activities(board, info.id)).toEqual(["idle", "running", "idle"]);
+    const phases = versions.map((document) => document.checkpoint ?? (document.live.run ? "run" : "idle"));
+    expect(phases.filter((phase, index) => phase !== phases[index - 1])).toEqual(["idle", "before", "run", "after", "idle"]);
     expect(session).toEqual(await pi.sessions.get({sessionId: info.id}));
     const running = versions.find((version) => version.runStart !== undefined);
     expect(userEntryData(running?.entries.items.find((entry) => entry.id === running.runStart))?.contentParts).toEqual([{text: "Fix it", type: "text"}]);
@@ -587,6 +589,7 @@ describe("sending messages", () => {
 
     expect(providerSignal?.aborted).toBe(true);
     await pi.settled(info.id);
+    expect(await pi.turnRecords(info.id)).toMatchObject([{}, {before: {status: "captured"}, after: {status: "captured"}}]);
     expect((await pi.sessions.get({sessionId: info.id})).live.run).toBeUndefined();
   });
 });
@@ -618,7 +621,7 @@ describe("recovering a session after the server stops mid-turn", () => {
   it("resumes the interrupted turn from its file and settles it", async () => {
     const root = mkdtempSync(join(tmpdir(), "supernova-restart-"));
     const first = await createPiTestRuntime({root});
-    const {info} = await first.createSession();
+    const {info} = await first.createSession(mkdtempSync(join(root, "project-")));
     const started = new Promise<void>((resolve) => {
       first.faux.setResponses([
         async (_context, options) => {
@@ -642,6 +645,8 @@ describe("recovering a session after the server stops mid-turn", () => {
         const session = await second.sessions.get({sessionId: info.id});
         expect(assistantTexts(session)).toContain("Recovered answer.");
       });
+      await second.settled(info.id);
+      expect(await second.turnRecords(info.id)).toMatchObject([{before: {status: "captured"}, after: {status: "captured"}}]);
       expect(turnContents(await second.sessions.get({sessionId: info.id}))).toEqual([[{text: "Long task", type: "text"}]]);
     } finally {
       await second.unregister();

@@ -29,6 +29,7 @@ function lastCopiedTurnId(checkpoints: Readonly<Record<string, TurnCheckpoints>>
 export function chatDocument(input: {
   readonly record: Pick<SessionRecord, "id" | "forkedFrom">;
   readonly view: ConversationView;
+  readonly checkpoint?: ChatDocument["checkpoint"];
   readonly undone: readonly EntryRecord[];
   readonly lastUndoneTurnIndex?: number;
   readonly state: SessionState;
@@ -58,6 +59,7 @@ export function chatDocument(input: {
     // A fork takes the agent as it was at its fork point, so after an undo too it is the shown turns'.
     agent: (view.docs["pi.agent"] as AgentState | undefined) ?? {},
     live: live ?? {},
+    ...(input.checkpoint ? {checkpoint: input.checkpoint} : {}),
     usage: (view.docs["pi.usage"] as UsageState | undefined) ?? {models: {}, tools: {}},
     ...(runStart === undefined ? {} : {runStart}),
     context: contextUsage,
