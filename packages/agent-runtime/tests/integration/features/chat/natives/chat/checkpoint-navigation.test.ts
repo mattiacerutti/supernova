@@ -6,6 +6,8 @@ import {join} from "node:path";
 import {promisify} from "node:util";
 import type {AssistantMessage} from "@earendil-works/pi-ai";
 import {afterEach, describe, expect, it} from "vitest";
+import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
+import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
@@ -382,6 +384,8 @@ describe("checkpoint navigation", () => {
 
     await pi.sendMessage({message: "one", modelReference: selectedModelReference, sessionId: info.id});
     await pi.sendMessage({message: "two", modelReference: selectedModelReference, sessionId: info.id});
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.redoCheckpoint({sessionId: info.id})});
     await writeFile(join(childPath, "child.txt"), "manual conflict\n");
 
     const {cause, errors, published} = await runRejectedSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
@@ -517,21 +521,17 @@ describe("checkpoint navigation", () => {
     }
   );
 
-  // TODO(pi-tasks): enable once checkpoints run as pi-durable tasks. The after-checkpoint lands after the run is published as
-  // finished, so an undo in between restores the wrong checkpoint; pi-durable extensions cannot yet start such a task.
-  it.skip("restores files on an undo that arrives before the finished turn's after-checkpoint is captured", async () => {
+  it("restores files on an undo right after the turn finishes, with no capture left running after the run", async () => {
     const projectPath = await createGitProject();
     tempDirs.push(projectPath);
     const storageRoot = mkdtempSync(join(tmpdir(), "supernova-checkpoint-storage-"));
     tempDirs.push(storageRoot);
     const files = new FileCheckpointStore(storageRoot);
-    // Holds the after-turn capture, as a slow capture of a large repository would.
-    let captures = 0;
-    let releaseCapture!: () => void;
-    const captureReleased = new Promise<void>((resolve) => (releaseCapture = resolve));
+    const live: Array<boolean> = [];
+    const session: {read?: () => Promise<ChatDocument>} = {};
     const checkpointStore: CheckpointStore = {
       capture: async (input) => {
-        if (captures++ > 0) await captureReleased;
+        live.push((await session.read!()).live.run !== undefined);
         await files.capture(input);
       },
       deleteSession: (input) => files.deleteSession(input),
@@ -540,6 +540,7 @@ describe("checkpoint navigation", () => {
     const pi = await createPiTestRuntime({checkpointStore});
     runtimes.push(pi);
     const {info} = await pi.createSession(projectPath);
+    session.read = () => pi.chat.current(info.id);
     pi.faux.setResponses([
       async () => {
         await writeFile(join(projectPath, "file.txt"), "changed\n");
@@ -551,12 +552,142 @@ describe("checkpoint navigation", () => {
     await pi.chat.sendMessage({contentParts: [{text: "change", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
     await waitUntil(() => expect(observation.versions.at(-1)?.live.run === undefined && assistantTexts(observation.versions.at(-1)!).includes("changed")).toBe(true));
     observation.stop();
-    const undo = pi.chat.undoCheckpoint({sessionId: info.id});
-    releaseCapture();
-    await undo;
+    expect(live).toEqual([true]);
+    await pi.chat.undoCheckpoint({sessionId: info.id});
 
     await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
     expect(turnContents(await pi.chat.current(info.id))).toEqual([]);
+    expect(live).toEqual([true, false]);
+  });
+
+  it("undoes and redoes a stopped turn's file changes", async () => {
+    const projectPath = await createGitProject();
+    tempDirs.push(projectPath);
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {info} = await pi.createSession(projectPath);
+    let releaseProvider: (() => void) | undefined;
+    const edited = new Promise<void>((resolve) => {
+      pi.faux.setResponses([
+        async () => {
+          await writeFile(join(projectPath, "file.txt"), "stopped\n");
+          resolve();
+          await new Promise<void>((release) => (releaseProvider = release));
+          return fauxAssistantMessage("never shown");
+        },
+      ]);
+    });
+
+    await pi.chat.sendMessage({contentParts: [{text: "change", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
+    await edited;
+    const stop = pi.chat.abort({sessionId: info.id});
+    releaseProvider?.();
+    await stop;
+    await pi.settled(info.id);
+
+    const undo = await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    expect(undo.errors).toEqual([]);
+    expect(turnContents(undo.session)).toEqual([]);
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
+
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.redoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("stopped\n");
+  });
+
+  it("records a turn's checkpoint that Stop cut short once its capture lands, and undo restores the files from it", async () => {
+    const projectPath = await createGitProject();
+    tempDirs.push(projectPath);
+    const storageRoot = mkdtempSync(join(tmpdir(), "supernova-checkpoint-storage-"));
+    tempDirs.push(storageRoot);
+    const files = new FileCheckpointStore(storageRoot);
+    let captureStarted!: () => void;
+    const started = new Promise<void>((resolve) => (captureStarted = resolve));
+    let releaseCapture!: () => void;
+    const released = new Promise<void>((resolve) => (releaseCapture = resolve));
+    let held = true;
+    const checkpointStore: CheckpointStore = {
+      capture: async (input) => {
+        if (held) {
+          held = false;
+          captureStarted();
+          await released;
+        }
+        await files.capture(input);
+      },
+      deleteSession: (input) => files.deleteSession(input),
+      restore: (input) => files.restore(input),
+    };
+    const pi = await createPiTestRuntime({checkpointStore});
+    runtimes.push(pi);
+    const {info} = await pi.createSession(projectPath);
+    pi.faux.setResponses([fauxAssistantMessage("never requested")]);
+
+    await pi.chat.sendMessage({contentParts: [{text: "change", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
+    await started;
+    await pi.chat.abort({sessionId: info.id});
+    expect(pi.faux.state.callCount).toBe(0);
+    expect((await pi.chat.current(info.id)).live.run).toBeUndefined();
+    releaseCapture();
+    await pi.settled(info.id);
+    expect(await pi.turnRecords(info.id)).toEqual([{capture: true, before: expect.objectContaining({status: "captured"})}]);
+
+    await writeFile(join(projectPath, "file.txt"), "after stop\n");
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
+  });
+
+  it("undoes and redoes a failed turn's file changes", async () => {
+    const projectPath = await createGitProject();
+    tempDirs.push(projectPath);
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {info} = await pi.createSession(projectPath);
+    pi.faux.setResponses([
+      async () => {
+        await writeFile(join(projectPath, "file.txt"), "failed\n");
+        return fauxAssistantMessage("", {errorMessage: "invalid request", stopReason: "error"});
+      },
+    ]);
+
+    await pi.sendMessage({message: "change", modelReference: selectedModelReference, sessionId: info.id});
+    expect((await pi.chat.current(info.id)).live.runFailure).toMatchObject({reason: "model_error"});
+
+    const undo = await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    expect(undo.errors).toEqual([]);
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
+
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.redoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("failed\n");
+  });
+
+  it("undoes the latest turn together with later manual edits, which redo brings back, and asks before discarding edits made after a redo", async () => {
+    const projectPath = await createGitProject();
+    tempDirs.push(projectPath);
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {info} = await pi.createSession(projectPath);
+    pi.faux.setResponses([
+      async () => {
+        await writeFile(join(projectPath, "file.txt"), "agent\n");
+        return fauxAssistantMessage("one");
+      },
+    ]);
+
+    await pi.sendMessage({message: "one", modelReference: selectedModelReference, sessionId: info.id});
+    await writeFile(join(projectPath, "manual.txt"), "manual after the turn\n");
+
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
+    await expect(readFile(join(projectPath, "manual.txt"), "utf8")).rejects.toThrow();
+
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.redoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("agent\n");
+    await expect(readFile(join(projectPath, "manual.txt"), "utf8")).resolves.toBe("manual after the turn\n");
+
+    await writeFile(join(projectPath, "file.txt"), "edited after redo\n");
+    const rejected = await runRejectedSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    expect(rejected.cause).toMatchObject({code: "CheckpointConflictError"});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("edited after redo\n");
   });
 
   it("reverts forward to selected undone turns", async () => {
@@ -783,6 +914,61 @@ describe("checkpoint navigation", () => {
     expect(cause).toMatchObject({message: "No checkpoint is available to redo."});
     expect(redoErrors).toEqual([]);
     await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("branch\n");
+  });
+
+  it("opens a session whose state still records the workspace's checkpoint, and keeps undoing and redoing its files", async () => {
+    const projectPath = await createGitProject();
+    tempDirs.push(projectPath);
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {info} = await pi.createSession(projectPath);
+    pi.faux.setResponses([
+      async () => {
+        await writeFile(join(projectPath, "file.txt"), "one\n");
+        return fauxAssistantMessage("one");
+      },
+      async () => {
+        await writeFile(join(projectPath, "file.txt"), "two\n");
+        return fauxAssistantMessage("two");
+      },
+    ]);
+    await pi.sendMessage({message: "one", modelReference: selectedModelReference, sessionId: info.id});
+    await pi.sendMessage({message: "two", modelReference: selectedModelReference, sessionId: info.id});
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    const [, second] = await pi.turnRecords(info.id);
+
+    // As the previous release stored it: version 2, with the checkpoint the workspace matched.
+    await pi.chat.stop(info.id);
+    const store = await openHostStore(join(pi.sessionStorageRoot, info.id), BACKGROUND_CONTEXT);
+    try {
+      const storage = await durableStorage(store, BACKGROUND_CONTEXT);
+      const found = (await storage.findDocument({kind: "supernova.session", scope: {kind: "session"}}, "current", BACKGROUND_CONTEXT))!;
+      const {value} = (await storage.document(found.id, "current", BACKGROUND_CONTEXT))!;
+      const content = {kind: "base", version: 2, value: {...value, workspaceCheckpoint: {...second!.before}}} as const;
+      await storage.commit([[{type: "document.change", id: found.id, content}]], () => undefined, BACKGROUND_CONTEXT);
+      await storage.close(BACKGROUND_CONTEXT);
+    } finally {
+      await store.close(BACKGROUND_CONTEXT);
+    }
+
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.undoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("initial\n");
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.redoCheckpoint({sessionId: info.id})});
+    await runSessionCommand({pi, sessionId: info.id, run: (chat) => chat.redoCheckpoint({sessionId: info.id})});
+    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("two\n");
+
+    await pi.chat.stop(info.id);
+    const reopened = await openHostStore(join(pi.sessionStorageRoot, info.id), BACKGROUND_CONTEXT);
+    try {
+      const storage = await durableStorage(reopened, BACKGROUND_CONTEXT);
+      const found = (await storage.findDocument({kind: "supernova.session", scope: {kind: "session"}}, "current", BACKGROUND_CONTEXT))!;
+      const stored = (await storage.document(found.id, "current", BACKGROUND_CONTEXT))!;
+      expect(stored.version).toBe(3);
+      expect(stored.value).not.toHaveProperty("workspaceCheckpoint");
+      await storage.close(BACKGROUND_CONTEXT);
+    } finally {
+      await reopened.close(BACKGROUND_CONTEXT);
+    }
   });
 
   it("loads the persisted checkpoint cursor after refresh", async () => {

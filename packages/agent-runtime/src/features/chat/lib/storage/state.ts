@@ -13,6 +13,7 @@ export interface CheckpointRef {
 export interface TurnCheckpoints {
   readonly capture: boolean;
   readonly before: CheckpointRef;
+  // Only the latest turn's is read: a turn ends where the next one starts.
   readonly after?: CheckpointRef;
 }
 
@@ -23,8 +24,6 @@ export type SessionState = {
   redoConversation?: ConversationId;
   /** Navigation's forks, by the entry they end at (`"null"`: none), so a return reuses one. */
   forks: Record<string, ConversationId>;
-  /** The checkpoint the workspace matches, which the next restore starts from. */
-  workspaceCheckpoint?: CheckpointRef;
   /** By the turn's user entry. Only looked up, never counted, so a stale key is harmless. */
   checkpoints: Record<string, TurnCheckpoints>;
 };
@@ -32,9 +31,16 @@ export type SessionState = {
 /** A change to `SessionState` bumps `version`, with a migration that rewrites older documents (`migrations/`). */
 export const SessionStateDoc = defineDoc<SessionState & JsonObject>({
   kind: "supernova.session",
-  version: 2,
+  version: 3,
   scope: "session",
   initial: () => ({conversation: ROOT_CONVERSATION_ID, forks: {}, checkpoints: {}}),
+  // Version 1 needs its entries rewritten too (`migrations/user-data/turn-entries.ts`), which happens before it opens here.
+  migrate: (value, fromVersion) => {
+    if (fromVersion !== 2) throw new Error(`The session state's version ${fromVersion} needs its entries rewritten first.`);
+    const next = {...value};
+    delete next.workspaceCheckpoint;
+    return next as SessionState & JsonObject;
+  },
   // Bounds replay without rewriting every checkpoint record on each change.
   checkpointWhen: (_value, _ops, {deltasSinceBase}) => deltasSinceBase >= 64,
 });

@@ -94,9 +94,9 @@ Keep server truth separate from pending client intent; apply optimism in one sha
 
 ## Admission, settlement, and engine capabilities
 
-Sending resolves when the engine has placed the input, not when the run finishes. Work and any later failures belong to the session after that point. Settlement must catch runs completed while nothing watched them, including missing after-turn checkpoints after a restart. Do not depend only on observing a running-to-idle transition.
+Sending resolves when the engine has placed the input, not when the run finishes. Work and any later failures belong to the session after that point. A turn's checkpoint is captured inside its run (see [Checkpoint system](checkpoint-system.md#capture)), so `pi.live.run` covers all of a turn's work. Undo, redo, revert and manual compaction run outside a run; the chat's command guard rejects sends during them.
 
-Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
+Queueing and steering are not exposed merely because the engine supports them. First define admission and withdrawal semantics; a queued turn's checkpoint is already captured when its run starts.
 
 Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the pi-durable boundary (`chat/lib/engine-settings.ts`) rather than distributing provider-specific policy through features. Workspace coverage and navigation ordering live in [Checkpoint system](checkpoint-system.md).
 

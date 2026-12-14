@@ -389,25 +389,26 @@ export async function createPiTestRuntime(input?: {
   };
 
   const settled = async (sessionId: string, timeoutMs?: number): Promise<void> => {
-    await waitUntil(
-      async () => {
-        if ((await chat.current(sessionId)).live.run !== undefined) throw new Error("Session is still running.");
-      },
-      {timeoutMs}
-    );
+    // A capture takes as long as git does on the machine: the wait starts once none is running.
+    const ended = async () => {
+      if ((await chat.current(sessionId)).live.run !== undefined) throw new Error("Session is still running.");
+    };
     const recorded = async () => {
       const files = await committed(sessionId);
-      if (Object.values(files?.state.checkpoints ?? {}).some((record) => record.after === undefined)) throw new Error("A turn has no after-turn checkpoint yet.");
+      const latest = (await chat.current(sessionId)).entries.items.findLast((entry) => userEntryData(entry) !== undefined);
+      if (latest && !files?.state.checkpoints[String(latest.id)]) throw new Error("The latest turn has no checkpoint record yet.");
       await showsCurrentConversation(sessionId, files?.lastEntryId);
     };
-    // A capture takes as long as git does on the machine: the wait for its record starts once it finished.
     let done = false;
     while (!done) {
       while (capturing.size > 0) await Promise.all(capturing);
       await waitUntil(
         async () => {
           // A capture that started meanwhile ends this wait; the next one starts after it.
-          if (capturing.size === 0) await recorded();
+          if (capturing.size === 0) {
+            await ended();
+            await recorded();
+          }
           done = capturing.size === 0;
         },
         {timeoutMs, intervalMs: 25}

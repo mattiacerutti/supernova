@@ -234,12 +234,14 @@ describe("a session file", () => {
     const snapshot = await documentOf(file, record);
     const [user] = snapshot.entries.items;
     expect(snapshot.entries.items.map((entry) => entry.kind)).toEqual([USER_ENTRY_KIND, "pi.assistant", "pi.tool-result", "pi.assistant"]);
-    expect(userEntryData(user)).toEqual({contentParts: [{type: "text", text: "What does hello.txt say?"}], turnIndex: 0});
+    expect(userEntryData(user)).toEqual({contentParts: [{type: "text", text: "What does hello.txt say?"}], turnIndex: 0, captureCheckpoint: false});
     expect(snapshot).not.toHaveProperty("turns");
     expect(snapshot.entries.items[2]?.model?.[0]).toMatchObject({role: "toolResult", toolName: "read", content: [{type: "text", text: "hi there\n"}]});
     expect(systemPrompt).toContain("read: Read file contents");
-    await file.recordAfterTurnCheckpoints(ctx);
-    expect((await file.transcript.currentFrame(ctx)).state.checkpoints[String(user!.id)]?.after).toMatchObject({status: "disabled"});
+    expect((await file.transcript.currentFrame(ctx)).state.checkpoints[String(user!.id)]).toEqual({
+      capture: false,
+      before: {checkpointId: `turn-${user!.id}`, sessionId: "s1", status: "disabled"},
+    });
     await file.close(ctx);
   });
 });

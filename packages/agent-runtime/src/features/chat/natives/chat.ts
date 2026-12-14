@@ -144,7 +144,7 @@ export class Chat {
     await this.file.close(context);
   }
 
-  public async updateActivity(frame: TranscriptFrame, context: Context): Promise<void> {
+  public async updateActivity(frame: TranscriptFrame): Promise<void> {
     const live = (frame.view.docs["pi.live"] ?? {}) as LiveState;
     const activity = sessionActivityOf(live);
     if (activity !== this.activity) {
@@ -153,8 +153,6 @@ export class Chat {
       this.activity = activity;
       await this.ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
     }
-
-    if (activity === "idle") await this.file.recordAfterTurnCheckpoints(context);
   }
 
   public loadHistory(input: LoadHistoryPayload, context: Context): Promise<LoadHistoryResult> {

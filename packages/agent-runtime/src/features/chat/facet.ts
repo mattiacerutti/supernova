@@ -73,8 +73,8 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
       if (key !== contextKey(value)) context.set(await readContext(chat.value.transcript, value, ctx));
     });
 
-    self.on(frame, async ({value}, ctx) => {
-      await chat.value.updateActivity(value, ctx);
+    self.on(frame, async ({value}) => {
+      await chat.value.updateActivity(value);
     });
 
     return {document};

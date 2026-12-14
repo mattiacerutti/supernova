@@ -45,6 +45,7 @@ export interface UserEntryData {
   readonly contentParts: readonly UserMessageContentPart[];
   /** Turns before this one in its conversation, so a page knows its position without counting. */
   readonly turnIndex: number;
+  readonly captureCheckpoint?: false;
 }
 
 export function userEntryData(entry: EntryRecord | undefined): UserEntryData | undefined {

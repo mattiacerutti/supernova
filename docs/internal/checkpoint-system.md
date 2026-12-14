@@ -16,7 +16,7 @@ Formats and Git plumbing live in those files; this guide owns the guarantees, re
 
 1. Claim coverage only after the manifest and every covered repository's tree and private ref are durable. A failed capture must never look successful.
 2. Finish and verify workspace restoration before committing conversation navigation. A failed restore leaves the conversation position unchanged.
-3. Restore only paths changed between the current and target checkpoint trees; preserve unrelated manual edits.
+3. Restore only paths changed between the current and target checkpoint trees; preserve unrelated manual edits. The first restore away from the end is the exception: its current tree is the live workspace (see Capture).
 4. Preserve the user's `HEAD`, branch, index, refs, reflogs, and stash. Checkpoint objects, refs, and temporary indexes stay app-owned, outside the user's `.git`.
 5. A direct child repository owns its subtree. Parent capture and restore must exclude it, including when it appeared after the checkpoint.
 6. Detect manual changes to affected paths before mutation unless the caller explicitly forces the restore.
@@ -25,9 +25,9 @@ Formats and Git plumbing live in those files; this guide owns the guarantees, re
 
 ## Conversation navigation
 
-Checkpoint boundaries belong to turns, not individual transcript entries. Undo, redo, and revert move the session to a conversation that ends at the shown turns: a fork navigation already made for that point (`SessionState.forks`), else a new fork of the conversation the turns are on. That conversation is kept as `SessionState.redoConversation`, so the later turns stay for redo. Sending or compacting from an undone position continues the shown conversation and drops `redoConversation` and its turns' checkpoints. `SessionState.workspaceCheckpoint` is the checkpoint the workspace matches, which the next restore starts from: undo and redo can reach the same turns at different checkpoints, so it is recorded, not derived.
+Checkpoint boundaries belong to turns, not individual transcript entries. Undo, redo, and revert move the session to a conversation that ends at the shown turns: a fork navigation already made for that point (`SessionState.forks`), else a new fork of the conversation the turns are on. That conversation is kept as `SessionState.redoConversation`, so the later turns stay for redo. Sending or compacting from an undone position continues the shown conversation and drops `redoConversation` and its turns' checkpoints. Each position has one checkpoint, which the workspace matches after navigating there and the next restore starts from: the next turn's **before**, or at the end the latest turn's **after**.
 
-Undo targets the first hidden turn's **before** checkpoint, preserving manual edits made before that turn was sent. Redo and forward revert target the last shown turn's **after** checkpoint. Keep all three commands on the shared navigation path (`SessionFile.navigate` in [session-file.ts](../../packages/agent-runtime/src/features/chat/natives/session-file.ts)), so they cannot acquire different restore checks.
+Undo targets the first hidden turn's **before** checkpoint, preserving manual edits made before that turn was sent. Redo and forward revert target the same checkpoint for their position. Keep all three commands on the shared navigation path (`SessionFile.navigate` in [session-file.ts](../../packages/agent-runtime/src/features/chat/natives/session-file.ts)), so they cannot acquire different restore checks.
 
 Navigation also restores the model and thinking state associated with the shown conversation: a fork takes Durable's `pi.agent` as of its fork point. Undoing every turn has no entry to fork at, so it starts an empty conversation with the agent the first turn began with.
 
@@ -45,7 +45,9 @@ Conversation-only navigation can therefore leave files and transcript at differe
 
 ## Capture
 
-With checkpointing enabled, capture is attempted before submission and after the run ends. Settlement catches up on missing after-turn boundaries when a session is reopened, including runs that finished while nothing watched them.
+With checkpointing enabled, a turn's **before** is captured inside its run, before its first model request, by a `beforeRequest` hook ([turn-start.ts](../../packages/agent-runtime/src/features/chat/lib/checkpoints/turn-start.ts)), so `pi.live.run` covers the capture and no tool has written yet. Nothing is captured when a run ends, however it ends. Durable may ask the hook again after a crash, so the capture is keyed by the turn's entry and a recorded turn is skipped. Stop ends the hook's wait but not git; the snapshot is recorded once it lands.
+
+The end of the conversation has no next turn. Its **after** is captured from the live workspace when undo or revert first leaves it, so that first restore also reverts manual edits made since the last turn, and redo brings them back.
 
 Capture is best-effort: failure marks the boundary uncovered but must not block provider work or erase conversation history. A turn started from an undone position still invalidates redo even if its capture fails. A workspace without discovered repositories can have a valid empty manifest; that does not protect loose files.
 

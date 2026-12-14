@@ -9,6 +9,7 @@ import {estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
@@ -18,10 +19,12 @@ import {
   fauxAssistantMessage,
   fauxText,
   fauxThinking,
+  fauxToolCall,
   imageAttachment,
   selectedModelReference,
   selectedPiModel,
   turnContents,
+  turnIds,
   waitUntil,
 } from "@tests/support/test-runtime";
 
@@ -354,7 +357,7 @@ describe("sending messages", () => {
     expect(turnContents(reopened)).toEqual([[{text: "first", type: "text"}], [{text: "second", type: "text"}], [{text: "third", type: "text"}]]);
   });
 
-  it("persists stable checkpoint entries around git-backed turns", async () => {
+  it("records one checkpoint per git-backed turn, captured before its first model request and none after it", async () => {
     const projectPath = await createGitProject();
     tempDirs.push(projectPath);
     const pi = await createPiTestRuntime();
@@ -372,12 +375,12 @@ describe("sending messages", () => {
 
     const [record] = await pi.turnRecords(info.id);
 
-    expect(record).toMatchObject({before: {status: "captured", sessionId: info.id}, after: {status: "captured", sessionId: info.id}});
-    expect(record?.after?.checkpointId).not.toBe(record?.before?.checkpointId);
+    expect(record).toMatchObject({before: {status: "captured", sessionId: info.id}});
+    expect(record?.after).toBeUndefined();
     await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("after\n");
   });
 
-  it("skips both captures and records disabled checkpoints when the payload turns capture off", async () => {
+  it("skips the capture and records a disabled checkpoint when the payload turns capture off", async () => {
     let captureCount = 0;
     const checkpointStore: CheckpointStore = {
       capture: async () => {
@@ -395,15 +398,13 @@ describe("sending messages", () => {
 
     expect(captureCount).toBe(0);
     expect(error).toBeNull();
-    expect(await pi.turnRecords(info.id)).toMatchObject([{before: {status: "disabled"}, after: {status: "disabled"}}]);
+    expect(await pi.turnRecords(info.id)).toEqual([{capture: false, before: expect.objectContaining({status: "disabled"})}]);
   });
 
-  it("runs the turn with an uncovered before-turn checkpoint when the initial capture fails", async () => {
-    let captureCount = 0;
+  it("runs the turn with an uncovered checkpoint when its capture fails", async () => {
     const checkpointStore: CheckpointStore = {
       capture: async () => {
-        captureCount++;
-        if (captureCount === 1) throw new Error("Sensitive Git failure");
+        throw new Error("Sensitive Git failure");
       },
       deleteSession: async () => undefined,
       restore: async () => undefined,
@@ -416,32 +417,81 @@ describe("sending messages", () => {
     const {error, session} = await pi.sendMessage({message: "change files", modelReference: selectedModelReference, sessionId: info.id});
 
     expect(error).toBeNull();
-    expect(await pi.turnRecords(info.id)).toMatchObject([{before: {status: "failed"}, after: {status: "captured"}}]);
+    expect(await pi.turnRecords(info.id)).toEqual([{capture: true, before: expect.objectContaining({status: "failed"})}]);
     expect(turnContents(session).at(-1)).toEqual([{text: "change files", type: "text"}]);
     expect(pi.faux.state.callCount).toBe(1);
   });
 
-  it("commits the turn with an uncovered after-turn checkpoint when settled capture fails", async () => {
-    let captureCount = 0;
-    const checkpointStore: CheckpointStore = {
-      capture: async () => {
-        captureCount++;
-        if (captureCount === 2) throw new Error("Sensitive Git failure");
+  it("captures once per turn, before the first model request, however many tool rounds the run takes", async () => {
+    let requestsAtCapture: number[] = [];
+    const pi = await createPiTestRuntime({
+      checkpointStore: {
+        capture: async () => {
+          requestsAtCapture = [...requestsAtCapture, pi.faux.state.callCount];
+        },
+        deleteSession: async () => undefined,
+        restore: async () => undefined,
       },
-      deleteSession: async () => undefined,
-      restore: async () => undefined,
-    };
-    const pi = await createPiTestRuntime({checkpointStore});
+    });
     runtimes.push(pi);
     const {info} = await pi.createSession();
-    pi.faux.setResponses([fauxAssistantMessage("Changed files.")]);
+    pi.faux.setResponses([fauxAssistantMessage(fauxToolCall("read", {path: "missing.txt"}), {stopReason: "toolUse"}), fauxAssistantMessage("Read it.")]);
 
-    const {error, session} = await pi.sendMessage({message: "change files", modelReference: selectedModelReference, sessionId: info.id});
+    await pi.sendMessage({message: "read", modelReference: selectedModelReference, sessionId: info.id});
 
-    expect(error).toBeNull();
-    expect(await pi.turnRecords(info.id)).toMatchObject([{before: {status: "captured"}, after: {status: "failed"}}]);
-    expect(turnContents(session).at(-1)).toEqual([{text: "change files", type: "text"}]);
-    expect(pi.faux.state.callCount).toBe(1);
+    expect(pi.faux.state.callCount).toBe(2);
+    expect(requestsAtCapture).toEqual([0]);
+  });
+
+  it("records the turn's checkpoint once when the server stops during its capture", async () => {
+    const root = mkdtempSync(join(tmpdir(), "supernova-capture-restart-"));
+    const projectPath = await createGitProject();
+    tempDirs.push(root, projectPath);
+    const files = new FileCheckpointStore(join(root, "checkpoint-files"));
+    let captureStarted!: () => void;
+    const started = new Promise<void>((resolve) => (captureStarted = resolve));
+    const first = await createPiTestRuntime({
+      root,
+      checkpointStore: {
+        capture: () => {
+          captureStarted();
+          return new Promise(() => undefined);
+        },
+        deleteSession: (input) => files.deleteSession(input),
+        restore: (input) => files.restore(input),
+      },
+    });
+    const {info} = await first.createSession(projectPath);
+    first.faux.setResponses([fauxAssistantMessage("never")]);
+    await first.chat.sendMessage({contentParts: [{text: "change", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
+    await started;
+    expect(first.faux.state.callCount).toBe(0);
+    await first.unregister();
+
+    const captured: string[] = [];
+    const second = await createPiTestRuntime({
+      root,
+      checkpointStore: {
+        capture: async (input) => {
+          captured.push(input.checkpointId);
+          await files.capture(input);
+        },
+        deleteSession: (input) => files.deleteSession(input),
+        restore: (input) => files.restore(input),
+      },
+    });
+    try {
+      second.faux.setResponses([fauxAssistantMessage("Recovered.")]);
+      await second.sessions.get({sessionId: info.id});
+      await waitUntil(async () => expect(assistantTexts(await second.sessions.get({sessionId: info.id}))).toContain("Recovered."), {timeoutMs: 20_000});
+      await second.settled(info.id);
+
+      const turnId = turnIds(await second.chat.current(info.id))[0]!;
+      expect(captured).toEqual([`turn-${turnId}`]);
+      expect(await second.turnRecords(info.id)).toEqual([{capture: true, before: {checkpointId: `turn-${turnId}`, sessionId: info.id, status: "captured"}}]);
+    } finally {
+      await second.unregister();
+    }
   });
 
   it("keeps overflow compaction continuation in the same live turn", async () => {

@@ -31,7 +31,7 @@ const PAGE = 500;
 export function versionOneState(old: OldSession): VersionOneState | undefined {
   const document = findOldDocument(old, SessionStateDoc.definition.kind, {kind: "session"});
   const stored = document && documentValueAt(document);
-  return stored && stored.version < SessionStateDoc.definition.version ? (stored.value as VersionOneState) : undefined;
+  return stored?.version === 1 ? (stored.value as VersionOneState) : undefined;
 }
 
 function conversationDoc(old: OldSession, kind: string, conversationId: ConversationId): JsonObject | undefined {
@@ -58,7 +58,7 @@ function draftOf(entry: EntryRecord, ids: ReadonlyMap<number, number>, turn: Use
 export interface Rewritten {
   /** Each copied entry's new id, by its old one. */
   readonly ids: ReadonlyMap<number, number>;
-  readonly state: Pick<SessionState, "conversation" | "redoConversation" | "forks" | "workspaceCheckpoint" | "checkpoints">;
+  readonly state: Pick<SessionState, "conversation" | "redoConversation" | "forks" | "checkpoints">;
 }
 
 /**
@@ -107,7 +107,6 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
 
       const next = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
       next.checkpoints = checkpoints;
-      if (state.current) next.workspaceCheckpoint = state.current;
       if (fork) {
         next.conversation = fork.id;
         next.redoConversation = root.id;
@@ -118,7 +117,6 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
       conversation: fork?.id ?? root.id,
       ...(fork ? {redoConversation: root.id} : {}),
       forks: fork ? {[String(point)]: fork.id} : {},
-      ...(state.current ? {workspaceCheckpoint: state.current} : {}),
       checkpoints,
     };
     return {ids, state: written};
@@ -130,7 +128,7 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
 /**
  * Reads the rewritten session back through `Storage` and compares it with the old one: the branch's entries in order
  * with what each holds (a turn's `supernova.user` data, references to earlier entries mapped to their new ids), and the
- * state's conversations, undo fork, workspace checkpoint and each turn's checkpoints.
+ * state's conversations, undo fork and each turn's checkpoints.
  */
 export async function verifyTurnEntries(old: OldSession, state: VersionOneState, rewritten: Rewritten, after: Storage, context: Context): Promise<void> {
   const same = (what: string, a: unknown, b: unknown): void => {
@@ -163,7 +161,6 @@ export async function verifyTurnEntries(old: OldSession, state: VersionOneState,
     conversation: value.conversation,
     ...(value.redoConversation === undefined ? {} : {redoConversation: value.redoConversation}),
     forks: value.forks,
-    ...(value.workspaceCheckpoint === undefined ? {} : {workspaceCheckpoint: value.workspaceCheckpoint}),
     checkpoints: value.checkpoints,
   });
   // The state's turns point at entries that hold them.

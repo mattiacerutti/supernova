@@ -17,6 +17,8 @@ All notable changes to Supernova are documented in this file.
 
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 - Changed Supernova to run on Pi 1.9.1.
+- Changed a message to show finished as soon as the agent's answer arrives. Before, it showed finished while its workspace checkpoint was still being saved, and an undo then could restore the wrong files.
+- Changed undo of the latest message to also roll back files you edited by hand after it. Redo puts those edits back.
 
 ### Fixed
 
