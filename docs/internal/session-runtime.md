@@ -19,7 +19,7 @@ Client-owned execution, durable client replay of every stream event, and multi-c
 
 ## Ownership and storage
 
-Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it installs the turn task and owns writes to the harness. Its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. [SessionHosts](../../packages/agent-runtime/src/hosts/session.ts) opens `sessions/<id>/store.sqlite` before the session host starts and closes it after the host stops. `ChatState` opens `Chat` over that store. The host gets its catalog record once, at startup. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
+Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it installs the turn and navigation tasks and owns writes to the harness. Its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. [SessionHosts](../../packages/agent-runtime/src/hosts/session.ts) opens `sessions/<id>/store.sqlite` before the session host starts and closes it after the host stops. `ChatState` opens `Chat` over that store. The host gets its catalog record once, at startup. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
 
 | State                                 | Owner                                | Lifetime       |
 | ------------------------------------- | ------------------------------------ | -------------- |
@@ -61,7 +61,7 @@ A browser tab holds three kinds of object:
 
 A route change must never redirect an already-issued command to another session.
 
-The catalog is the one source of a session's record: title, pin, project, worktree. The conversation document never copies it, and no session host keeps it: a rename or pin is a catalog write, which the tab's view follows. Operations on a record return the record (`fork`) or nothing (`rename`, `pin`); only `create` returns a conversation, the first message already in it.
+The catalog is the one source of a session's record: title, pin, project, worktree. A rename or pin is a catalog write, which the tab's view follows. `create` waits for placement of the first message, if given. Read the conversation from `ChatService`, not the reply.
 
 Status must be available without following every full transcript. A subscription observes feature-owned state; releasing it does not stop work. A later hold begins from the current document. Follow [Agent runtime](agent-runtime.md#state-clients-follow) for state ownership and [Contracts](contracts.md#errors) for wire failures.
 
@@ -94,11 +94,15 @@ Keep server truth separate from pending client intent; apply optimism in one sha
 
 ## Admission, settlement, and engine capabilities
 
-[Admission](../../packages/agent-runtime/src/features/chat/lib/turns/admission.ts) checks for active work and reserves one foreground `supernova.turn` in the same transaction. The command guard also excludes preparation, navigation and manual compaction. Sending resolves at input placement, not reservation or completion. A client waiting for that acknowledgement does not drive the work.
+Turns, navigation and manual compaction exclude one another across forks. [Check for active work](../../packages/agent-runtime/src/features/chat/lib/commands/admission.ts) in the transaction that creates the task, before changing the model or dropping redo. Observed activity is not an admission check.
 
-Install the [turn task](../../packages/agent-runtime/src/features/chat/lib/turns/task.ts) before resuming the harness. Its input holds the prepared message so a restart before placement doesn't reread skills or resize images again. It sleeps on its submission's settlement, including unanswered outcomes. Settlement can precede `afterRun` work. Generation is a sibling and can hand off to a new task, so join the current generation until the run ends. Never wait for conversation idle from inside the turn: it would wait for itself.
+[Prepare the message](../../packages/agent-runtime/src/features/chat/lib/user-message/prepare.ts) outside Durable. Block competing commands during preparation and recheck admission before reserving the turn. Stop cancels preparation; disconnect does not. Persist only the prepared input so recovery never rereads skills or resizes images. Sending resolves at placement, not reservation or completion.
+
+Install the [turn task](../../packages/agent-runtime/src/features/chat/lib/turns/task.ts) and [navigation task](../../packages/agent-runtime/src/features/chat/lib/checkpoints/navigation.ts) before resuming the harness. The turn sleeps on its submission's settlement, including unanswered outcomes. Settlement can precede `afterRun` work. Generation is a sibling and can hand off to a new task, so join the current generation until the run ends. Never wait for conversation idle from inside the turn: it would wait for itself.
 
 Derive busy state from the live task graph and `pi.live`, not a persisted flag. No run does not mean idle: the turn can still be capturing either checkpoint. Activity observers report progress only; the task completes even when nobody watches.
+
+[Manual compaction](../../packages/agent-runtime/src/features/chat/lib/commands/compaction.ts) must place its summary before the next turn so undoing that turn keeps the summary. Wait for the write submission as well as the task.
 
 Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
 
@@ -106,7 +110,7 @@ Similarly, background compaction needs a timeline design before enabling it. Kee
 
 ## Failure and recovery
 
-- **Command rejection:** preparation or admission failure rejects the command; remove its pending client intent without pretending work was accepted.
+- **Command rejection:** return an unplaced message to the composer ahead of later edits. Report the failure in a toast, not the transcript. A deliberate Stop before placement restores the draft silently.
 - **Run failure:** preserve produced output and surface the failure in the turn or a session notice. A returned send response does not mean later work succeeded.
 - **User abort:** before placement, cancel without changing history or redo. After placement, drain generation and tools and checkpoint partial work. Hide Stop during final capture; a late abort must still finish it.
 - **Browser disconnect:** release that connection's holds only. Reestablish subscriptions and refresh stale query data on reconnect.

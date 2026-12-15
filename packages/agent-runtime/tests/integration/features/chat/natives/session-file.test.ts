@@ -6,6 +6,7 @@ import {fauxAssistantMessage, fauxProvider, fauxToolCall, InMemoryCredentialStor
 import {afterEach, describe, expect, it} from "vitest";
 import type {SessionFileSetup} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
+import {createResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
@@ -19,10 +20,24 @@ import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat
 import type {TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {createPiTestRuntime, selectedPiModel, waitUntil} from "@tests/support/test-runtime";
 
-async function openFile(setup: Omit<SessionFileSetup, "images"> & {readonly sessionId: string; readonly dir: string}) {
+async function waitForTurn(file: SessionFile) {
+  await waitUntil(async () => {
+    const {view, checkpoint} = await file.transcript.currentFrame(ctx);
+    expect(view.docs["pi.live"]?.run ?? checkpoint).toBeUndefined();
+  });
+}
+
+async function openFile(setup: Omit<SessionFileSetup, "images" | "skills"> & {readonly sessionId: string; readonly dir: string}) {
   const store = await openHostStore(setup.dir, ctx);
   const file = await SessionFile.open(
-    {...setup, images: undefined, store, checkpoints: new FileCheckpointStore(join(setup.dir, "..", "checkpoints")), onReport: () => undefined},
+    {
+      ...setup,
+      images: undefined,
+      skills: createResources({home: () => setup.dir}),
+      store,
+      checkpoints: new FileCheckpointStore(join(setup.dir, "..", "checkpoints")),
+      onReport: () => undefined,
+    },
     ctx
   );
   const close = file.close.bind(file);
@@ -61,11 +76,11 @@ describe("a session file", () => {
       extensions: () => [],
     });
     try {
-      const model = {provider: selectedPiModel.provider, modelId: selectedPiModel.id, thinkingLevel: "off"};
+      const model = {providerId: selectedPiModel.provider, id: selectedPiModel.id, thinkingLevel: "off"};
       const send = async (text: string) => {
         pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-        await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
-        await waitUntil(async () => expect(await file.isRunning(ctx)).toBe(false));
+        await file.send({contentParts: [{type: "text", text}], captureCheckpoints: false, modelReference: model}, ctx);
+        await waitForTurn(file);
       };
       const userTexts = (entries: readonly {readonly kind: string; readonly model?: readonly unknown[]}[]) =>
         entries.filter((entry) => entry.kind === USER_ENTRY_KIND).map((entry) => (entry.model?.[0] as {content?: unknown} | undefined)?.content);
@@ -77,29 +92,30 @@ describe("a session file", () => {
       const secondTurn = full.entries.items.findLast((entry) => entry.kind === USER_ENTRY_KIND)!.id;
       await expect(file.transcript.loadHistory({side: "entries", edge: secondTurn}, cancelled)).rejects.toThrow("This operation was aborted");
       const stateOf = async () => (await file.transcript.currentFrame(ctx)).state;
-      const documentAfter = async (activeCount: number) => {
-        await file.navigate(false, () => activeCount, ctx);
+      const documentAfter = async (kind: "undo" | "redo") => {
+        await file.navigate({kind, force: false}, ctx);
         return documentOf(file, record);
       };
 
-      const undone = await documentAfter(1);
+      const undone = await documentAfter("undo");
       expect(userTexts(undone.entries.items)).toEqual(["First"]);
       expect(userTexts(undone.undone.items)).toEqual(["Second"]);
       const afterFirst = await stateOf();
       expect(afterFirst).toMatchObject({redoConversation: 1});
       expect(afterFirst.conversation).not.toBe(1);
 
-      const empty = await documentAfter(0);
+      const empty = await documentAfter("undo");
       expect(empty.entries.items).toEqual([]);
       expect(userTexts(empty.undone.items)).toEqual(["First", "Second"]);
       // Undoing everything starts an empty conversation: it keeps the agent the first turn began with.
       expect(empty.agent).toMatchObject({model: {modelId: selectedPiModel.id}});
 
       // Redo to the end returns to the conversation the turns are on; back to one turn reuses the fork made for it.
-      expect((await documentAfter(2)).entries).toEqual(full.entries);
+      await documentAfter("redo");
+      expect((await documentAfter("redo")).entries).toEqual(full.entries);
       expect(await stateOf()).toMatchObject({conversation: 1});
       expect((await stateOf()).redoConversation).toBeUndefined();
-      await documentAfter(1);
+      await documentAfter("undo");
       expect((await stateOf()).conversation).toBe(afterFirst.conversation);
 
       // Sending from undone turns continues the shown conversation and drops the undone turn's checkpoints.
@@ -115,7 +131,7 @@ describe("a session file", () => {
       expect(Object.keys(state.checkpoints)).toHaveLength(2);
 
       // The fork has grown past where it was made, so undoing the new turn forks again instead of reusing it.
-      await documentAfter(1);
+      await documentAfter("undo");
       expect((await stateOf()).conversation).not.toBe(afterFirst.conversation);
 
       pi.faux.setResponses([fauxAssistantMessage("Compacted summary")]);
@@ -142,11 +158,11 @@ describe("a session file", () => {
       extensions: () => [],
     });
     const frames: TranscriptFrame[] = [];
-    const model = {provider: selectedPiModel.provider, modelId: selectedPiModel.id, thinkingLevel: "off"};
+    const modelReference = {providerId: selectedPiModel.provider, id: selectedPiModel.id, thinkingLevel: "off"};
     const send = async (text: string) => {
       pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-      await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
-      await waitUntil(async () => expect(await file.isRunning(ctx)).toBe(false));
+      await file.send({contentParts: [{type: "text", text}], captureCheckpoints: false, modelReference}, ctx);
+      await waitForTurn(file);
     };
     const following = await file.transcript.follow({advance: (call) => void (call.kind === "value" && frames.push(call.value)), end: () => undefined}, ctx);
     try {
@@ -170,7 +186,9 @@ describe("a session file", () => {
       await waitUntil(() => expect(userCount(frames.at(-1)!.view.entries)).toBe(22));
 
       const emitted = frames.length;
-      await file.navigate(false, () => 10, ctx);
+      const page = await file.transcript.loadHistory({side: "entries", edge: frames.at(-1)!.view.entries[0]!.id}, ctx);
+      const eleventh = page.items.find((entry) => userEntryData(entry)?.turnIndex === 10)!;
+      await file.navigate({kind: "revert", turnId: String(eleventh.id), force: false}, ctx);
       await waitUntil(() => expect(frames.length).toBeGreaterThan(emitted));
       const reverted = frames.at(-1)!;
       expect(reverted.state.redoConversation).toBe(1);
@@ -223,14 +241,13 @@ describe("a session file", () => {
     });
     await file.send(
       {
-        content: "What does hello.txt say?",
         contentParts: [{type: "text", text: "What does hello.txt say?"}],
-        captureCheckpoint: false,
-        model: {provider: "anthropic", modelId: "m", thinkingLevel: "off"},
+        captureCheckpoints: false,
+        modelReference: {providerId: "anthropic", id: "m", thinkingLevel: "off"},
       },
       ctx
     );
-    await waitUntil(async () => expect(await file.isRunning(ctx)).toBe(false));
+    await waitForTurn(file);
     const snapshot = await documentOf(file, record);
     const [user] = snapshot.entries.items;
     expect(snapshot.entries.items.map((entry) => entry.kind)).toEqual([USER_ENTRY_KIND, "pi.assistant", "pi.tool-result", "pi.assistant"]);

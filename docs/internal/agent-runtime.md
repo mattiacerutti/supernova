@@ -96,8 +96,8 @@ A session is the container: its record (title, project, worktree, pin), lifecycl
 
 The chat's natives split by who writes:
 
-- `SessionFile` is the only writer of the Durable harness and our turn checkpoints. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).
+- `SessionFile` and its tasks own writes to the Durable harness and our turn checkpoints. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).
 - `Transcript` reads what the timeline shows and writes nothing.
-- `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the busy guard, the title, message preparation, extensions, reports to the server).
+- `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the title, extensions, reports to the server).
 
 Undo, redo, and revert share `SessionFile.navigate`, the restore-then-show path; see [Checkpoint system](checkpoint-system.md).

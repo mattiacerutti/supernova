@@ -4,6 +4,7 @@ import type {Sessions} from "@supernova/agent-runtime/features/sessions/natives/
 import type {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
 
 export interface OperationDeps {
+  readonly creating: Map<string, () => void | Promise<null>>;
   readonly sessions: () => Sessions;
   readonly status: () => SessionStatus;
   readonly hosts: () => SessionHostsControl;

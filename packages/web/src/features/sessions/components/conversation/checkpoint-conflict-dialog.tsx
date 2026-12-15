@@ -35,7 +35,7 @@ export default function CheckpointConflictDialog(props: CheckpointConflictDialog
       <div className="flex flex-col gap-5 pb-5 pt-2">
         <p className="text-sm text-ink-muted">
           {reason === "uncaptured"
-            ? "The current checkpoint has no workspace snapshot because checkpoint capture was disabled or failed. Continuing will restore the selected checkpoint and may discard later changes, including manual edits."
+            ? "There’s no reliable snapshot of the current workspace. Restoring the selected checkpoint may discard later changes, including manual edits."
             : "Changes have been made to files since the current checkpoint. Continuing will overwrite those changes, and they cannot be recovered."}
         </p>
         <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-muted">

@@ -519,6 +519,7 @@ describe("sending messages", () => {
     const pi = await createPiTestRuntime();
     runtimes.push(pi);
     const {info} = await pi.createSession();
+    const titles = vi.spyOn(pi.titles, "next");
     // Preparation reads the session's skills; holding that read open holds the send before it prompts the model.
     let completePreparation: (() => void) | undefined;
     const preparationStarted = new Promise<void>((resolveStarted) => {
@@ -542,11 +543,14 @@ describe("sending messages", () => {
     });
 
     await preparationStarted;
-    await pi.chat.abort({sessionId: info.id});
-    completePreparation?.();
-    await expect(sendRun).rejects.toThrow("Session was cancelled.");
-
-    expect(pi.faux.state.callCount).toBe(0);
+    try {
+      await pi.chat.abort({sessionId: info.id});
+      await expect(sendRun).rejects.toMatchObject({code: "SendCancelledError"});
+      expect(titles).not.toHaveBeenCalled();
+      expect(pi.faux.state.callCount).toBe(0);
+    } finally {
+      completePreparation?.();
+    }
   });
 
   it("shows the running turn in reads and settles idle after aborting an active provider request", async () => {

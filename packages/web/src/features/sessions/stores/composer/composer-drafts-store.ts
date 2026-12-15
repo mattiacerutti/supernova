@@ -18,6 +18,7 @@ interface ComposerDraftsState {
   readonly clearDraft: (sessionId: string) => void;
   readonly ensureNewSessionId: (projectPath: string) => string;
   readonly setDraftAttachments: (sessionId: string, update: ComposerAttachmentsUpdate) => void;
+  readonly restoreSend: (sessionId: string, parts: readonly UserMessageContentPart[]) => void;
   readonly setDraftContentParts: (sessionId: string, contentParts: readonly UserMessageContentPart[]) => void;
   readonly setDraftEditableContentParts: (sessionId: string, contentParts: readonly UserMessageContentPart[]) => void;
   readonly setDraftWorkspace: (sessionId: string, workspace: SessionWorkspaceSelection) => void;
@@ -41,6 +42,13 @@ export const useComposerDraftsStore = create<ComposerDraftsState>()((set, get) =
 
       return {drafts: {...state.drafts, [sessionId]: {...draft, attachments}}};
     });
+  },
+  restoreSend: (sessionId, parts) => {
+    const {drafts, setDraftContentParts} = get();
+    const draft = drafts[sessionId];
+    const current = draft?.editableContentParts ?? [];
+    const separator = current.length && editableComposerContentParts(parts).length ? [{type: "text" as const, text: "\n"}] : [];
+    setDraftContentParts(sessionId, [...parts, ...separator, ...current, ...(draft?.attachments ?? [])]);
   },
   setDraftContentParts: (sessionId, contentParts) => {
     set((state) => {

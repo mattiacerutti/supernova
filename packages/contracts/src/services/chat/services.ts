@@ -11,6 +11,7 @@ import {
   LoadHistoryPayload,
   RedoCheckpointPayload,
   RevertToMessagePayload,
+  SendCancelledError,
   SendMessagePayload,
   UndoCheckpointPayload,
 } from "@supernova/contracts/services/chat/procedures";
@@ -42,6 +43,7 @@ export const ChatService = remote("supernova.service.chat", {
 });
 
 export const ChatErrors = {
+  sendMessage: SendCancelledError,
   undoCheckpoint: CheckpointNavigationError,
   redoCheckpoint: CheckpointNavigationError,
   revertToMessage: CheckpointNavigationError,

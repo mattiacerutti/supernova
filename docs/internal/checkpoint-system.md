@@ -94,7 +94,7 @@ Handle additions, deletions, executable modes, symlinks, and file/directory tran
 
 Verify the actual affected-path result against the target tree before moving the conversation. If application or verification fails, attempt rollback of every possibly touched plan in reverse order using its safety snapshot. Leave the conversation position unchanged and report failure.
 
-Rollback protects ordinary in-process failures; it is **not** a transaction across repositories or crash recovery. A crash can leave a partially restored workspace, and there is no startup restore journal. Do not describe this as atomic recovery.
+Rollback protects ordinary in-process failures; it is **not** a transaction across repositories or crash recovery. A crash can leave a partially restored workspace. Clear the baseline before restoring files and commit the new one with the conversation position after verification. On restart, report the interruption. Never replay the restore or reuse force consent.
 
 ## Errors
 
@@ -102,7 +102,7 @@ Refusals are thrown where detected: a conflict, an uncaptured baseline, and an i
 
 ## Lifecycle, concurrency, and retention
 
-Navigation and compaction reject while that session has active work. Capture and restore are also serialized per canonical project root, so two checkpoint operations cannot interleave mutations or capture a partially restored tree. Different projects remain concurrent.
+Navigation is exclusive even though it runs as a background task: Stop must not interrupt a restore, and archive must wait for it before releasing snapshots. Capture and restore are also serialized per canonical project root, so two checkpoint operations cannot interleave mutations or capture a partially restored tree. Different projects remain concurrent.
 
 That lock is process-local and project-scoped. It does not exclude external edits, tool writes from other sessions, another server, or overlapping project roots. Do not infer workspace-wide isolation from checkpoint serialization.
 

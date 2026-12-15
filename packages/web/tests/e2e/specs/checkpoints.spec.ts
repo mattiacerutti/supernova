@@ -28,6 +28,27 @@ test.describe("checkpoints", () => {
     await app.timeline.expectExchange("Look first", "Rewrite the notes");
   });
 
+  test("a conflicting undo waits for consent and cancel keeps the conversation and files", async ({app, model, project}) => {
+    model.useTools([{name: "write", arguments: {path: "notes.md", content: "first\n"}}], "First edit.");
+    await app.composer.send("Edit once");
+    await expect(app.timeline.text("First edit.")).toBeVisible();
+    model.useTools([{name: "write", arguments: {path: "notes.md", content: "second\n"}}], "Second edit.");
+    await app.composer.send("Edit again");
+    await expect(app.timeline.text("Second edit.")).toBeVisible();
+    await expect(app.timeline.root.getByRole("button", {name: "Revert to this message"}).last()).toBeAttached();
+    await project.git("restore", "--", "notes.md");
+
+    const dialog = app.page.getByRole("dialog", {name: "Discard changes?"});
+    await app.composer.command("undo");
+    await dialog.getByRole("button", {name: "Cancel"}).click();
+    await expect(app.timeline.text("Edit again")).toBeVisible();
+    expect(await project.read("notes.md")).toBe("original\n");
+    await app.composer.command("undo");
+    await dialog.getByRole("button", {name: "Discard and continue"}).click();
+    await expect(app.timeline.text("Edit again")).toHaveCount(0);
+    await expect.poll(() => project.read("notes.md")).toBe("first\n");
+  });
+
   test("reverting to a message rolls back that turn and every later one, files included", async ({app, model, project}) => {
     model.useTools([{name: "write", arguments: {path: "a.txt", content: "a\n"}}], "Wrote a.");
     await app.composer.send("Write a");

@@ -145,9 +145,9 @@ interface ComposerSubmitButtonProps {
 
 function ComposerSubmitButton(props: ComposerSubmitButtonProps) {
   const {canInterrupt, canSubmit, onClick, streamStatus} = props;
-  const isStreaming = streamStatus === "streaming" || streamStatus === "stopping";
-  const disabled = isStreaming ? !canInterrupt : !canSubmit;
-  const label = isStreaming ? (streamStatus === "stopping" ? "Stopping stream" : "Stop streaming") : "Send message";
+  const showStop = canInterrupt || streamStatus === "stopping";
+  const disabled = showStop ? !canInterrupt : !canSubmit;
+  const label = streamStatus === "stopping" ? "Stopping" : streamStatus === "compacting" ? "Stop compaction" : canInterrupt ? "Stop streaming" : "Send message";
 
   return (
     <IconButton
@@ -158,7 +158,7 @@ function ComposerSubmitButton(props: ComposerSubmitButtonProps) {
       size="none"
       variant="bare"
     >
-      <Icon name={isStreaming ? "stop" : "send"} size="md" />
+      <Icon name={showStop ? "stop" : "send"} size="md" />
     </IconButton>
   );
 }
@@ -168,7 +168,7 @@ interface SessionComposerProps {
   readonly bottomBar?: ReactNode;
   readonly children?: ReactNode;
   readonly onInterrupt?: () => void;
-  readonly onSubmit: (contentParts: readonly UserMessageContentPart[]) => void;
+  readonly onSubmit: (contentParts: readonly UserMessageContentPart[]) => boolean | void;
   readonly placeholder?: string;
   readonly slashCommandActions?: ClientSlashCommandActions;
   readonly streamStatus?: SessionStatusKind;
@@ -182,9 +182,8 @@ export default function SessionComposer(props: SessionComposerProps) {
   const [draftText, setDraftText] = useState(() => textFromComposerContentParts(draft.contentParts));
   const [suggestionMatch, setSuggestionMatch] = useState<ComposerSuggestionMatch | null>(null);
 
-  const isStreaming = streamStatus === "streaming" || streamStatus === "stopping";
   const canSubmit = (draftText.trim().length > 0 || attachments.attachments.length > 0) && !disabled && !attachments.isProcessing && streamStatus === "idle";
-  const canInterrupt = streamStatus === "streaming";
+  const canInterrupt = streamStatus === "streaming" || streamStatus === "compacting";
 
   const editor = useEditor(
     {
@@ -222,7 +221,8 @@ export default function SessionComposer(props: SessionComposerProps) {
 
     const trimmedContentParts = trimComposerContentParts(editor ? editorToContentParts(editor) : []);
     const textContentParts = trimmedContentParts.length > 0 ? trimmedContentParts : draftText.trim() ? [{text: draftText.trim(), type: "text" as const}] : [];
-    onSubmit([...textContentParts, ...attachments.attachments]);
+    // A session can become busy between rendering the button and clicking it.
+    if (onSubmit([...textContentParts, ...attachments.attachments]) === false) return;
     editor?.commands.clearContent();
     setDraftText("");
     attachments.clear();
@@ -230,12 +230,8 @@ export default function SessionComposer(props: SessionComposerProps) {
   };
 
   const handleSubmitButtonClick = (): void => {
-    if (isStreaming) {
-      if (canInterrupt) onInterrupt?.();
-      return;
-    }
-
-    submit();
+    if (canInterrupt) onInterrupt?.();
+    else submit();
   };
 
   const handlePaste = (event: ComposerClipboardEvent): void => {

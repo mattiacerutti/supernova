@@ -1,4 +1,4 @@
-import type {ConversationId, EntryRecord, JsonObject} from "@earendil-works/pi-durable";
+import type {ConversationId, EntryId, EntryRecord, JsonObject} from "@earendil-works/pi-durable";
 import {defineDoc, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 
@@ -44,7 +44,7 @@ export interface TurnPosition {
   /** Older sessions and inherited entries may have no recorded boundaries. */
   readonly checkpoints: TurnCheckpoints | undefined;
   readonly previousId: number | undefined;
-  readonly endId: number;
+  readonly endId: EntryId;
 }
 
 export function turnPositions(history: readonly EntryRecord[], checkpoints: Readonly<Record<string, TurnCheckpoints>>): TurnPosition[] {

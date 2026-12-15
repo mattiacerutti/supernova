@@ -90,6 +90,7 @@ class TimelineServer {
         openSession: async ({sessionId}) => ((this.openId = sessionId), this.refreshView(), ok),
         closeSession: async () => ((this.openId = null), this.refreshView(), ok),
         create: async (payload) => (this.createSession(payload), ok),
+        cancelCreation: async () => ok,
         fork: async ({sessionId}) => this.record(sessionId),
         rename: async ({sessionId, title}) => (this.writeRecord({...this.record(sessionId), title}), ok),
         pin: async ({pinned, sessionId}) => (this.writeRecord({...this.record(sessionId), pinned}), ok),

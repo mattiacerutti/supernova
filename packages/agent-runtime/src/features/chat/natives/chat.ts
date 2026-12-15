@@ -1,7 +1,7 @@
 import type {ChordStore} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
-import type {Api, ImageContent, Model, Models, ModelThinkingLevel} from "@earendil-works/pi-ai";
+import type {Models} from "@earendil-works/pi-ai";
 import type {LiveState} from "@earendil-works/pi-durable";
 import type {
   CompactSessionPayload,
@@ -13,17 +13,14 @@ import type {
   SendMessagePayload,
   UndoCheckpointPayload,
 } from "@supernova/contracts/services/chat/procedures";
-import type {UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/sessions/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
 import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
 import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/contract";
-import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {generateSessionTitle} from "@supernova/agent-runtime/features/chat/lib/session-title";
-import {prepareImages} from "@supernova/agent-runtime/features/chat/lib/user-message/images";
-import {messageText} from "@supernova/agent-runtime/features/chat/lib/user-message/text";
-import type {SessionModel} from "@supernova/agent-runtime/features/chat/natives/session-file";
+import {SessionBusy} from "@supernova/agent-runtime/features/chat/lib/commands/admission";
+import {NAVIGATION_TASK} from "@supernova/agent-runtime/features/chat/lib/checkpoints/navigation";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
@@ -45,46 +42,17 @@ export interface ChatPorts {
   readonly report: (report: SessionReport) => Promise<void>;
 }
 
-const BUSY = "Session already has active work.";
-const PI_THINKING_LEVELS = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"] satisfies ModelThinkingLevel[]);
-
-function toPiThinkingLevel(value: string | undefined): ModelThinkingLevel {
-  return value && PI_THINKING_LEVELS.has(value) ? (value as ModelThinkingLevel) : "off";
-}
-
-/** The full catalog, not the availability snapshot, which lags provider registration: credentials are checked at send. */
-function findSelectedModel(models: Models, modelReference: ModelReference): Model<Api> {
-  const model = models.getModel(modelReference.providerId, modelReference.id);
-  if (!model) throw new Error("Selected model is not available.");
-  return model;
-}
-
-function imagesOf(contentParts: readonly UserMessageContentPart[]): ImageContent[] {
-  return contentParts
-    .filter((part): part is UserMessageAttachmentPart => part.type === "attachment" && part.kind === "image" && Boolean(part.contentBase64))
-    .map((part) => ({data: part.contentBase64 ?? "", mimeType: part.mime, type: "image"}));
-}
-
 function cwdOf(record: SessionRecord): string {
   return record.worktree?.path ?? record.projectPath;
 }
 
 export class Chat {
   public readonly transcript: Transcript;
-  // `deps.record` is as the host started; title and pin change only in the catalog.
   private readonly deps: ChatDeps;
   private readonly ports: ChatPorts;
   private readonly file: SessionFile;
-  private readonly cwd: string;
-
   private piExtensions: SessionExtensions;
-  private titled: boolean;
   private reportedActivity: SessionActivity | "preparing" | undefined;
-
-  // Durable knows nothing of checkpoint navigation, so it cannot say this session is busy with one.
-  private commandRunning = false;
-  // Stop can arrive while we prepare attachments, before there is a task for Durable to abort.
-  private preparationCancelled = false;
 
   private constructor(input: {readonly deps: ChatDeps; readonly ports: ChatPorts; readonly file: SessionFile; readonly piExtensions: SessionExtensions}) {
     this.deps = input.deps;
@@ -92,8 +60,6 @@ export class Chat {
     this.file = input.file;
     this.piExtensions = input.piExtensions;
     this.transcript = input.file.transcript;
-    this.cwd = cwdOf(input.deps.record);
-    this.titled = input.deps.record.title !== undefined;
   }
 
   public static async open(deps: ChatDeps, ports: ChatPorts, context: Context): Promise<Chat> {
@@ -101,22 +67,30 @@ export class Chat {
     // Read when the session opens: an edit to AGENTS.md or a skill shows in a session opened after it.
     const resources = await deps.resources.load(cwd);
     const piExtensions = await Chat.loadPiExtensions(deps, ports);
-
+    let titled = deps.record.title !== undefined;
     const file = await SessionFile.open(
       {
         cwd,
         models: deps.models,
         settings: () => deps.settings.for(cwd),
         images: deps.images,
+        skills: deps.resources,
         resources: () => resources,
         extensions: () => [...deps.extensions, ...piExtensions.extensions],
         sessionId: deps.record.id,
         store: deps.store,
         checkpoints: deps.checkpointStore,
+        onPlaced: (model, contentParts) => {
+          if (titled) return;
+          titled = true;
+          generateSessionTitle(deps.models, {contentParts, model})
+            .then((title) => ports.report({kind: "title", title}))
+            .catch(() => undefined);
+        },
         onEntriesCommitted: (at) => void ports.report({kind: "entries", at}).catch(() => undefined),
         onReport: (report) => {
           const {kind, error} = report;
-          const level = kind === "task_faulted" || (kind === "task_error" && report.task.kind === TURN_TASK) ? "error" : "warning";
+          const level = kind === "task_faulted" || (kind === "task_error" && (report.task.kind === TURN_TASK || report.task.kind === NAVIGATION_TASK)) ? "error" : "warning";
           void ports.report({kind: "notice", notice: {level, message: errorMessage(error, String(error))}}).catch(() => undefined);
         },
       },
@@ -166,9 +140,8 @@ export class Chat {
     return this.transcript.loadHistory(input, context);
   }
 
-  public async abort(context: Context): Promise<void> {
-    this.preparationCancelled = true;
-    await this.file.stop(context);
+  public abort(context: Context, archive: boolean): Promise<void> {
+    return this.file.stop(context, archive);
   }
 
   public forkSeed(turnId: string, context: Context): Promise<ForkSeed> {
@@ -180,112 +153,27 @@ export class Chat {
   }
 
   public sendMessage(input: SendMessagePayload, context: Context): Promise<void> {
-    return this.command(context, (commandContext) => this.prepareMessage(input, commandContext));
+    return this.file.send(input, withoutAbortSignal(context));
   }
 
-  private async prepareMessage(input: SendMessagePayload, context: Context): Promise<void> {
-    const model = findSelectedModel(this.deps.models, input.modelReference);
-    if (!(await this.deps.models.checkAuth(model.provider))) throw new Error(`No API key for ${model.provider}/${model.id}`);
-
-    if (!this.titled) {
-      this.titled = true;
-      generateSessionTitle(this.deps.models, {contentParts: input.contentParts, model})
-        .then((title) => this.ports.report({kind: "title", title}))
-        .catch(() => undefined);
+  public async compact(input: CompactSessionPayload, context: Context): Promise<void> {
+    try {
+      await this.file.compact(input.modelReference, withoutAbortSignal(context));
+    } catch (cause) {
+      if (cause instanceof SessionBusy) throw cause;
+      await this.ports.report({kind: "notice", notice: {level: "error", message: errorMessage(cause, "Failed to compact session.")}}).catch(() => undefined);
     }
-
-    const prompt = await messageText({contentParts: input.contentParts, projectPath: this.cwd, resources: this.deps.resources});
-    // Kept without their bytes: images are shown from the entry's content, other attachments are in the text.
-    const contentParts = input.contentParts.map((part) => (part.type === "attachment" ? {...part, contentBase64: undefined} : part));
-    const {images, hints} = await prepareImages(imagesOf(input.contentParts), {
-      autoResize: this.deps.settings.for(this.cwd).imageAutoResize,
-      model: model as never,
-      processor: this.deps.images,
-    });
-    const text = hints.length > 0 ? `${prompt}\n\n${hints.join("\n")}` : prompt;
-
-    if (this.preparationCancelled) throw new Error("Session was cancelled.");
-
-    await this.file.send(
-      {
-        content: images.length > 0 ? [{type: "text", text}, ...images] : text,
-        contentParts,
-        captureCheckpoint: input.captureCheckpoints ?? true,
-        model: {provider: model.provider, modelId: model.id, thinkingLevel: toPiThinkingLevel(input.modelReference.thinkingLevel)},
-      },
-      context
-    );
-  }
-
-  public compact(input: CompactSessionPayload, context: Context): Promise<void> {
-    return this.command(context, async (commandContext) => {
-      try {
-        await this.file.compact(this.model(input.modelReference), commandContext);
-      } catch (cause) {
-        this.reportError(errorMessage(cause, "Failed to compact session."));
-      }
-    });
   }
 
   public undoCheckpoint(input: UndoCheckpointPayload, context: Context): Promise<void> {
-    return this.command(context, (commandContext) =>
-      this.file.navigate(
-        input.force ?? false,
-        ({active}) => {
-          if (active === 0) throw new Error("No checkpoint is available to undo.");
-          return active - 1;
-        },
-        commandContext
-      )
-    );
+    return this.file.navigate({kind: "undo", force: input.force ?? false}, withoutAbortSignal(context));
   }
 
   public redoCheckpoint(input: RedoCheckpointPayload, context: Context): Promise<void> {
-    return this.command(context, (commandContext) =>
-      this.file.navigate(
-        input.force ?? false,
-        ({turns, active}) => {
-          if (active >= turns.length) throw new Error("No checkpoint is available to redo.");
-          return active + 1;
-        },
-        commandContext
-      )
-    );
+    return this.file.navigate({kind: "redo", force: input.force ?? false}, withoutAbortSignal(context));
   }
 
   public revertToMessage(input: RevertToMessagePayload, context: Context): Promise<void> {
-    return this.command(context, (commandContext) =>
-      this.file.navigate(
-        input.force ?? false,
-        ({turns, active}) => {
-          const index = turns.findIndex((turn) => turn.turnId === input.turnId);
-          if (index === -1) throw new Error("Checkpoint target was not found.");
-          return index < active ? index : index + 1;
-        },
-        commandContext
-      )
-    );
-  }
-
-  private async command(context: Context, run: (context: Context) => Promise<void>): Promise<void> {
-    if (this.commandRunning) throw new Error(BUSY);
-    this.commandRunning = true;
-    this.preparationCancelled = false;
-    try {
-      if (await this.file.isRunning(context)) throw new Error(BUSY);
-      // A disconnect is not a request to stop server-owned work.
-      await run(withoutAbortSignal(context));
-    } finally {
-      this.commandRunning = false;
-    }
-  }
-
-  private model(reference: CompactSessionPayload["modelReference"]): SessionModel {
-    const model = findSelectedModel(this.deps.models, reference);
-    return {provider: model.provider, modelId: model.id, thinkingLevel: toPiThinkingLevel(reference.thinkingLevel)};
-  }
-
-  private reportError(message: string): void {
-    void this.ports.report({kind: "notice", notice: {level: "error", message}}).catch(() => undefined);
+    return this.file.navigate({kind: "revert", turnId: input.turnId, force: input.force ?? false}, withoutAbortSignal(context));
   }
 }

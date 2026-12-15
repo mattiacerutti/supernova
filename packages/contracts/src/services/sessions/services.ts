@@ -1,5 +1,6 @@
 import {method, nul, remote, str} from "@earendil-works/chord";
-import type {Errors} from "@supernova/contracts/lib/errors";
+import {type Errors, errorUnion} from "@supernova/contracts/lib/errors";
+import {SendCancelledError} from "@supernova/contracts/services/chat/procedures";
 import {json, serverHost} from "@supernova/contracts/lib/protocol";
 import type {
   ArchiveSessionResult,
@@ -23,6 +24,7 @@ import {
   RenameSessionPayload,
   SearchSessionsPayload,
   PinSessionPayload,
+  SessionIdPayload,
   SessionReport,
   ShowProjectPayload,
 } from "@supernova/contracts/services/sessions/procedures";
@@ -45,7 +47,7 @@ export interface SessionsView {
 
 /** Every browser shares the owner principal, so `clientId` keeps one tab's view from another's. */
 export const SessionsService = remote("supernova.service.sessions", {
-  version: 7,
+  version: 8,
   params: {clientId: str()},
   hostAddress: serverHost,
   state: {view: json<SessionsView>()},
@@ -56,6 +58,8 @@ export const SessionsService = remote("supernova.service.sessions", {
     openSession: method(OpenSessionPayload, nul()),
     closeSession: method(undefined, nul()),
     create: method(CreateSessionPayload, nul()),
+    /** The first Stop can precede the session's chat host. */
+    cancelCreation: method(SessionIdPayload, nul()),
     fork: method(ForkSessionPayload, json<ListedSession>()),
     rename: method(RenameSessionPayload, nul()),
     pin: method(PinSessionPayload, nul()),
@@ -67,7 +71,7 @@ export const SessionsService = remote("supernova.service.sessions", {
 });
 
 export const SessionsErrors = {
-  create: CreateSessionError,
+  create: errorUnion(CreateSessionError, SendCancelledError),
   fork: ForkSessionError,
   rename: RenameSessionError,
   archive: ArchiveSessionError,

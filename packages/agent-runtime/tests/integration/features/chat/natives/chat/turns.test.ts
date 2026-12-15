@@ -86,7 +86,7 @@ describe("durable turns", () => {
   });
 
   it("resumes before placement with the saved prompt and before-tree, exactly once", async () => {
-    const {pi, sessionId, harness, send} = await openSession();
+    const {pi, sessionId, harness} = await openSession();
     const file = join(pi.defaultProjectRoot, "file");
     await promisify(execFile)("git", ["init", "-q", pi.defaultProjectRoot]);
     await writeFile(file, "original");
@@ -104,7 +104,9 @@ describe("durable turns", () => {
         return fauxAssistantMessage("Done");
       },
     ]);
-    const pending = expect(send("edit")).rejects.toThrow();
+    const skills = vi.spyOn(pi.resources, "listSkills");
+    const contentParts = [{type: "reference" as const, kind: "skill" as const, id: "demo", value: "demo", name: "Demo"}];
+    const pending = expect(pi.chat.sendMessage({sessionId, contentParts, modelReference: selectedModelReference})).rejects.toThrow();
     await published.wait;
     try {
       expect(turnContents(await pi.chat.current(sessionId))).toEqual([]);
@@ -118,7 +120,8 @@ describe("durable turns", () => {
     }
     await writeFile(file, "manual");
     await pi.settled(sessionId);
-    expect(turnContents(await pi.chat.current(sessionId))).toEqual([[{type: "text", text: "edit"}]]);
+    expect(skills).toHaveBeenCalledTimes(1);
+    expect(turnContents(await pi.chat.current(sessionId))).toEqual([contentParts]);
     expect(pi.faux.state.callCount).toBe(1);
     expect(await readFile(file, "utf8")).toBe("agent");
     await pi.chat.undoCheckpoint({sessionId});

@@ -85,6 +85,7 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     const config = self.get(RuntimeConfig, {});
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
     const deps: OperationDeps = {
+      creating: new Map(),
       sessions: nativeOf(self, SessionsNative),
       status: nativeOf(self, SessionStatusNative),
       hosts: nativeOf(self, SessionHostsNative),
@@ -95,6 +96,10 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     return {
       create: async (input, ctx) => {
         await createSession(input, deps, ctx);
+        return null;
+      },
+      cancelCreation: async ({sessionId}) => {
+        await deps.creating.get(sessionId)?.();
         return null;
       },
       fork: (input, ctx) => forkSession(input, deps, ctx),
@@ -205,6 +210,7 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
 
         // Accepted work outlives the browser's call.
         create: method((input, ctx) => operations.create(input, withoutAbortSignal(ctx))),
+        cancelCreation: method((input, ctx) => operations.cancelCreation(input, withoutAbortSignal(ctx))),
         fork: method((input, ctx) => operations.fork(input, withoutAbortSignal(ctx))),
         rename: method((input) => sessions().rename(input)),
         pin: method((input) => sessions().pin(input)),

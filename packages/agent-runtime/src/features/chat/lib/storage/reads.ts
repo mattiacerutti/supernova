@@ -6,7 +6,7 @@ import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storag
 
 const UNOBSERVED = {advance: () => undefined, end: () => undefined};
 
-// Only the session file and the turn task write.
+// Only the session file and its tasks write.
 export type HarnessReader = Pick<Harness, "conversation" | "observeConversation" | "observeDoc" | "observeTaskGraph" | "snapshot" | "snapshotAsOf">;
 
 export async function getState(harness: HarnessReader, context: Context): Promise<SessionState> {
@@ -24,11 +24,6 @@ export async function getConversation(harness: HarnessReader, conversationId: Co
   const conversation = await harness.conversation(conversationId, context);
   if (!conversation) throw new Error(`Conversation ${conversationId} does not exist.`);
   return conversation;
-}
-
-export async function getFirstEntryId(harness: HarnessReader, conversationId: ConversationId, context: Context): Promise<number | undefined> {
-  const page = await (await getConversation(harness, conversationId, context)).entries({order: "ascending"}, 1, undefined, context);
-  return page.items[0]?.id;
 }
 
 export async function getLastEntryId(harness: HarnessReader, conversationId: ConversationId, context: Context): Promise<number | undefined> {

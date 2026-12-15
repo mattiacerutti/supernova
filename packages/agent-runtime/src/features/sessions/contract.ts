@@ -1,7 +1,7 @@
 import {local, method, nul} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
 import type {ArchiveSessionResult} from "@supernova/contracts/services/sessions/procedures";
-import {ArchiveSessionPayload, CreateSessionPayload, ForkSessionPayload} from "@supernova/contracts/services/sessions/procedures";
+import {ArchiveSessionPayload, CreateSessionPayload, ForkSessionPayload, SessionIdPayload} from "@supernova/contracts/services/sessions/procedures";
 import type {SessionWorktree} from "@supernova/contracts/services/sessions/schemas";
 import type {ListedSession, SessionStatuses} from "@supernova/contracts/services/sessions/services";
 import type {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
@@ -36,6 +36,7 @@ export const SessionOperations = local("supernova.session-operations", {
   params: {},
   members: {
     create: method(CreateSessionPayload, nul()),
+    cancelCreation: method(SessionIdPayload, nul()),
     fork: method(ForkSessionPayload, json<ListedSession>()),
     archive: method(ArchiveSessionPayload, json<ArchiveSessionResult>()),
   },

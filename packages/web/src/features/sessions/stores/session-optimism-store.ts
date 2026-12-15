@@ -1,4 +1,4 @@
-import type {SessionSetupStep} from "@supernova/contracts/services/sessions/procedures";
+import type {SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {ListedSession} from "@supernova/contracts/services/sessions/services";
 import {create} from "zustand";
@@ -20,7 +20,7 @@ export interface SessionOptimism {
   readonly title?: string;
   readonly pinned?: boolean;
   readonly archived?: boolean;
-  readonly setupStep?: SessionSetupStep;
+  readonly creatingWorkspace?: SessionWorkspaceSelection;
   readonly error?: string;
 }
 

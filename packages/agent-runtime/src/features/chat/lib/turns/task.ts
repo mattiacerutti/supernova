@@ -1,21 +1,15 @@
 import type {Context} from "@earendil-works/chord/context";
-import type {JsonRepresentation} from "@earendil-works/chord/json";
-import type {AgentChange, EntryId, SubmissionId, TaskRuntime, UserInput} from "@earendil-works/pi-durable";
+import type {EntryId, SubmissionId, TaskRuntime} from "@earendil-works/pi-durable";
 import {configure, defineTask, LiveDoc, SubmissionSettled} from "@earendil-works/pi-durable";
-import {USER_ENTRY_KIND, type UserEntryData} from "@supernova/contracts/services/chat/schemas";
-import type {CheckpointRef, SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {dropRedo} from "@supernova/agent-runtime/features/chat/lib/storage/writes";
+import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
+import type {PreparedMessage} from "@supernova/agent-runtime/features/chat/lib/user-message/prepare";
+import type {CheckpointRef} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {dropRedo, sessionDraft} from "@supernova/agent-runtime/features/chat/lib/storage/writes";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 
 export const TURN_TASK = "supernova.turn";
 
-export type TurnInput = JsonRepresentation<{
-  agent: Pick<AgentChange, "model" | "thinkingLevel">;
-  content: UserInput;
-  data: UserEntryData;
-  capture: boolean;
-}>;
+type TurnInput = PreparedMessage & {capture: boolean};
 type TurnPhase = {phase: "before"} | {phase: "after"; entry: EntryId; submissionId: SubmissionId};
 type TurnRuntime = TaskRuntime<TurnInput, TurnPhase, null, object>;
 
@@ -46,7 +40,7 @@ export function createTurnTask(sessionId: string, projectRoot: string, checkpoin
     const signal = await runtime.readSignal(SubmissionSettled, "answered", context);
     const after = await capture(runtime.taskId, "after", input.capture);
     await runtime.commit(async (tx) => {
-      const state = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
+      const state = await sessionDraft(tx);
       const record = state.checkpoints[String(phase.entry)];
       if (!record || state.conversation !== runtime.conversationId) throw new Error("The turn no longer belongs to the shown conversation.");
       state.checkpoints[String(phase.entry)] = {...record, after};
@@ -73,7 +67,7 @@ export function createTurnTask(sessionId: string, projectRoot: string, checkpoin
         const {agent, content, data, capture: enabled} = task.input;
         const before = await capture(runtime.taskId, "before", enabled);
         await runtime.commit(async (tx) => {
-          const state = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
+          const state = await sessionDraft(tx);
           if (state.conversation !== runtime.conversationId) throw new Error("The conversation changed before admission.");
           await dropRedo(tx, state);
           await configure(tx, state.conversation, agent);

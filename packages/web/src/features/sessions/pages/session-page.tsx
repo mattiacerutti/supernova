@@ -1,6 +1,6 @@
-import type {SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
+import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import {useNavigate} from "@tanstack/react-router";
+import {useNavigate, useRouter} from "@tanstack/react-router";
 import {useState} from "react";
 import {useConfiguration} from "@/api/configuration";
 import {useLoadHistory} from "@/features/sessions/api/conversation/load-history";
@@ -105,11 +105,11 @@ export default function SessionPage(props: SessionPageProps) {
   const {target} = props;
   const {sessionId} = target;
   const navigate = useNavigate();
+  const router = useRouter();
   const runtime = useRuntime();
   const setNewSessionId = useComposerDraftsStore((state) => state.setNewSessionId);
 
-  const [creatingWorkspace, setCreatingWorkspace] = useState<SessionWorkspaceSelection | null>(null);
-  const creatingSession = creatingWorkspace !== null;
+  const creatingWorkspace = useSessionOptimismStore((state) => state.optimism[sessionId]?.creatingWorkspace);
   const view = useSession(sessionId);
   const {record, session} = view;
   // The document is replaced on every streamed frame; passing only these parts spares everything but the timeline.
@@ -134,7 +134,7 @@ export default function SessionPage(props: SessionPageProps) {
   });
   const {replaceContentParts} = composer.draft;
   // The server starts no host for a session it has not created.
-  const chat = useObject(ChatService, target.kind === "session" && !creatingSession ? {sessionId} : undefined);
+  const chat = useObject(ChatService, target.kind === "session" && !creatingWorkspace ? {sessionId} : undefined);
   const commands = useSessionCommands({chat, modelReference: composer.models.modelReference, sessionId});
   const earlierHistory = useLoadHistory(chat, sessionId, "entries");
   const laterUndone = useLoadHistory(chat, sessionId, "undone");
@@ -153,19 +153,18 @@ export default function SessionPage(props: SessionPageProps) {
     if (target.kind !== "new" || composer.disabled || !modelReference) return;
 
     const {workspace} = composer.draft;
-    setCreatingWorkspace(workspace);
     setNewSessionId(target.projectPath, undefined);
     const pending = commands.startSession({contentParts, modelReference, projectPath: target.projectPath, workspace});
     void navigate({params: {sessionId}, replace: true, to: "/session/$sessionId"});
 
     const outcome = await pending;
-    setCreatingWorkspace(null);
     if (outcome.status === "started") return;
 
-    showToast("Unable to start the session", outcome.message, {type: "error"});
+    if (outcome.status === "failed") showToast("Unable to start the session", outcome.message, {type: "error"});
     setNewSessionId(target.projectPath, sessionId);
-    composer.draft.replaceContentParts(contentParts);
+    useComposerDraftsStore.getState().restoreSend(sessionId, contentParts);
     composer.draft.setWorkspace(workspace);
+    if (router.state.location.pathname !== `/session/${sessionId}`) return;
     void navigate({replace: true, search: {draft: sessionId, projectId: projectIdFromPath(target.projectPath)}, to: "/session/new"});
   };
 
