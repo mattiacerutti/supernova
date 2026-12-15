@@ -13,18 +13,17 @@ All notable changes to Supernova are documented in this file.
 
 ### Added
 
-- Added a Stop button for `/compact`.
+- Added the ability to stop manual compaction.
 - Added a warning when you reopen a session after an interrupted file restore.
 
 ### Changed
 
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 - Changed Supernova to run on Pi 1.9.1.
-- Changed how older sessions handle missing checkpoints: reopening a session no longer saves today's files as the result of a past turn.
 
 ### Fixed
 
-- Fixed undo and redo sometimes restoring the wrong files when used immediately after a turn finished or was stopped.
+- Fixed a timing issue where undoing a turn immediately after it ended could leave the agent's file changes in place.
 - Fixed the composer losing your draft when a message couldn't be sent.
 
 ### Removed
