@@ -542,7 +542,7 @@ describe("sending messages", () => {
 
     await preparationStarted.wait;
     try {
-      await pi.chat.abort({sessionId: info.id});
+      await pi.sessions.abort({sessionId: info.id});
       await expect(sendRun).rejects.toMatchObject({code: "SendCancelledError"});
       expect(titles).not.toHaveBeenCalled();
       expect(pi.faux.state.callCount).toBe(0);
@@ -578,7 +578,7 @@ describe("sending messages", () => {
       expect(running.live.run).toBeDefined();
       expect(turnContents(running)).toEqual([[{text: "Existing request", type: "text"}], [{text: "Fix it", type: "text"}]]);
 
-      const abortRun = pi.chat.abort({sessionId: info.id});
+      const abortRun = pi.sessions.abort({sessionId: info.id});
       await waitUntil(() => expect(activities(observation.board, info.id)).toContain("running"));
       await waitUntil(() => expect(providerSignal?.aborted).toBe(true));
       releaseProvider?.();

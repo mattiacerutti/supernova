@@ -117,7 +117,6 @@ function fakeServices(): FakeServices {
   const view = new Published<SessionsView>({projects: {}, open: null});
   const recordOf = (sessionId: string) => records.get(sessionId) ?? listed(sessionId, "Session", "2026-01-01T00:00:00.000Z");
   const chat = {
-    abort: vi.fn(async () => ok),
     compact: vi.fn(async () => ok),
     loadHistory: vi.fn(async () => page([], null, 0)),
     redoCheckpoint: vi.fn(async () => ok),
@@ -136,7 +135,7 @@ function fakeServices(): FakeServices {
     archive: unused,
     search: unused,
     create: vi.fn(async () => null),
-    cancelCreation: unused,
+    abort: vi.fn(async () => ok),
     fork: vi.fn(async () => listed("fork", "Session", "2026-01-01T00:00:00.000Z")),
     listComposerSuggestions: vi.fn(async () => ({items: []})),
     listModels: vi.fn(async () => []),
@@ -158,6 +157,7 @@ function fakeServices(): FakeServices {
           (_params, _principal, _admitted, self) => ({
             document: () => documentOf(sessionId).member(self),
             ...current(chat),
+            abort: unserved,
             stopForRelease: unserved,
             forkSeed: unserved,
             seed: unserved,
@@ -546,7 +546,7 @@ describe("session commands and views", () => {
       new Promise<null>((_, reject) => {
         cancel = () => reject(new PluginError("SendCancelledError", "Session was cancelled."));
       });
-    services.sessions.cancelCreation = async () => {
+    services.sessions.abort = async () => {
       cancel();
       return null;
     };
@@ -586,7 +586,8 @@ describe("session commands and views", () => {
     actions.abortSession("session-1");
 
     expect(live()).toMatchObject({status: "stopping"});
-    await waitUntil(() => expect(services.chat.abort).toHaveBeenCalledOnce());
+    await waitUntil(() => expect(services.sessions.abort).toHaveBeenCalledOnce());
+    expect(services.held).toEqual([]);
     // The abort answered, but the status still says running: a later status the client has seen proves the stop stays.
     await setStatuses(services, {"session-1": entry({activity: "running"}), other: entry({activity: "running"})});
     expect(live()).toMatchObject({status: "stopping"});

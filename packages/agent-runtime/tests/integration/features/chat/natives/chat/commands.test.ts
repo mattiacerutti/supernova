@@ -66,7 +66,7 @@ describe("exclusive session commands", () => {
     try {
       expect((await pi.chat.current(sessionId)).capturing).toBeUndefined();
       await Promise.all([send(), compact(), pi.chat.redoCheckpoint({sessionId})].map((attempt) => expect(attempt).rejects.toThrow("Session already has active work.")));
-      await pi.chat.abort({sessionId});
+      await pi.sessions.abort({sessionId});
       await pending;
       expect(undoneContents(await pi.chat.current(sessionId))).toHaveLength(1);
       await pi.chat.redoCheckpoint({sessionId});
@@ -96,7 +96,7 @@ describe("exclusive session commands", () => {
       await waitUntil(async () => expect((await pi.chat.current(sessionId)).live.compactions).toMatchObject([{trigger: "manual", blocking: false, attempt: 1}]));
       await Promise.all([send(), compact(), pi.chat.undoCheckpoint({sessionId})].map((attempt) => expect(attempt).rejects.toThrow("Session already has active work.")));
       if (action === "stop") {
-        const abort = pi.chat.abort({sessionId});
+        const abort = pi.sessions.abort({sessionId});
         // Releasing the model before Stop marks the task would let the summary land.
         await waitUntil(async () => expect((await harness.inspect(ctx)).tasks.some(({record}) => record.kind === "pi.compaction" && record.abortRequested)).toBe(true));
         resume.release();

@@ -1,4 +1,5 @@
 import type {Ctx} from "@earendil-works/chord";
+import {withCancel} from "@earendil-works/chord/context";
 import {failureOf} from "@supernova/contracts/lib/errors";
 import {ChatErrors, ChatService} from "@supernova/contracts/services/chat/services";
 import {SendCancelledError} from "@supernova/contracts/services/chat/procedures";
@@ -14,8 +15,10 @@ import {errorMessage} from "@supernova/agent-runtime/lib/errors";
 export async function createSession(payload: CreateSessionPayload, deps: OperationDeps, ctx: Ctx): Promise<void> {
   const {id, message, projectPath, workspace: selection} = payload;
   const undos: Array<() => Promise<unknown>> = [];
-  // Stop during setup lets Git finish, so the worktree can be removed safely.
-  const start = message ? deps.starts().begin(id) : undefined;
+  const starting = deps.starting();
+  if (starting.has(id) || deps.sessions().find(id)) throw new CreateSessionError({message: "A session with this id already exists."});
+  const setup = withCancel(ctx);
+  if (message) starting.set(id, setup.cancel);
   try {
     let worktree: SessionWorktree | undefined;
 
@@ -30,7 +33,8 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
 
       const created = worktree;
       undos.push(() => removeWorktree({projectPath, worktree: created}));
-      start?.throwIfCancelled();
+      // Let Git finish before acting on Stop so rollback can remove the worktree.
+      if (setup.context.abortSignal?.aborted) throw new SendCancelledError();
     }
 
     await deps.sessions().create({id, projectPath, ...(worktree ? {worktree} : {})});
@@ -39,10 +43,12 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
 
     try {
       const chat = expectGranted(await ctx.get(ChatService, {sessionId: id}), "server");
-      start?.throwIfCancelled();
+      if (setup.context.abortSignal?.aborted) throw new SendCancelledError();
       if (message) {
-        start?.sending(() => chat.abort(ctx));
-        await chat.sendMessage(message, ctx);
+        // Dispatch before handing Stop to the chat, without yielding between the two.
+        const sent = chat.sendMessage(message, ctx);
+        starting.delete(id);
+        await sent;
       }
     } catch (cause) {
       // The chat's error arrives as a plain PluginError; the sessions contract declares its own.
@@ -56,6 +62,7 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
     }
     throw cause;
   } finally {
-    if (start) deps.starts().end(id);
+    if (starting.get(id) === setup.cancel) starting.delete(id);
+    setup.cancel();
   }
 }

@@ -94,6 +94,8 @@ Pi extensions are the exception: `features/extensions/` loads, bridges, and upda
 
 A session is the container: its record (title, project, worktree, pin), lifecycle, and status, owned by `sessions` on the server host. The chat is the conversation inside it (send, abort, compact, checkpoint navigation, the `ChatDocument`), owned by `chat` on the session's host. What belongs to a session but not its chat (terminals, the worktree, the title) never goes through `chat`, and the chat's document is never called a session.
 
+Clients always send Stop to `SessionsService.abort`. The server cancels setup until it dispatches the first message, then forwards Stop to the running chat. A late Stop must not open a session host.
+
 The chat's natives split by who writes:
 
 - `SessionFile` and its tasks own writes to the Durable harness and our turn checkpoints. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).

@@ -18,7 +18,7 @@ import {
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 
 export const ChatService = remote("supernova.service.chat", {
-  version: 10,
+  version: 11,
   params: {sessionId: str()},
   hostAddress: sessionHost,
   state: {
@@ -40,7 +40,7 @@ export const ChatService = remote("supernova.service.chat", {
   },
   ticks: {
     owner: {gives: ["document", "loadHistory", "compact", "undoCheckpoint", "redoCheckpoint", "revertToMessage"]},
-    server: {gives: ["stopForRelease", "forkSeed", "seed", "reload"]},
+    server: {gives: ["abort", "stopForRelease", "forkSeed", "seed", "reload"]},
   },
 });
 

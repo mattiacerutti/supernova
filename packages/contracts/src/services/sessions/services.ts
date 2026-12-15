@@ -47,7 +47,7 @@ export interface SessionsView {
 
 /** Every browser shares the owner principal, so `clientId` keeps one tab's view from another's. */
 export const SessionsService = remote("supernova.service.sessions", {
-  version: 8,
+  version: 9,
   params: {clientId: str()},
   hostAddress: serverHost,
   state: {view: json<SessionsView>()},
@@ -58,8 +58,7 @@ export const SessionsService = remote("supernova.service.sessions", {
     openSession: method(OpenSessionPayload, nul()),
     closeSession: method(undefined, nul()),
     create: method(CreateSessionPayload, nul()),
-    /** The first Stop can precede the session's chat host. */
-    cancelCreation: method(SessionIdPayload, nul()),
+    abort: method(SessionIdPayload, nul()),
     fork: method(ForkSessionPayload, json<ListedSession>()),
     rename: method(RenameSessionPayload, nul()),
     pin: method(PinSessionPayload, nul()),

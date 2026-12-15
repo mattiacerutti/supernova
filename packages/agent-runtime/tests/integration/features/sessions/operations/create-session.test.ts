@@ -114,7 +114,20 @@ describe("creating a session with its first turn", () => {
     expect((await exec("git", ["branch", "--list", "supernova/*"], {cwd: repo, env: gitEnv})).stdout.trim()).toBe("");
   });
 
-  it.each(["setup", "preparation"])("Stop during first-message %s rolls the empty session back", async (stage) => {
+  it("Stop immediately after create rolls back the worktree without starting the first turn", async () => {
+    const {pi} = await setup();
+    const projectPath = await createRepo(tempDirs);
+    const id = "cancel-worktree";
+    const pending = pi.sessions.create({id, message: firstMessage, projectPath, workspace: {mode: "worktree", baseRef: "main"}});
+    await Promise.all([expect(pending).rejects.toMatchObject({code: "SendCancelledError"}), pi.sessions.abort({sessionId: id})]);
+    expect(await pi.store.find(id)).toBeUndefined();
+    expect(pi.faux.state.callCount).toBe(0);
+    const {stdout} = await exec("git", ["worktree", "list", "--porcelain"], {cwd: projectPath, env: gitEnv});
+    expect(stdout.match(/^worktree /gm)).toHaveLength(1);
+    expect((await exec("git", ["branch", "--list", "supernova/*"], {cwd: projectPath, env: gitEnv})).stdout.trim()).toBe("");
+  });
+
+  it.each(["setup", "preparation"])("Stop from another tab during first-message %s rolls the empty session back", async (stage) => {
     const {pi} = await setup();
     const id = "cancel-start";
     const sessions = await pi.server.client.get(SessionsService, {clientId: "cancel"}, BACKGROUND_CONTEXT);
@@ -141,7 +154,7 @@ describe("creating a session with its first turn", () => {
     const pending = expect(sessions.create({id, message, projectPath: pi.defaultProjectRoot}, BACKGROUND_CONTEXT)).rejects.toMatchObject({code: "SendCancelledError"});
     try {
       await started.wait;
-      await sessions.cancelCreation({sessionId: id}, BACKGROUND_CONTEXT);
+      await pi.sessions.abort({sessionId: id});
       if (stage === "setup") hold.release();
       await pending;
       expect(await pi.store.find(id)).toBeUndefined();

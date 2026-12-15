@@ -16,7 +16,6 @@ import {forkSession} from "@supernova/agent-runtime/features/sessions/operations
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
 import {BY_RECENT, CATALOG_WINDOW, SessionRows} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
-import {SessionStarts} from "@supernova/agent-runtime/features/sessions/natives/session-starts";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/agent-runtime/lib/chord/natives";
 import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals";
@@ -85,14 +84,14 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     self.get(SessionStatusState, {});
     const config = self.get(RuntimeConfig, {});
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
-    const starts = self.open(
-      async () => new SessionStarts(),
-      () => undefined
+    const starting = self.open(
+      async () => new Map<string, () => void>(),
+      (pending) => pending.forEach((cancel) => cancel())
     );
     const deps: OperationDeps = {
       sessions: nativeOf(self, SessionsNative),
       status: nativeOf(self, SessionStatusNative),
-      starts: () => starts.value,
+      starting: () => starting.value,
       hosts: nativeOf(self, SessionHostsNative),
       checkpoints: () => chatRuntime().checkpointStore,
       worktreesRoot: () => config.paths.value.worktreesRoot,
@@ -103,8 +102,10 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
         await createSession(input, deps, ctx);
         return null;
       },
-      cancelCreation: async ({sessionId}) => {
-        await starts.value.cancel(sessionId);
+      abort: async ({sessionId}) => {
+        const cancel = starting.value.get(sessionId);
+        if (cancel) cancel();
+        else await deps.hosts().abort(sessionId);
         return null;
       },
       fork: (input, ctx) => forkSession(input, deps, ctx),
@@ -215,7 +216,7 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
 
         // Accepted work outlives the browser's call.
         create: method((input, ctx) => operations.create(input, withoutAbortSignal(ctx))),
-        cancelCreation: method((input, ctx) => operations.cancelCreation(input, withoutAbortSignal(ctx))),
+        abort: method((input, ctx) => operations.abort(input, withoutAbortSignal(ctx))),
         fork: method((input, ctx) => operations.fork(input, withoutAbortSignal(ctx))),
         rename: method((input) => sessions().rename(input)),
         pin: method((input) => sessions().pin(input)),

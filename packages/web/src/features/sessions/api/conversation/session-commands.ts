@@ -179,9 +179,7 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
       if (current !== "streaming" && current !== "compacting") return;
       patch(sessionId, {stopping: true});
       const settle = () => patch(sessionId, {stopping: undefined});
-      const creating = useSessionOptimismStore.getState().optimism[sessionId]?.creatingWorkspace;
-      const stop = creating ? runtime.sessions.cancelCreation({sessionId}, context) : chat(sessionId).abort(context);
-      void stop.then(() => whenNotRunning(runtime, sessionId, settle), settle);
+      void runtime.sessions.abort({sessionId}, context).then(() => whenNotRunning(runtime, sessionId, settle), settle);
     },
 
     compactSession(input: {readonly sessionId: string; readonly modelReference: ModelReference}): void {

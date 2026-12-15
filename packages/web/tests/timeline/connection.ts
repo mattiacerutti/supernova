@@ -90,7 +90,7 @@ class TimelineServer {
         openSession: async ({sessionId}) => ((this.openId = sessionId), this.refreshView(), ok),
         closeSession: async () => ((this.openId = null), this.refreshView(), ok),
         create: async (payload) => (this.createSession(payload), ok),
-        cancelCreation: async () => ok,
+        abort: async () => (this.settleStream("aborted"), ok),
         fork: async ({sessionId}) => this.record(sessionId),
         rename: async ({sessionId, title}) => (this.writeRecord({...this.record(sessionId), title}), ok),
         pin: async ({pinned, sessionId}) => (this.writeRecord({...this.record(sessionId), pinned}), ok),
@@ -140,7 +140,7 @@ class TimelineServer {
             if (!this.sessions.has(sessionId)) throw new Error("Session not found.");
             return {
               document: () => this.document(sessionId).member(self),
-              abort: async () => (this.settleStream("aborted"), ok),
+              abort: unserved,
               compact: async () => ok,
               // Only the paged session has history beyond its first page; paging itself is the server's and covered by its tests.
               loadHistory: async ({edge, side}) => this.historyPage(sessionId, side, edge),

@@ -73,7 +73,7 @@ describe("durable turns", () => {
       await waitUntil(async () => expect((await pi.chat.current(sessionId)).capturing).toBe("before"));
       await expect(send("racing")).rejects.toThrow("Session already has active work.");
       await expect(pi.chat.redoCheckpoint({sessionId})).rejects.toThrow("Session already has active work.");
-      const stopped = pi.chat.abort({sessionId});
+      const stopped = pi.sessions.abort({sessionId});
       await waitForStop(harness);
       resume.release();
       await Promise.all([cancelled, stopped]);
@@ -131,6 +131,8 @@ describe("durable turns", () => {
     } finally {
       resume.release();
     }
+    // A late Stop must not restart the closed host and cancel the reserved turn.
+    await pi.sessions.abort({sessionId});
     skillContent[skill.filePath] = "Use magenta.";
     await writeFile(file, "manual");
     await pi.settled(sessionId);
@@ -166,7 +168,7 @@ describe("durable turns", () => {
     try {
       await writeFile(file, "manual");
       const closing = vi.spyOn(harness, "close");
-      const finished = action === "stop" ? pi.chat.abort({sessionId}) : pi.chat.stop(sessionId);
+      const finished = action === "stop" ? pi.sessions.abort({sessionId}) : pi.chat.stop(sessionId);
       if (action === "stop") await waitForStop(harness);
       else await waitUntil(() => expect(closing).toHaveBeenCalled());
       resume.release();

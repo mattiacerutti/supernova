@@ -279,7 +279,7 @@ describe("checkpoint navigation", () => {
         if (!observation.versions.some((version) => version.live.run !== undefined)) throw new Error("Session agent did not start.");
       });
 
-      const abortRun = pi.chat.abort({sessionId: info.id});
+      const abortRun = pi.sessions.abort({sessionId: info.id});
       await waitUntil(() => {
         if (!providerSignal?.aborted) throw new Error("Provider request was not aborted.");
       });
@@ -972,7 +972,7 @@ describe("checkpoint navigation", () => {
     await restored.wait;
     try {
       expect(await readFile(file, "utf8")).toBe("original");
-      await pi.chat.abort({sessionId});
+      await pi.sessions.abort({sessionId});
       const commands = [
         pi.chat.sendMessage({sessionId, contentParts: [{type: "text", text: "racing"}], modelReference: selectedModelReference}),
         pi.chat.compact({sessionId, modelReference: selectedModelReference}),

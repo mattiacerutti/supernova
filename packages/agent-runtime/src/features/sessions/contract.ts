@@ -32,11 +32,11 @@ export const SessionStatusNative = nativeRegistry<SessionStatus>("supernova.nati
 
 // A local object's calls act as the server, which the session's chat serves its server variant to.
 export const SessionOperations = local("supernova.session-operations", {
-  version: 1,
+  version: 2,
   params: {},
   members: {
     create: method(CreateSessionPayload, nul()),
-    cancelCreation: method(SessionIdPayload, nul()),
+    abort: method(SessionIdPayload, nul()),
     fork: method(ForkSessionPayload, json<ListedSession>()),
     archive: method(ArchiveSessionPayload, json<ArchiveSessionResult>()),
   },
