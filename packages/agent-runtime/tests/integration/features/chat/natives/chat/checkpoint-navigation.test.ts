@@ -4,8 +4,13 @@ import {mkdir, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {promisify} from "node:util";
+import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
 import type {AssistantMessage} from "@earendil-works/pi-ai";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import {ChatService} from "@supernova/contracts/services/chat/services";
+import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
+import {gate} from "@tests/support/async";
+import {createSessionWithHarness} from "@tests/support/session-harness";
 import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {
@@ -138,6 +143,30 @@ async function runRejectedSessionCommand(input: {
   readonly run: (chat: TestRuntime["chat"]) => Promise<unknown>;
 }): Promise<CommandObservation & {readonly cause: unknown}> {
   return observeCommand(input.pi, input.sessionId, () => input.run(input.pi.chat));
+}
+
+/** A turn that changed `file`, then an undo held open after Git restored the files and before the session moved. */
+async function holdRestore(pi: TestRuntime) {
+  const session = await createSessionWithHarness(pi);
+  const file = join(pi.defaultProjectRoot, "file");
+  await git(pi.defaultProjectRoot, ["init", "-q"]);
+  await writeFile(file, "original");
+  pi.faux.setResponses([
+    async () => {
+      await writeFile(file, "changed");
+      return fauxAssistantMessage("Done");
+    },
+  ]);
+  await pi.sendMessage({message: "edit", modelReference: selectedModelReference, sessionId: session.sessionId});
+  const restored = gate();
+  const resume = gate();
+  const restore = pi.checkpointStore.restore.bind(pi.checkpointStore);
+  const restores = vi.spyOn(pi.checkpointStore, "restore").mockImplementationOnce(async (input) => {
+    await restore(input);
+    restored.release();
+    await resume.wait;
+  });
+  return {...session, file, restored, resume, restores};
 }
 
 describe("checkpoint navigation", () => {
@@ -540,7 +569,7 @@ describe("checkpoint navigation", () => {
 
     await pi.chat.sendMessage({contentParts: [{text: "change", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
     try {
-      await waitUntil(() => expect(observation.versions.at(-1)?.checkpoint).toBe("after"));
+      await waitUntil(() => expect(observation.versions.at(-1)?.capturing).toBe("after"));
       expect(assistantTexts(observation.versions.at(-1)!)).toContain("changed");
       await expect(pi.chat.undoCheckpoint({sessionId: info.id})).rejects.toThrow("Session already has active work.");
       await expect(pi.chat.compact({sessionId: info.id, modelReference: selectedModelReference})).rejects.toThrow("Session already has active work.");
@@ -933,5 +962,89 @@ describe("checkpoint navigation", () => {
     // Undone, the fork's own turn leaves the copied history ending where it did.
     expect(turnIds(undoOwnTurn.session)).toEqual([copiedTurnId]);
     expect(undoOwnTurn.session.lastCopiedTurnId).toBe(copiedTurnId);
+  });
+
+  it("rejects other commands through the conversation switch, even if Stop arrives after Git", async () => {
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {sessionId, file, restored, resume} = await holdRestore(pi);
+    const undo = pi.chat.undoCheckpoint({sessionId});
+    await restored.wait;
+    try {
+      expect(await readFile(file, "utf8")).toBe("original");
+      await pi.chat.abort({sessionId});
+      const commands = [
+        pi.chat.sendMessage({sessionId, contentParts: [{type: "text", text: "racing"}], modelReference: selectedModelReference}),
+        pi.chat.compact({sessionId, modelReference: selectedModelReference}),
+        pi.chat.undoCheckpoint({sessionId}),
+      ];
+      await Promise.all(commands.map((attempt) => expect(attempt).rejects.toThrow("Session already has active work.")));
+      const previous = await pi.chat.current(sessionId);
+      expect(previous.agent.thinkingLevel).toBe(selectedModelReference.thinkingLevel);
+      expect(turnContents(previous)).toHaveLength(1);
+    } finally {
+      resume.release();
+      await undo;
+    }
+    expect(undoneContents(await pi.chat.current(sessionId))).toHaveLength(1);
+    await pi.chat.redoCheckpoint({sessionId});
+    expect(await readFile(file, "utf8")).toBe("changed");
+  });
+
+  it("never repeats a forced restore after a restart between Git and the conversation switch", async () => {
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {sessionId, harness, file, restored, resume, restores} = await holdRestore(pi);
+    await writeFile(file, "manual before force");
+    const pending = expect(pi.chat.undoCheckpoint({sessionId, force: true})).rejects.toThrow();
+    await restored.wait;
+    const closing = harness.close(ctx);
+    resume.release();
+    await Promise.all([pending, closing]);
+    await pi.chat.stop(sessionId);
+    await writeFile(file, "manual after interruption");
+    expect(turnContents(await pi.chat.current(sessionId))).toHaveLength(1);
+    await waitUntil(() => expect(pi.lastError(sessionId)).toContain("Workspace restoration was interrupted"));
+    await expect(pi.chat.undoCheckpoint({sessionId})).rejects.toMatchObject({code: "CheckpointUncapturedError"});
+    // Counted, not inferred from files: a repeated restore would rewrite the same contents.
+    expect(restores).toHaveBeenCalledTimes(1);
+    expect(await readFile(file, "utf8")).toBe("manual after interruption");
+    await pi.chat.undoCheckpoint({sessionId, force: true});
+    expect(await readFile(file, "utf8")).toBe("original");
+  });
+
+  it("archive lets a running undo finish before it deletes the session's checkpoints", async () => {
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {sessionId, harness, file, restored, resume} = await holdRestore(pi);
+    // Archive's wait for the restore is the second wait on its task, whichever of the two starts first.
+    const waiting = gate();
+    const waitForTask = harness.waitForTask.bind(harness);
+    vi.spyOn(harness, "waitForTask").mockImplementation((...args) => {
+      if (vi.mocked(harness.waitForTask).mock.calls.length === 2) waiting.release();
+      return waitForTask(...args);
+    });
+    // The usual test command reads the conversation again after the reply, but archive prevents reopening it.
+    const chat = expectGranted(await pi.server.client.get(ChatService, {sessionId}, ctx), "owner");
+    const undo = chat.undoCheckpoint({}, ctx);
+    await restored.wait;
+    const events: string[] = [];
+    const deleteSession = pi.checkpointStore.deleteSession.bind(pi.checkpointStore);
+    vi.spyOn(pi.checkpointStore, "deleteSession").mockImplementation(async (input) => {
+      events.push("checkpoints deleted");
+      await deleteSession(input);
+    });
+    const archive = pi.operations.archive({sessionId, projectPath: pi.defaultProjectRoot});
+    try {
+      await waiting.wait;
+      events.push("restore resumed");
+      resume.release();
+      await Promise.all([undo, archive]);
+    } finally {
+      resume.release();
+      chat.release();
+    }
+    expect(events).toEqual(["restore resumed", "checkpoints deleted"]);
+    expect(await readFile(file, "utf8")).toBe("original");
   });
 });

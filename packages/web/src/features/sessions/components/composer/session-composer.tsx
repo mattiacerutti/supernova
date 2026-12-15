@@ -143,11 +143,17 @@ interface ComposerSubmitButtonProps {
   readonly streamStatus: SessionStatusKind;
 }
 
+function submitLabel(streamStatus: SessionStatusKind, canInterrupt: boolean): string {
+  if (streamStatus === "stopping") return "Stopping";
+  if (streamStatus === "compacting") return "Stop compaction";
+  return canInterrupt ? "Stop streaming" : "Send message";
+}
+
 function ComposerSubmitButton(props: ComposerSubmitButtonProps) {
   const {canInterrupt, canSubmit, onClick, streamStatus} = props;
   const showStop = canInterrupt || streamStatus === "stopping";
   const disabled = showStop ? !canInterrupt : !canSubmit;
-  const label = streamStatus === "stopping" ? "Stopping" : streamStatus === "compacting" ? "Stop compaction" : canInterrupt ? "Stop streaming" : "Send message";
+  const label = submitLabel(streamStatus, canInterrupt);
 
   return (
     <IconButton
@@ -168,7 +174,8 @@ interface SessionComposerProps {
   readonly bottomBar?: ReactNode;
   readonly children?: ReactNode;
   readonly onInterrupt?: () => void;
-  readonly onSubmit: (contentParts: readonly UserMessageContentPart[]) => boolean | void;
+  /** False when the session was busy and the draft must stay. */
+  readonly onSubmit: (contentParts: readonly UserMessageContentPart[]) => boolean;
   readonly placeholder?: string;
   readonly slashCommandActions?: ClientSlashCommandActions;
   readonly streamStatus?: SessionStatusKind;
@@ -222,7 +229,7 @@ export default function SessionComposer(props: SessionComposerProps) {
     const trimmedContentParts = trimComposerContentParts(editor ? editorToContentParts(editor) : []);
     const textContentParts = trimmedContentParts.length > 0 ? trimmedContentParts : draftText.trim() ? [{text: draftText.trim(), type: "text" as const}] : [];
     // A session can become busy between rendering the button and clicking it.
-    if (onSubmit([...textContentParts, ...attachments.attachments]) === false) return;
+    if (!onSubmit([...textContentParts, ...attachments.attachments])) return;
     editor?.commands.clearContent();
     setDraftText("");
     attachments.clear();

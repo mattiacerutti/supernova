@@ -5,9 +5,10 @@ export const SessionSetupStep = oneOf("worktree");
 
 export const SessionActivity = oneOf("idle", "running", "compacting");
 
-export function sessionActivityOf(live: LiveState, checkpoint?: ChatDocument["checkpoint"]): SessionActivity {
+/** `capturing` is required: without it a turn reads as idle while it takes its snapshots. */
+export function sessionActivityOf(live: LiveState, capturing: ChatDocument["capturing"]): SessionActivity {
   if ((live.compactions ?? []).some((compaction) => compaction.blocking || compaction.trigger === "manual")) return "compacting";
-  return live.run || checkpoint ? "running" : "idle";
+  return live.run || capturing ? "running" : "idle";
 }
 
 const NoticeFields = {

@@ -22,8 +22,8 @@ import {createPiTestRuntime, selectedPiModel, waitUntil} from "@tests/support/te
 
 async function waitForTurn(file: SessionFile) {
   await waitUntil(async () => {
-    const {view, checkpoint} = await file.transcript.currentFrame(ctx);
-    expect(view.docs["pi.live"]?.run ?? checkpoint).toBeUndefined();
+    const {view, capturing} = await file.transcript.currentFrame(ctx);
+    expect(view.docs["pi.live"]?.run ?? capturing).toBeUndefined();
   });
 }
 
@@ -37,6 +37,7 @@ async function openFile(setup: Omit<SessionFileSetup, "images" | "skills"> & {re
       store,
       checkpoints: new FileCheckpointStore(join(setup.dir, "..", "checkpoints")),
       onReport: () => undefined,
+      onPlaced: () => undefined,
     },
     ctx
   );

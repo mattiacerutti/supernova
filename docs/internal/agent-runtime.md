@@ -101,3 +101,5 @@ The chat's natives split by who writes:
 - `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the title, extensions, reports to the server).
 
 Undo, redo, and revert share `SessionFile.navigate`, the restore-then-show path; see [Checkpoint system](checkpoint-system.md).
+
+Each session command that runs as a Durable task keeps the same shape under `lib/`: `turns/`, `navigation/` and `compaction/` each hold the command's `admission.ts` and, when the command defines its own task, `task.ts`. `lib/active-work.ts` is the busy check every admission runs in its commit.

@@ -82,14 +82,15 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
 
   host.serve(
     ChatService,
-    (_params, principal, _admitted, self) => {
+    (_params, _principal, _admitted, self) => {
       const store = self.get(ChatState, {});
       const chat = nativeOf(self, ChatNative);
 
       return {
         document: () => store.document,
         sendMessage: method((input, ctx) => chat().sendMessage(input, ctx)),
-        abort: action((ctx) => chat().abort(ctx, principal.kind === "server")),
+        abort: action((ctx) => chat().abort(ctx)),
+        stopForRelease: action((ctx) => chat().stopForRelease(ctx)),
         loadHistory: method((input, ctx) => chat().loadHistory(input, ctx)),
         compact: method((input, ctx) => chat().compact(input, ctx)),
         undoCheckpoint: method((input, ctx) => chat().undoCheckpoint(input, ctx)),

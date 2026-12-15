@@ -27,6 +27,8 @@ export const ChatService = remote("supernova.service.chat", {
   methods: {
     sendMessage: method(SendMessagePayload, nul()),
     abort: method(undefined, nul()),
+    /** Stop before the server releases the host: also waits for a restore, which Stop can't interrupt. */
+    stopForRelease: method(undefined, nul()),
     loadHistory: method(LoadHistoryPayload, json<LoadHistoryResult>()),
     compact: method(CompactSessionPayload, nul()),
     undoCheckpoint: method(UndoCheckpointPayload, nul()),
@@ -38,7 +40,7 @@ export const ChatService = remote("supernova.service.chat", {
   },
   ticks: {
     owner: {gives: ["document", "loadHistory", "compact", "undoCheckpoint", "redoCheckpoint", "revertToMessage"]},
-    server: {gives: ["forkSeed", "seed", "reload"]},
+    server: {gives: ["stopForRelease", "forkSeed", "seed", "reload"]},
   },
 });
 

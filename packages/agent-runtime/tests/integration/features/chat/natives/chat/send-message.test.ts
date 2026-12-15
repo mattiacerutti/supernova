@@ -8,7 +8,7 @@ import {fauxProvider} from "@earendil-works/pi-ai";
 import {estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/contract";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
@@ -24,6 +24,7 @@ import {
   turnContents,
   waitUntil,
 } from "@tests/support/test-runtime";
+import {gate} from "@tests/support/async";
 
 const execFilePromise = promisify(execFile);
 
@@ -82,8 +83,8 @@ describe("sending messages", () => {
 
     expect(session.agent).toMatchObject({model: {modelId: "claude-sonnet", provider: "anthropic"}, thinkingLevel: "high"});
     expect(activities(board, info.id)).toEqual(["idle", "running", "idle"]);
-    const phases = versions.map((document) => document.checkpoint ?? (document.live.run ? "run" : "idle"));
-    expect(phases.filter((phase, index) => phase !== phases[index - 1])).toEqual(["idle", "before", "run", "after", "idle"]);
+    const stages = versions.map((document) => document.capturing ?? (document.live.run ? "run" : "idle"));
+    expect(stages.filter((stage, index) => stage !== stages[index - 1])).toEqual(["idle", "before", "run", "after", "idle"]);
     expect(session).toEqual(await pi.sessions.get({sessionId: info.id}));
     const running = versions.find((version) => version.runStart !== undefined);
     expect(userEntryData(running?.entries.items.find((entry) => entry.id === running.runStart))?.contentParts).toEqual([{text: "Fix it", type: "text"}]);
@@ -521,15 +522,12 @@ describe("sending messages", () => {
     const {info} = await pi.createSession();
     const titles = vi.spyOn(pi.titles, "next");
     // Preparation reads the session's skills; holding that read open holds the send before it prompts the model.
-    let completePreparation: (() => void) | undefined;
-    const preparationStarted = new Promise<void>((resolveStarted) => {
-      vi.spyOn(pi.resources, "listSkills").mockImplementation(
-        () =>
-          new Promise((resolveSkills) => {
-            completePreparation = () => resolveSkills([]);
-            resolveStarted();
-          })
-      );
+    const preparationStarted = gate();
+    const completePreparation = gate();
+    vi.spyOn(pi.resources, "listSkills").mockImplementation(async () => {
+      preparationStarted.release();
+      await completePreparation.wait;
+      return [];
     });
     pi.faux.setResponses([fauxAssistantMessage("Should not run.")]);
 
@@ -542,14 +540,14 @@ describe("sending messages", () => {
       sessionId: info.id,
     });
 
-    await preparationStarted;
+    await preparationStarted.wait;
     try {
       await pi.chat.abort({sessionId: info.id});
       await expect(sendRun).rejects.toMatchObject({code: "SendCancelledError"});
       expect(titles).not.toHaveBeenCalled();
       expect(pi.faux.state.callCount).toBe(0);
     } finally {
-      completePreparation?.();
+      completePreparation.release();
     }
   });
 

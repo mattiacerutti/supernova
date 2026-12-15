@@ -17,6 +17,7 @@ import {
 import type {RepositoryCheckpointState, RepositoryRestorePlan} from "@supernova/agent-runtime/features/chat/lib/checkpoints/shadow-repository";
 import {checkpointRefName, digest} from "@supernova/agent-runtime/features/chat/lib/checkpoints/ref-names";
 import {isWithin} from "@supernova/agent-runtime/features/chat/lib/checkpoints/git-paths";
+import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/lib/checkpoints/store";
 
 const HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const REPOSITORY_ID_PATTERN = /^[0-9a-f]{64}$/;
@@ -28,19 +29,6 @@ interface WorkspaceCheckpointManifest {
   readonly repositories: readonly RepositoryCheckpointState[];
   readonly sessionId: string;
   readonly version: 1;
-}
-
-export interface CheckpointStore {
-  readonly capture: (input: {readonly checkpointId: string; readonly projectRoot: string; readonly sessionId: string}) => Promise<void>;
-  readonly deleteSession: (input: {readonly projectRoot: string; readonly sessionId: string}) => Promise<void>;
-  readonly restore: (input: {
-    readonly checkpointId: string;
-    readonly force: boolean;
-    // When absent, force is required and the live workspace is captured as the restore baseline.
-    readonly fromCheckpointId: string | undefined;
-    readonly projectRoot: string;
-    readonly sessionId: string;
-  }) => Promise<void>;
 }
 
 function repositoryKey(state: Pick<RepositoryCheckpointState, "relativeRoot" | "repositoryId">): string {
@@ -171,9 +159,9 @@ export class FileCheckpointStore implements CheckpointStore {
     const projectStorage = projectStorageRoot(this.storageRoot, projectRoot);
     const repositoriesRoot = join(projectStorage, "repositories");
     // A restart or Stop may replay capture after Git published but before the task committed.
-    const published = await loadManifest(projectStorage, {...input, projectRoot}).catch((cause: unknown) => {
-      if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return undefined;
-      throw cause;
+    const published = await loadManifest(projectStorage, {...input, projectRoot}).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
     });
     const repositories = await discoverRepositories(projectRoot, repositoriesRoot);
     if (published) {

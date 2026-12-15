@@ -29,3 +29,10 @@ export async function waitUntil(assertion: () => Promise<void> | void, options: 
 export function cleanupTempDirs(tempDirs: string[]): void {
   while (tempDirs.length > 0) rmSync(tempDirs.pop()!, {force: true, recursive: true});
 }
+
+/** Holds a step open: the spied step calls `wait`, the test calls `release`. */
+export function gate(): {readonly release: () => void; readonly wait: Promise<void>} {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  return {release, wait};
+}

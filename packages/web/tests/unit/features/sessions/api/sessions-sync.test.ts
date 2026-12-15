@@ -155,7 +155,14 @@ function fakeServices(): FakeServices {
         held.push(sessionId);
         host.serve(
           ChatService,
-          (_params, _principal, _admitted, self) => ({document: () => documentOf(sessionId).member(self), ...current(chat), forkSeed: unserved, seed: unserved, reload: unserved}),
+          (_params, _principal, _admitted, self) => ({
+            document: () => documentOf(sessionId).member(self),
+            ...current(chat),
+            stopForRelease: unserved,
+            forkSeed: unserved,
+            seed: unserved,
+            reload: unserved,
+          }),
           ownerTick
         );
       }),

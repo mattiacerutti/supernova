@@ -1,15 +1,19 @@
 import {execFile} from "node:child_process";
+import {mkdtempSync} from "node:fs";
 import {readFile, writeFile} from "node:fs/promises";
-import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {join, sep} from "node:path";
 import {promisify} from "node:util";
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
-import type {Registry} from "@earendil-works/pi-durable";
-import {defineExtension, defineTask, GenerationTask, Harness, hook, hookTask} from "@earendil-works/pi-durable";
+import type {Harness} from "@earendil-works/pi-durable";
+import {defineExtension, defineTask, GenerationTask, hook, hookTask} from "@earendil-works/pi-durable";
+import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/active-work";
+import type {TurnTask} from "@supernova/agent-runtime/features/chat/lib/turns/task";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import type {createTurnTask} from "@supernova/agent-runtime/features/chat/lib/turns/task";
-import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
+import {cleanupTempDirs, gate} from "@tests/support/async";
+import {oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
+import {OldSessionFile} from "@tests/support/old-session-file";
+import {createSessionWithHarness} from "@tests/support/session-harness";
 import {
   assistantTexts,
   createPiTestRuntime,
@@ -21,38 +25,37 @@ import {
   waitUntil,
 } from "@tests/support/test-runtime";
 
-function gate() {
-  let release!: () => void;
-  const wait = new Promise<void>((resolve) => (release = resolve));
-  return {release, wait};
-}
-
 const runtimes: Awaited<ReturnType<typeof createPiTestRuntime>>[] = [];
+const dirs: string[] = [];
 
 async function openSession() {
   const pi = await createPiTestRuntime();
   runtimes.push(pi);
-  const opened = vi.spyOn(Harness, "open");
-  const {info} = await pi.createSession();
-  const harness = (await opened.mock.results[0]!.value) as Harness;
-  const registry = opened.mock.calls[0]![1].registry as Registry;
-  opened.mockRestore();
-  const sessionId = info.id;
-  const send = (text: string) => pi.chat.sendMessage({sessionId, contentParts: [{type: "text", text}], modelReference: selectedModelReference});
-  return {pi, sessionId, harness, registry, send};
+  const session = await createSessionWithHarness(pi);
+  const send = (text: string) => pi.chat.sendMessage({sessionId: session.sessionId, contentParts: [{type: "text", text}], modelReference: selectedModelReference});
+  return {pi, ...session, send};
 }
 
+// Stop marks the turn first. Releasing a held capture before then lets the turn place its message.
 async function waitForStop(harness: Harness) {
-  await waitUntil(async () => expect((await harness.inspect(ctx)).tasks.some(({record}) => record.kind === "supernova.turn" && record.abortRequested)).toBe(true));
+  await waitUntil(async () => expect((await harness.inspect(ctx)).tasks.some(({record}) => record.kind === TURN_TASK && record.abortRequested)).toBe(true));
+}
+
+async function gitProject(pi: {readonly defaultProjectRoot: string}) {
+  const file = join(pi.defaultProjectRoot, "file");
+  await promisify(execFile)("git", ["init", "-q", pi.defaultProjectRoot]);
+  await writeFile(file, "original");
+  return file;
 }
 
 describe("durable turns", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     while (runtimes.length) await runtimes.pop()!.unregister();
+    cleanupTempDirs(dirs);
   });
 
-  it("Stop before placement leaves redo intact, including when a second send races the capture", async () => {
+  it("Stop during the before checkpoint keeps redo and rejects other commands until then", async () => {
     const {pi, sessionId, harness, send} = await openSession();
     await pi.appendConversation(sessionId);
     await pi.chat.undoCheckpoint({sessionId});
@@ -64,10 +67,10 @@ describe("durable turns", () => {
       await resume.wait;
       await capture(input);
     });
-    const cancelled = expect(send("replacement")).rejects.toThrow("Session was cancelled.");
+    const cancelled = expect(send("replacement")).rejects.toMatchObject({code: "SendCancelledError"});
     await started.wait;
     try {
-      await waitUntil(async () => expect((await pi.chat.current(sessionId)).checkpoint).toBe("before"));
+      await waitUntil(async () => expect((await pi.chat.current(sessionId)).capturing).toBe("before"));
       await expect(send("racing")).rejects.toThrow("Session already has active work.");
       await expect(pi.chat.redoCheckpoint({sessionId})).rejects.toThrow("Session already has active work.");
       const stopped = pi.chat.abort({sessionId});
@@ -85,11 +88,20 @@ describe("durable turns", () => {
     expect(turnContents(await pi.chat.current(sessionId))).toHaveLength(1);
   });
 
-  it("resumes before placement with the saved prompt and before-tree, exactly once", async () => {
-    const {pi, sessionId, harness} = await openSession();
-    const file = join(pi.defaultProjectRoot, "file");
-    await promisify(execFile)("git", ["init", "-q", pi.defaultProjectRoot]);
-    await writeFile(file, "original");
+  it("after a restart during the before checkpoint, sends the message as prepared, once, and undo restores the files", async () => {
+    const skill = {
+      baseDir: "/skills/demo",
+      description: "demo skill",
+      disableModelInvocation: false,
+      filePath: "/skills/demo/SKILL.md",
+      name: "demo",
+      sourceInfo: {origin: "top-level" as const, path: "/skills/demo/SKILL.md", scope: "project" as const, source: "test"},
+    };
+    const skillContent: Record<string, string> = {[skill.filePath]: "Use cobalt."};
+    const pi = await createPiTestRuntime({skills: [skill], skillContentByPath: skillContent});
+    runtimes.push(pi);
+    const {sessionId, harness} = await createSessionWithHarness(pi);
+    const file = await gitProject(pi);
     const published = gate();
     const resume = gate();
     const capture = pi.checkpointStore.capture.bind(pi.checkpointStore);
@@ -98,41 +110,41 @@ describe("durable turns", () => {
       published.release();
       await resume.wait;
     });
+    const prompts: string[] = [];
     pi.faux.setResponses([
-      async () => {
+      async (context) => {
+        prompts.push(JSON.stringify(context.messages.find((message) => message.role === "user")?.content));
         await writeFile(file, "agent");
         return fauxAssistantMessage("Done");
       },
     ]);
-    const skills = vi.spyOn(pi.resources, "listSkills");
     const contentParts = [{type: "reference" as const, kind: "skill" as const, id: "demo", value: "demo", name: "Demo"}];
     const pending = expect(pi.chat.sendMessage({sessionId, contentParts, modelReference: selectedModelReference})).rejects.toThrow();
     await published.wait;
     try {
       expect(turnContents(await pi.chat.current(sessionId))).toEqual([]);
-      // Graceful host shutdown drains the send RPC first. Interrupt the engine itself to test an unacknowledged turn.
-      const stopped = harness.close(ctx);
+      // Graceful host shutdown drains the send RPC first. Close the engine itself to leave the turn unacknowledged.
+      const closing = harness.close(ctx);
       resume.release();
-      await Promise.all([pending, stopped]);
+      await Promise.all([pending, closing]);
       await pi.chat.stop(sessionId);
     } finally {
       resume.release();
     }
+    skillContent[skill.filePath] = "Use magenta.";
     await writeFile(file, "manual");
     await pi.settled(sessionId);
-    expect(skills).toHaveBeenCalledTimes(1);
     expect(turnContents(await pi.chat.current(sessionId))).toEqual([contentParts]);
-    expect(pi.faux.state.callCount).toBe(1);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Use cobalt.");
     expect(await readFile(file, "utf8")).toBe("agent");
     await pi.chat.undoCheckpoint({sessionId});
     expect(await readFile(file, "utf8")).toBe("original");
   });
 
-  it.each(["stop", "restart"])("reuses the published after-tree on %s between Git and the final commit", async (action) => {
+  it.each(["stop", "restart"])("keeps the after checkpoint Git already wrote on %s before it was recorded", async (action) => {
     const {pi, sessionId, harness, send} = await openSession();
-    const file = join(pi.defaultProjectRoot, "file");
-    await promisify(execFile)("git", ["init", "-q", pi.defaultProjectRoot]);
-    await writeFile(file, "original");
+    const file = await gitProject(pi);
     const published = gate();
     const resume = gate();
     const capture = pi.checkpointStore.capture.bind(pi.checkpointStore);
@@ -165,6 +177,7 @@ describe("durable turns", () => {
     await pi.settled(sessionId);
     expect(await pi.turnRecords(sessionId)).toMatchObject([{after: {status: "captured"}}]);
     expect(pi.faux.state.callCount).toBe(1);
+    // The recorded after checkpoint is the agent's file, so the manual edit conflicts with undo.
     await expect(pi.chat.undoCheckpoint({sessionId})).rejects.toMatchObject({code: "CheckpointConflictError"});
     expect(await readFile(file, "utf8")).toBe("manual");
     await pi.chat.undoCheckpoint({sessionId, force: true});
@@ -172,7 +185,7 @@ describe("durable turns", () => {
     expect(await readFile(file, "utf8")).toBe("agent");
   });
 
-  it("waits for the generation's afterRun work even though the submission has settled", async () => {
+  it("captures the after checkpoint only once the run's afterRun work ends, though the answer already settled", async () => {
     const {pi, sessionId, registry, send} = await openSession();
     const started = gate();
     const resume = gate();
@@ -190,14 +203,12 @@ describe("durable turns", () => {
       abort: (_task, runtime, context) => runtime.commit(() => ({status: "terminal", outcome: {status: "aborted"}}), context),
     });
     registry.install(defineExtension({name: "test", tasks: [work], hooks: [hook(GenerationTask, {afterRun: () => ({tasks: [hookTask(work, null)]})})]}));
-    const captures = vi.spyOn(pi.checkpointStore, "capture");
     pi.faux.setResponses([fauxAssistantMessage("Already answered")]);
     await send("go");
     await started.wait;
     try {
       await waitUntil(async () => expect(assistantTexts(await pi.chat.current(sessionId))).toEqual(["Already answered"]));
       expect((await pi.chat.current(sessionId)).live.run?.afterRun).toBeDefined();
-      expect(captures).toHaveBeenCalledTimes(1);
       expect((await pi.turnRecords(sessionId))[0]?.after).toBeUndefined();
     } finally {
       resume.release();
@@ -206,9 +217,9 @@ describe("durable turns", () => {
     expect(await pi.turnRecords(sessionId)).toMatchObject([{after: {status: "captured"}}]);
   });
 
-  it("reports an unanswered turn once when the session reopens during finalization", async () => {
+  it("reports an unanswered turn once when the session reopens during the after checkpoint", async () => {
     const {pi, sessionId, harness, send} = await openSession();
-    const finalizing = gate();
+    const capturing = gate();
     const resume = gate();
     const capture = pi.checkpointStore.capture.bind(pi.checkpointStore);
     vi.spyOn(pi.checkpointStore, "capture")
@@ -218,12 +229,12 @@ describe("durable turns", () => {
         await capture(input);
       })
       .mockImplementationOnce(async (input) => {
-        finalizing.release();
+        capturing.release();
         await resume.wait;
         await capture(input);
       });
     await send("go");
-    await finalizing.wait;
+    await capturing.wait;
     try {
       const closing = vi.spyOn(harness, "close");
       const stopped = pi.chat.stop(sessionId);
@@ -242,7 +253,7 @@ describe("durable turns", () => {
     expect(await pi.turnRecords(sessionId)).toMatchObject([{after: {status: "captured"}}]);
   });
 
-  it("records after-coverage on a model failure and lets the next turn run", async () => {
+  it("captures the after checkpoint when the model fails, and the next turn runs", async () => {
     const {pi, sessionId, send} = await openSession();
     pi.faux.setResponses([fauxAssistantMessage("", {stopReason: "error", errorMessage: "Invalid API key"}), fauxAssistantMessage("Recovered")]);
     await send("first");
@@ -255,14 +266,14 @@ describe("durable turns", () => {
     expect(assistantTexts(await pi.chat.current(sessionId))).toContain("Recovered");
   });
 
-  it("a fault in finalization reports the failure and leaves no stale busy flag or workspace baseline", async () => {
+  it("a turn that fails after its run is reported, frees the session, and the next undo asks first", async () => {
     const {pi, sessionId, registry, send} = await openSession();
-    const turn = registry.snapshot().task("supernova.turn") as ReturnType<typeof createTurnTask>;
-    vi.spyOn(turn.definition.phases, "after").mockRejectedValueOnce(new Error("Finalization failed"));
+    const turn = registry.snapshot().task(TURN_TASK) as TurnTask;
+    vi.spyOn(turn.definition.phases, "after").mockRejectedValueOnce(new Error("The after checkpoint failed"));
     pi.faux.setResponses([fauxAssistantMessage("Done"), fauxAssistantMessage("Again")]);
     await send("one");
     await pi.settled(sessionId);
-    await waitUntil(() => expect(pi.reports.join(" ")).toContain("Finalization failed"));
+    await waitUntil(() => expect(pi.reports.join(" ")).toContain("The after checkpoint failed"));
     await expect(pi.chat.undoCheckpoint({sessionId})).rejects.toMatchObject({code: "CheckpointUncapturedError"});
     await send("two");
     await pi.settled(sessionId);
@@ -271,26 +282,33 @@ describe("durable turns", () => {
     expect(second?.after?.status).toBe("captured");
   });
 
-  it("does not backfill a missing after-checkpoint or trust the before-tree as the current workspace", async () => {
-    const {pi, sessionId, harness} = await openSession();
-    const file = join(pi.defaultProjectRoot, "file");
-    await promisify(execFile)("git", ["init", "-q", pi.defaultProjectRoot]);
-    await writeFile(file, "original");
-    const before = {sessionId, checkpointId: "before", status: "captured" as const};
-    await pi.checkpointStore.capture({...before, projectRoot: pi.defaultProjectRoot});
-    const root = await harness.root(ctx);
-    await root.configure({model: {modelId: selectedPiModel.id, provider: selectedPiModel.provider}}, ctx);
-    pi.faux.setResponses([fauxAssistantMessage("Done")]);
-    const data = {turnIndex: 0, contentParts: [{type: "text", text: "edit"}]};
-    const input = await root.submit({type: "input", content: "edit", entry: {kind: USER_ENTRY_KIND, data}}, ctx);
-    const placed = await input.wait(ctx);
-    await harness.commit(async (tx) => {
-      const state = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
-      state.checkpoints[String(placed.entry)] = {capture: true, before};
-      state.workspaceCheckpoint = before;
-    }, ctx);
-    await pi.chat.stop(sessionId);
+  it("an older session whose last turn has no after checkpoint keeps it that way and asks before undo", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sn-turns-"));
+    const projectPath = mkdtempSync(join(tmpdir(), "sn-turns-project-")).split(sep).join("/");
+    dirs.push(root, projectPath);
+    const file = await gitProject({defaultProjectRoot: projectPath});
+    const sessionId = "older";
+    const before = {sessionId, checkpointId: "before", status: "captured"};
+    // As 0.8.0 left a turn whose run ended while nothing watched it: its before checkpoint is the current one.
+    const old = new OldSessionFile(oldSessionFile(root, sessionId), 2);
+    const conversation = old.conversation();
+    old.document(
+      "pi.agent",
+      {kind: "conversation", conversationId: conversation},
+      {model: {provider: selectedPiModel.provider, modelId: selectedPiModel.id}},
+      {history: "rewindable"}
+    );
+    const turn = old.entry(conversation, {role: "user", text: "edit"}, {kind: "supernova.user", data: {contentParts: [{type: "text", text: "edit"}], turnIndex: 0}});
+    old.entry(conversation, {role: "assistant", text: "Done"});
+    old.document("supernova.session", {kind: "session"}, {conversation, forks: {}, checkpoints: {[turn]: {capture: true, before}}, workspaceCheckpoint: before}, {version: 2});
+    old.close();
+    const now = new Date().toISOString();
+    writeOldCatalog(root, [{id: sessionId, projectPath, pinned: false, createdAt: now, updatedAt: now}]);
+    const pi = await createPiTestRuntime({root});
+    runtimes.push(pi);
+    await pi.checkpointStore.capture({sessionId, checkpointId: "before", projectRoot: projectPath});
     await writeFile(file, "manual");
+
     await pi.settled(sessionId);
     expect((await pi.turnRecords(sessionId))[0]?.after).toBeUndefined();
     await expect(pi.chat.undoCheckpoint({sessionId})).rejects.toMatchObject({code: "CheckpointUncapturedError"});

@@ -19,10 +19,8 @@ import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract"
 import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/contract";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {generateSessionTitle} from "@supernova/agent-runtime/features/chat/lib/session-title";
-import {SessionBusy} from "@supernova/agent-runtime/features/chat/lib/commands/admission";
-import {NAVIGATION_TASK} from "@supernova/agent-runtime/features/chat/lib/checkpoints/navigation";
+import {NAVIGATION_TASK, SessionBusy, TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/active-work";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
-import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import type {PiExtensions, SessionExtensions} from "@supernova/agent-runtime/features/extensions/contract";
 import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
@@ -52,7 +50,8 @@ export class Chat {
   private readonly ports: ChatPorts;
   private readonly file: SessionFile;
   private piExtensions: SessionExtensions;
-  private reportedActivity: SessionActivity | "preparing" | undefined;
+  // The before checkpoint reports as running too, but without the time of a placed message.
+  private reportedActivity: SessionActivity | "capturing-before" | undefined;
 
   private constructor(input: {readonly deps: ChatDeps; readonly ports: ChatPorts; readonly file: SessionFile; readonly piExtensions: SessionExtensions}) {
     this.deps = input.deps;
@@ -126,11 +125,11 @@ export class Chat {
 
   public async updateActivity(frame: TranscriptFrame): Promise<void> {
     const live = (frame.view.docs["pi.live"] ?? {}) as LiveState;
-    const activity = sessionActivityOf(live, frame.checkpoint);
-    // Busy starts before placement. Anchor the sidebar when the actual user entry lands, also on resume.
-    const stage = frame.checkpoint === "before" ? "preparing" : activity;
+    const activity = sessionActivityOf(live, frame.capturing);
+    // Busy starts before the message is placed. Anchor the sidebar when its entry lands, also on resume.
+    const stage = frame.capturing === "before" ? "capturing-before" : activity;
     if (stage === this.reportedActivity) return;
-    const sentAt = live.run || frame.checkpoint === "after" ? frame.view.entries.findLast(isTurnStart)?.model?.[0]?.timestamp : undefined;
+    const sentAt = live.run || frame.capturing === "after" ? frame.view.entries.findLast(isTurnStart)?.model?.[0]?.timestamp : undefined;
     const at = activity === "idle" && this.reportedActivity !== undefined ? Date.now() : sentAt;
     this.reportedActivity = stage;
     await this.ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
@@ -140,8 +139,14 @@ export class Chat {
     return this.transcript.loadHistory(input, context);
   }
 
-  public abort(context: Context, archive: boolean): Promise<void> {
-    return this.file.stop(context, archive);
+  public abort(context: Context): Promise<void> {
+    return this.file.stop(context);
+  }
+
+  /** Archive deletes the session's snapshots after the release, so no restore may still read them. */
+  public async stopForRelease(context: Context): Promise<void> {
+    await this.file.stop(context);
+    await this.file.finishRestore(context);
   }
 
   public forkSeed(turnId: string, context: Context): Promise<ForkSeed> {

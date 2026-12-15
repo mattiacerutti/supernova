@@ -5,7 +5,7 @@ import type {AgentState, ConversationId, ConversationView, EntryId, EntryRecord,
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
 import type {ChatContextUsage, ChatDocument, ChatEntries} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
+import {TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/active-work";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import type {HarnessReader} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import {getConversation, getEntries, getLastEntryId, getLastTurn, getState, readEntries} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
@@ -16,7 +16,7 @@ import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 export interface TranscriptFrame {
   readonly state: SessionState;
   readonly view: ConversationView;
-  readonly checkpoint?: ChatDocument["checkpoint"];
+  readonly capturing?: ChatDocument["capturing"];
   readonly undone: readonly EntryRecord[];
   readonly lastUndoneTurnIndex?: number;
 }
@@ -40,16 +40,17 @@ function turnsOf(observation: ConversationObservation): number {
   return turnsThrough(observation.view().entries);
 }
 
-function turnPhase(graph: TaskGraph): ChatDocument["checkpoint"] {
+/** Which checkpoint a live turn is capturing; between the two it waits for the run. */
+function turnCapture(graph: TaskGraph): ChatDocument["capturing"] {
   const turn = Object.values(graph.tasks).find((task) => task.kind === TURN_TASK);
   if (!turn) return undefined;
   return turn.state.status !== "completing" && turn.state.phase === "before" ? "before" : "after";
 }
 
-function frameOf(state: SessionState, observation: ConversationObservation, phase: ChatDocument["checkpoint"]): TranscriptFrame {
+function frameOf(state: SessionState, observation: ConversationObservation, capture: ChatDocument["capturing"]): TranscriptFrame {
   const view = observation.view();
-  const checkpoint = view.docs["pi.live"]?.run ? undefined : phase;
-  const frame = {state, view, ...(checkpoint ? {checkpoint} : {})};
+  const capturing = view.docs["pi.live"]?.run ? undefined : capture;
+  const frame = {state, view, ...(capturing ? {capturing} : {})};
   if (state.redoConversation === undefined) return {...frame, undone: []};
   return {
     ...frame,
@@ -72,7 +73,7 @@ export class Transcript {
     let state: SessionState | undefined;
     let conversationObservation: ConversationObservation | undefined;
     let tasks: Observation<TaskGraph> | undefined;
-    let phase: ChatDocument["checkpoint"];
+    let capture: ChatDocument["capturing"];
     let requestedKey: string | undefined;
     let detached = false;
     // The follow outlives the attach call; its replacements keep the call's telemetry, not its cancellation.
@@ -81,7 +82,7 @@ export class Transcript {
     // Advance synchronously so Chord batches all three sources in the same Durable commit.
     const emit = (at: Context) => {
       if (detached || !conversationObservation || conversationObservation.conversation !== state!.conversation) return;
-      this.latest = frameOf(state!, conversationObservation, phase);
+      this.latest = frameOf(state!, conversationObservation, capture);
       observer.advance({kind: "value", value: this.latest, ops: [["r", this.latest as never]], retired: false}, at);
     };
 
@@ -149,16 +150,16 @@ export class Transcript {
           advance: (call, at) => {
             if (call.kind !== "value") return;
             advanced = true;
-            const next = turnPhase(call.value);
-            if (phase === next) return;
-            phase = next;
+            const next = turnCapture(call.value);
+            if (capture === next) return;
+            capture = next;
             emit(at);
           },
           end: fail,
         },
         attaching
       );
-      if (!advanced) phase = turnPhase(tasks.value);
+      if (!advanced) capture = turnCapture(tasks.value);
       conversationObservation = await this.observeCurrentConversation(initialState, {changed: step, end: fail}, attaching);
     } catch (error) {
       detach();
@@ -166,7 +167,7 @@ export class Transcript {
     }
     requestedKey = observationKey(initialState, turnsOf(conversationObservation));
 
-    const firstFrame = frameOf(initialState, conversationObservation, phase);
+    const firstFrame = frameOf(initialState, conversationObservation, capture);
     this.latest = firstFrame;
 
     // A state change during the attachment could not emit yet; Chord applies this advance over the first frame.
@@ -182,7 +183,7 @@ export class Transcript {
     observation.detach();
     const tasks = await this.harness.observeTaskGraph({advance: () => undefined, end: () => undefined}, context);
     tasks.detach();
-    return frameOf(state, observation, turnPhase(tasks.value));
+    return frameOf(state, observation, turnCapture(tasks.value));
   }
 
   private async observeCurrentConversation(

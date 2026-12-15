@@ -162,10 +162,17 @@ export default function SessionPage(props: SessionPageProps) {
 
     if (outcome.status === "failed") showToast("Unable to start the session", outcome.message, {type: "error"});
     setNewSessionId(target.projectPath, sessionId);
-    useComposerDraftsStore.getState().restoreSend(sessionId, contentParts);
+    useComposerDraftsStore.getState().returnUnsent(sessionId, contentParts);
     composer.draft.setWorkspace(workspace);
+    // Read after the await, not at render: the user may have moved to another page meanwhile.
     if (router.state.location.pathname !== `/session/${sessionId}`) return;
     void navigate({replace: true, search: {draft: sessionId, projectId: projectIdFromPath(target.projectPath)}, to: "/session/new"});
+  };
+
+  // The draft clears at once; a failed start puts the message back.
+  const submitFirstMessage = (contentParts: readonly UserMessageContentPart[]): boolean => {
+    void startSession(contentParts);
+    return true;
   };
 
   const restoreDraftFrom = (turn: SessionTurn | undefined): void => {
@@ -266,7 +273,7 @@ export default function SessionPage(props: SessionPageProps) {
                   )
                 }
                 onInterrupt={commands.stop}
-                onSubmit={target.kind === "new" ? (contentParts) => void startSession(contentParts) : commands.sendMessage}
+                onSubmit={target.kind === "new" ? submitFirstMessage : commands.sendMessage}
                 slashCommandActions={hasSession && idle ? {compact: commands.compact, redo: handleRedo, undo: handleUndo} : undefined}
                 streamStatus={view.status}
                 topExtension={

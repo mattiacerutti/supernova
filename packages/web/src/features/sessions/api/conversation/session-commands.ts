@@ -146,7 +146,7 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
       void held
         .sendMessage(outgoingMessage(input), context)
         .catch((cause: unknown) => {
-          useComposerDraftsStore.getState().restoreSend(sessionId, input.contentParts);
+          useComposerDraftsStore.getState().returnUnsent(sessionId, input.contentParts);
           if (!failureOf(cause, ChatErrors.sendMessage)) showToast("Unable to send message", errorMessage(cause, "Failed to send message."), {sessionId, type: "error"});
         })
         .finally(() => {

@@ -29,8 +29,8 @@ export const ChatDocument = obj({
   undone: ChatEntries,
   agent: json<AgentState>(),
   live: json<LiveState>(),
-  /** Turn work outside pi.live.run. Only the before-capture is cancellable. */
-  checkpoint: opt(oneOf("before", "after")),
+  /** The turn checkpoint being captured outside `pi.live.run`. Stop can cancel only the `before` one. */
+  capturing: opt(oneOf("before", "after")),
   usage: json<UsageState>(),
   /** The active run's first user entry. */
   runStart: opt(num()),

@@ -45,9 +45,9 @@ Conversation-only navigation can therefore leave files and transcript at differe
 
 ## Capture
 
-The [turn task](session-runtime.md#admission-settlement-and-engine-capabilities) runs Git outside database transactions. Placement, the before-checkpoint and dropping redo commit together. Clear the workspace baseline there: the before-tree cannot tell us what the agent will change. After generation drains, commit the after-checkpoint, the new baseline and task completion together. Reject navigation until then.
+The [turn task](session-runtime.md#admission-settlement-and-engine-capabilities) runs Git outside database transactions. Placing the message, its before checkpoint and dropping redo commit together. Clear the workspace baseline there: the before checkpoint cannot tell us what the agent will change. After generation drains, commit the after checkpoint, the new baseline and task completion together. Reject navigation until then.
 
-A restart or Stop can repeat a capture between Git publication and the database commit. Use the same identity for each attempt and verify and reuse a published manifest and its refs. Never replace that snapshot with later manual edits. Without a published manifest, a retry can only capture the workspace it finds. Never fill historical gaps from today's files. If an older session ends with no after-checkpoint, treat its workspace baseline as uncovered, even if it still points to the before-tree.
+A restart or Stop can repeat a capture between Git publication and the database commit. Use the same identity for each attempt and verify and reuse a published manifest and its refs. Never replace that snapshot with later manual edits. Without a published manifest, a retry can only capture the workspace it finds. Never fill historical gaps from today's files. If an older session ends with no after checkpoint, treat its workspace baseline as uncovered, even if it still points to the before checkpoint.
 
 Capture is best-effort: failure marks the boundary uncovered but must not block provider work or erase conversation history. A turn started from an undone position still invalidates redo even if its capture fails. A workspace without discovered repositories can have a valid empty manifest; that does not protect loose files.
 
@@ -102,7 +102,7 @@ Refusals are thrown where detected: a conflict, an uncaptured baseline, and an i
 
 ## Lifecycle, concurrency, and retention
 
-Navigation is exclusive even though it runs as a background task: Stop must not interrupt a restore, and archive must wait for it before releasing snapshots. Capture and restore are also serialized per canonical project root, so two checkpoint operations cannot interleave mutations or capture a partially restored tree. Different projects remain concurrent.
+Navigation is exclusive even though it runs as a background task: Stop must not interrupt a restore, and archive must wait for it before releasing snapshots (`ChatService.stopForRelease`). Capture and restore are also serialized per canonical project root, so two checkpoint operations cannot interleave mutations or capture a partially restored tree. Different projects remain concurrent.
 
 That lock is process-local and project-scoped. It does not exclude external edits, tool writes from other sessions, another server, or overlapping project roots. Do not infer workspace-wide isolation from checkpoint serialization.
 

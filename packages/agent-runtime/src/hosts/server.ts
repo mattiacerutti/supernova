@@ -10,7 +10,7 @@ import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/sche
 import {chatFacet} from "@supernova/agent-runtime/features/chat/facet";
 import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {createResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/contract";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {SupernovaTools} from "@supernova/agent-runtime/features/chat/tools/web-fetch/tool";
 import {extensionsFacet} from "@supernova/agent-runtime/features/extensions/facet";

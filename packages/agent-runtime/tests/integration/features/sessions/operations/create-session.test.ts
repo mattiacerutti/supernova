@@ -9,7 +9,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
-import {cleanupTempDirs} from "@tests/support/async";
+import {cleanupTempDirs, gate} from "@tests/support/async";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents} from "@tests/support/test-runtime";
 
 const firstMessage = {contentParts: [{text: "Hi", type: "text" as const}], modelReference: selectedModelReference};
@@ -118,13 +118,11 @@ describe("creating a session with its first turn", () => {
     const {pi} = await setup();
     const id = "cancel-start";
     const sessions = await pi.server.client.get(SessionsService, {clientId: "cancel"}, BACKGROUND_CONTEXT);
-    let release!: () => void;
-    const hold = new Promise<void>((resolve) => (release = resolve));
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => (entered = resolve));
+    const started = gate();
+    const hold = gate();
     const pause = async () => {
-      entered();
-      await hold;
+      started.release();
+      await hold.wait;
     };
     if (stage === "setup") {
       const load = pi.resources.load.bind(pi.resources);
@@ -142,14 +140,14 @@ describe("creating a session with its first turn", () => {
     const message = {...firstMessage, contentParts: [{type: "reference" as const, kind: "skill" as const, name: "test", value: "test", id: "test"}]};
     const pending = expect(sessions.create({id, message, projectPath: pi.defaultProjectRoot}, BACKGROUND_CONTEXT)).rejects.toMatchObject({code: "SendCancelledError"});
     try {
-      await started;
+      await started.wait;
       await sessions.cancelCreation({sessionId: id}, BACKGROUND_CONTEXT);
-      if (stage === "setup") release();
+      if (stage === "setup") hold.release();
       await pending;
       expect(await pi.store.find(id)).toBeUndefined();
       expect(pi.faux.state.callCount).toBe(0);
     } finally {
-      release();
+      hold.release();
       sessions.release();
       vi.restoreAllMocks();
     }

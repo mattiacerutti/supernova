@@ -148,6 +148,7 @@ class TimelineServer {
               revertToMessage: async ({turnId}) => (this.revertToMessage(sessionId, turnId), ok),
               sendMessage: async ({contentParts}) => (this.startStream(sessionId, contentParts), ok),
               undoCheckpoint: async () => (this.undoCheckpoint(sessionId), ok),
+              stopForRelease: unserved,
               forkSeed: unserved,
               seed: unserved,
               reload: unserved,

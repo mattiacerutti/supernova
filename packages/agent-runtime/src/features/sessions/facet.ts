@@ -16,6 +16,7 @@ import {forkSession} from "@supernova/agent-runtime/features/sessions/operations
 import {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
 import {BY_RECENT, CATALOG_WINDOW, SessionRows} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
+import {SessionStarts} from "@supernova/agent-runtime/features/sessions/natives/session-starts";
 import {action, method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/agent-runtime/lib/chord/natives";
 import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals";
@@ -84,10 +85,14 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     self.get(SessionStatusState, {});
     const config = self.get(RuntimeConfig, {});
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
+    const starts = self.open(
+      async () => new SessionStarts(),
+      () => undefined
+    );
     const deps: OperationDeps = {
-      creating: new Map(),
       sessions: nativeOf(self, SessionsNative),
       status: nativeOf(self, SessionStatusNative),
+      starts: () => starts.value,
       hosts: nativeOf(self, SessionHostsNative),
       checkpoints: () => chatRuntime().checkpointStore,
       worktreesRoot: () => config.paths.value.worktreesRoot,
@@ -99,7 +104,7 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
         return null;
       },
       cancelCreation: async ({sessionId}) => {
-        await deps.creating.get(sessionId)?.();
+        await starts.value.cancel(sessionId);
         return null;
       },
       fork: (input, ctx) => forkSession(input, deps, ctx),

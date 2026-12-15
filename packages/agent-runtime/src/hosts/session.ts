@@ -56,7 +56,7 @@ export class SessionHosts {
     const starting = this.hosts.get(sessionId);
 
     // Before the suspension, which would hold the abort back with every other call.
-    if (starting && options?.abort) await this.withChat(sessionId, (chat) => chat.abort(BACKGROUND_CONTEXT), ABORT_READY_MS).catch(() => undefined);
+    if (starting && options?.abort) await this.withChat(sessionId, (chat) => chat.stopForRelease(BACKGROUND_CONTEXT), ABORT_READY_MS).catch(() => undefined);
     this.route.suspend(SessionHostKind({id: sessionId}));
     if (!starting) return;
 

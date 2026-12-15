@@ -14,13 +14,8 @@ import {errorMessage} from "@supernova/agent-runtime/lib/errors";
 export async function createSession(payload: CreateSessionPayload, deps: OperationDeps, ctx: Ctx): Promise<void> {
   const {id, message, projectPath, workspace: selection} = payload;
   const undos: Array<() => Promise<unknown>> = [];
-  if (deps.creating.has(id)) throw new CreateSessionError({message: "A session with this id already exists."});
-  // Stop during setup must let Git finish so the worktree can be removed safely.
-  let cancelled = false;
-  if (message)
-    deps.creating.set(id, () => {
-      cancelled = true;
-    });
+  // Stop during setup lets Git finish, so the worktree can be removed safely.
+  const start = message ? deps.starts().begin(id) : undefined;
   try {
     let worktree: SessionWorktree | undefined;
 
@@ -35,7 +30,7 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
 
       const created = worktree;
       undos.push(() => removeWorktree({projectPath, worktree: created}));
-      if (cancelled) throw new SendCancelledError();
+      start?.throwIfCancelled();
     }
 
     await deps.sessions().create({id, projectPath, ...(worktree ? {worktree} : {})});
@@ -44,13 +39,14 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
 
     try {
       const chat = expectGranted(await ctx.get(ChatService, {sessionId: id}), "server");
-      if (cancelled) throw new SendCancelledError();
+      start?.throwIfCancelled();
       if (message) {
-        deps.creating.set(id, () => chat.abort(ctx));
+        start?.sending(() => chat.abort(ctx));
         await chat.sendMessage(message, ctx);
       }
     } catch (cause) {
-      if (failureOf(cause, ChatErrors.sendMessage)) throw new SendCancelledError();
+      // The chat's error arrives as a plain PluginError; the sessions contract declares its own.
+      if (failureOf(cause, ChatErrors.sendMessage) === "SendCancelledError") throw new SendCancelledError();
       throw new CreateSessionError({cause, message: errorMessage(cause, "Failed to start the session.")});
     }
   } catch (cause) {
@@ -60,6 +56,6 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
     }
     throw cause;
   } finally {
-    if (message) deps.creating.delete(id);
+    if (start) deps.starts().end(id);
   }
 }

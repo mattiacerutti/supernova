@@ -1,13 +1,13 @@
 import type {Context} from "@earendil-works/chord/context";
 import {awaitWithContext} from "@earendil-works/chord/context";
 import {copyJson, type JsonRepresentation} from "@earendil-works/chord/json";
-import type {Api, ImageContent, Model, Models, ModelThinkingLevel} from "@earendil-works/pi-ai";
+import type {Api, ImageContent, Model, Models} from "@earendil-works/pi-ai";
 import type {AgentChange, UserInput} from "@earendil-works/pi-durable";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import type {SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {UserEntryData, UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
 import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
+import {agentFor, selectedModel} from "@supernova/agent-runtime/features/chat/lib/model-selection";
 import {prepareImages} from "@supernova/agent-runtime/features/chat/lib/user-message/images";
 import {messageText} from "@supernova/agent-runtime/features/chat/lib/user-message/text";
 
@@ -17,7 +17,6 @@ export interface MessagePreparation {
   readonly skills: Resources;
   readonly images: ImageProcessor | undefined;
   readonly settings: () => {readonly imageAutoResize: boolean};
-  readonly onPlaced?: (model: Model<Api>, parts: readonly UserMessageContentPart[]) => void;
 }
 
 export type PreparedMessage = JsonRepresentation<{
@@ -26,29 +25,18 @@ export type PreparedMessage = JsonRepresentation<{
   data: UserEntryData;
 }>;
 
-const PI_THINKING_LEVELS = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"] satisfies ModelThinkingLevel[]);
-
-/** The full catalog, not the availability snapshot, which lags provider registration. */
-export function selectedModel(models: Models, reference: ModelReference): Model<Api> {
-  const model = models.getModel(reference.providerId, reference.id);
-  if (!model) throw new Error("Selected model is not available.");
-  return model;
-}
-
-export function agentFor(model: Model<Api>, thinkingLevel: string | undefined) {
-  return {
-    model: {provider: model.provider, modelId: model.id},
-    thinkingLevel: thinkingLevel && PI_THINKING_LEVELS.has(thinkingLevel) ? (thinkingLevel as ModelThinkingLevel) : ("off" as const),
-  };
-}
-
 function imagesOf(contentParts: readonly UserMessageContentPart[]): ImageContent[] {
   return contentParts
     .filter((part): part is UserMessageAttachmentPart => part.type === "attachment" && part.kind === "image" && Boolean(part.contentBase64))
     .map((part) => ({data: part.contentBase64 ?? "", mimeType: part.mime, type: "image"}));
 }
 
-export async function prepareMessage(deps: MessagePreparation, input: SendMessagePayload, turnIndex: number, context: Context) {
+export async function prepareMessage(
+  deps: MessagePreparation,
+  input: SendMessagePayload,
+  turnIndex: number,
+  context: Context
+): Promise<{readonly model: Model<Api>; readonly message: PreparedMessage}> {
   const model = selectedModel(deps.models, input.modelReference);
   if (!(await awaitWithContext(deps.models.checkAuth(model.provider), context))) throw new Error(`No API key for ${model.provider}/${model.id}`);
   const prompt = await awaitWithContext(messageText({contentParts: input.contentParts, projectPath: deps.cwd, resources: deps.skills}), context);

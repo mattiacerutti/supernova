@@ -1,28 +1,31 @@
 import {type Context, withCancel} from "@earendil-works/chord/context";
 import type {ChordStore} from "@earendil-works/chord";
+import {copyJson} from "@earendil-works/chord/json";
+import type {Api, Model} from "@earendil-works/pi-ai";
 import type {AgentState, EntryId, Harness, Registry, Report} from "@earendil-works/pi-durable";
 import {createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ForkSeed, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
-import {createTurnTask, TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/turns/task";
-import {startTurn} from "@supernova/agent-runtime/features/chat/lib/turns/admission";
-import {activeTask, idleSession, SessionBusy} from "@supernova/agent-runtime/features/chat/lib/commands/admission";
-import {admitCompaction} from "@supernova/agent-runtime/features/chat/lib/commands/compaction";
-import {createNavigationTask, NAVIGATION_TASK, type Navigation, navigationError} from "@supernova/agent-runtime/features/chat/lib/checkpoints/navigation";
-import type {MessagePreparation} from "@supernova/agent-runtime/features/chat/lib/user-message/prepare";
-import {type TurnCheckpoints, turnPositions} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {sessionDraft} from "@supernova/agent-runtime/features/chat/lib/storage/writes";
-import type {SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
-import {createCodingTools} from "@supernova/agent-runtime/features/chat/tools/coding";
+import {activeTask, NAVIGATION_TASK, SessionBusy, TURN_TASK} from "@supernova/agent-runtime/features/chat/lib/active-work";
+import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/lib/checkpoints/store";
+import {admitCompaction} from "@supernova/agent-runtime/features/chat/lib/compaction/admission";
 import {engineSettings} from "@supernova/agent-runtime/features/chat/lib/engine-settings";
-import {getConversation, getConversationView, getEntries, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
+import {admitNavigation} from "@supernova/agent-runtime/features/chat/lib/navigation/admission";
+import {createNavigationTask, type Navigation, navigationError, type NavigationTask} from "@supernova/agent-runtime/features/chat/lib/navigation/task";
 import type {PromptResources} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
+import {getConversation, getConversationView, getEntries, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
+import {type TurnCheckpoints, turnPositions} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {sessionDraft} from "@supernova/agent-runtime/features/chat/lib/storage/writes";
+import {startTurn} from "@supernova/agent-runtime/features/chat/lib/turns/admission";
+import {createTurnTask, type TurnTask} from "@supernova/agent-runtime/features/chat/lib/turns/task";
+import type {MessagePreparation} from "@supernova/agent-runtime/features/chat/lib/user-message/prepare";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import {durableStorage} from "@supernova/agent-runtime/lib/chord/store";
+import {createCodingTools} from "@supernova/agent-runtime/features/chat/tools/coding";
+import type {SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 import type {Settings} from "@supernova/agent-runtime/features/settings/contract";
+import {durableStorage} from "@supernova/agent-runtime/lib/chord/store";
 
 export interface SessionFileSetup extends MessagePreparation {
   readonly settings: () => Settings;
@@ -37,22 +40,27 @@ interface OpenSession extends SessionFileSetup {
   readonly checkpoints: CheckpointStore;
   readonly onReport: (report: Report) => void;
   readonly onEntriesCommitted?: (at: string) => void;
+  /** Once per send, after its message is placed. */
+  readonly onPlaced: (model: Model<Api>, contentParts: SendMessagePayload["contentParts"]) => void;
 }
 
 export class SessionFile {
   public readonly transcript: Transcript;
   private readonly preparation: MessagePreparation;
-  // Stop is available before the prepared message belongs to Durable.
+  private readonly onPlaced: OpenSession["onPlaced"];
+  // Preparation runs before Durable has the message, so only this process knows a send is in progress.
   private cancelPreparation?: () => void;
   private readonly harness: Harness;
   private readonly registry: Registry;
   private readonly env: NodeExecutionEnv;
-  private readonly turn: ReturnType<typeof createTurnTask>;
-  private readonly navigation: ReturnType<typeof createNavigationTask>;
+  private readonly turn: TurnTask;
+  private readonly navigation: NavigationTask;
   private builtIn: readonly SessionExtension[] = [];
 
   private constructor(input: OpenSession, harness: Harness, registry: Registry, env: NodeExecutionEnv) {
-    this.preparation = input;
+    const {cwd, models, skills, images, settings} = input;
+    this.preparation = {cwd, models, skills, images, settings};
+    this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
     this.env = env;
@@ -121,11 +129,12 @@ export class SessionFile {
   }
 
   public async send(input: SendMessagePayload, context: Context): Promise<void> {
-    if (this.cancelPreparation) throw new SessionBusy();
+    this.rejectDuringPreparation();
     const preparation = withCancel(context);
     this.cancelPreparation = preparation.cancel;
     try {
-      await startTurn(this.harness, this.turn, this.preparation, input, preparation.context);
+      const onPlaced = (model: Model<Api>) => this.onPlaced(model, input.contentParts);
+      await startTurn({harness: this.harness, task: this.turn, preparation: this.preparation, onPlaced}, input, preparation.context);
     } finally {
       this.cancelPreparation = undefined;
       preparation.cancel();
@@ -133,7 +142,7 @@ export class SessionFile {
   }
 
   public async compact(model: ModelReference, context: Context): Promise<void> {
-    if (this.cancelPreparation) throw new SessionBusy();
+    this.rejectDuringPreparation();
     const taskId = await this.harness.commit((tx) => admitCompaction(tx, this.preparation.models, model), context);
     const {outcome} = (await this.harness.waitForTask(taskId, context)).state;
     if (outcome.status === "aborted") return;
@@ -142,22 +151,20 @@ export class SessionFile {
     if (submissionId !== undefined) await (await this.harness.submission(submissionId, context))?.wait(context);
   }
 
-  public async stop(context: Context, archive: boolean): Promise<void> {
+  public async stop(context: Context): Promise<void> {
     this.cancelPreparation?.();
     await (await getConversation(this.harness, (await getState(this.harness, context)).conversation, context)).abort(context);
-    if (!archive) return;
-    // Conversation.abort skips background work. Drain navigation before releasing checkpoint refs.
+  }
+
+  /** Stop skips a restore, which runs in the background so Stop can't interrupt it. */
+  public async finishRestore(context: Context): Promise<void> {
     const navigation = await this.harness.commit((tx) => activeTask(tx, NAVIGATION_TASK), context);
     if (navigation !== undefined) await this.harness.waitForTask(navigation, context);
   }
 
   public async navigate(input: Navigation, context: Context): Promise<void> {
-    if (this.cancelPreparation) throw new SessionBusy();
-    const id = await this.harness.commit(async (tx) => {
-      const {conversation} = await idleSession(tx);
-      // Stop must not interrupt a restore, and a new process must never replay it with old force consent.
-      return tx.createTask(this.navigation, input, {ownership: {kind: "conversation"}, conversationId: conversation, background: true, abandonOnRestart: true});
-    }, context);
+    this.rejectDuringPreparation();
+    const id = await this.harness.commit((tx) => admitNavigation(tx, this.navigation, input), context);
     const {outcome} = (await this.harness.waitForTask(id, context)).state;
     if (outcome.status === "failed") throw navigationError(outcome.error);
     if (outcome.status !== "completed") throw new Error("Checkpoint navigation was interrupted.");
@@ -174,7 +181,7 @@ export class SessionFile {
     const checkpoints = Object.fromEntries(entries.flatMap((entry) => (state.checkpoints[String(entry.id)] ? [[String(entry.id), state.checkpoints[String(entry.id)]!]] : [])));
     const model = agent?.model ? {provider: agent.model.provider, modelId: agent.model.modelId, thinkingLevel: agent.thinkingLevel ?? "off"} : undefined;
     // Documents reject `undefined`.
-    return JSON.parse(JSON.stringify({entries: [...entries], checkpoints, ...(model ? {model} : {})})) as ForkSeed;
+    return copyJson({entries: [...entries], checkpoints, ...(model ? {model} : {})}, {omitUndefinedProperties: true}) as unknown as ForkSeed;
   }
 
   public async seed(seed: ForkSeed, context: Context): Promise<void> {
@@ -207,5 +214,9 @@ export class SessionFile {
     this.cancelPreparation?.();
     await this.harness.close(context);
     await this.env.cleanup(context);
+  }
+
+  private rejectDuringPreparation(): void {
+    if (this.cancelPreparation) throw new SessionBusy();
   }
 }

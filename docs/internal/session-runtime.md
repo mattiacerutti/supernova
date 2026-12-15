@@ -94,15 +94,15 @@ Keep server truth separate from pending client intent; apply optimism in one sha
 
 ## Admission, settlement, and engine capabilities
 
-Turns, navigation and manual compaction exclude one another across forks. [Check for active work](../../packages/agent-runtime/src/features/chat/lib/commands/admission.ts) in the transaction that creates the task, before changing the model or dropping redo. Observed activity is not an admission check.
+Turns, navigation and manual compaction exclude one another across forks. [Check for active work](../../packages/agent-runtime/src/features/chat/lib/active-work.ts) in the transaction that creates the task, before changing the model or dropping redo. Observed activity is not an admission check.
 
-[Prepare the message](../../packages/agent-runtime/src/features/chat/lib/user-message/prepare.ts) outside Durable. Block competing commands during preparation and recheck admission before reserving the turn. Stop cancels preparation; disconnect does not. Persist only the prepared input so recovery never rereads skills or resizes images. Sending resolves at placement, not reservation or completion.
+[Prepare the message](../../packages/agent-runtime/src/features/chat/lib/user-message/prepare.ts) outside Durable. Block competing commands during preparation and check again before creating the turn task. Stop cancels preparation; disconnect does not. Persist only the prepared input so recovery never rereads skills or resizes images. Sending resolves at placement, not when the task is created or the turn completes.
 
-Install the [turn task](../../packages/agent-runtime/src/features/chat/lib/turns/task.ts) and [navigation task](../../packages/agent-runtime/src/features/chat/lib/checkpoints/navigation.ts) before resuming the harness. The turn sleeps on its submission's settlement, including unanswered outcomes. Settlement can precede `afterRun` work. Generation is a sibling and can hand off to a new task, so join the current generation until the run ends. Never wait for conversation idle from inside the turn: it would wait for itself.
+Install the [turn task](../../packages/agent-runtime/src/features/chat/lib/turns/task.ts) and [navigation task](../../packages/agent-runtime/src/features/chat/lib/navigation/task.ts) before resuming the harness. The turn sleeps on its submission's settlement, including unanswered outcomes. Settlement can precede `afterRun` work. Generation is a sibling and can hand off to a new task, so join the current generation until the run ends. Never wait for conversation idle from inside the turn: it would wait for itself.
 
-Derive busy state from the live task graph and `pi.live`, not a persisted flag. No run does not mean idle: the turn can still be capturing either checkpoint. Activity observers report progress only; the task completes even when nobody watches.
+Derive busy state from the live task graph and `pi.live`, not a persisted flag. No run does not mean idle: the turn can still be capturing either checkpoint, which `ChatDocument.capturing` names. Activity observers report progress only; the task completes even when nobody watches.
 
-[Manual compaction](../../packages/agent-runtime/src/features/chat/lib/commands/compaction.ts) must place its summary before the next turn so undoing that turn keeps the summary. Wait for the write submission as well as the task.
+[Manual compaction](../../packages/agent-runtime/src/features/chat/lib/compaction/admission.ts) must place its summary before the next turn so undoing that turn keeps the summary. Wait for the write submission as well as the task.
 
 Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
 
@@ -112,7 +112,7 @@ Similarly, background compaction needs a timeline design before enabling it. Kee
 
 - **Command rejection:** return an unplaced message to the composer ahead of later edits. Report the failure in a toast, not the transcript. A deliberate Stop before placement restores the draft silently.
 - **Run failure:** preserve produced output and surface the failure in the turn or a session notice. A returned send response does not mean later work succeeded.
-- **User abort:** before placement, cancel without changing history or redo. After placement, drain generation and tools and checkpoint partial work. Hide Stop during final capture; a late abort must still finish it.
+- **User abort:** before placement, cancel without changing history or redo. After placement, drain generation and tools and checkpoint partial work. Hide Stop during the after checkpoint; a late abort must still finish it.
 - **Browser disconnect:** release that connection's holds only. Reestablish subscriptions and refresh stale query data on reconnect.
 - **Server shutdown or crash:** close storage without converting work into user cancellation. On reopening, let the engine resume from committed state and decide replay safety; non-replay-safe tools must not be blindly rerun.
 - **Archival:** mark the catalog record archived before cleanup so new session hosts are refused, including automatic retries from existing references after host release. This is not equivalent to closing storage for shutdown.

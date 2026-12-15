@@ -6,12 +6,12 @@ import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import type {Chat} from "@supernova/agent-runtime/features/chat/natives/chat";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/lib/checkpoints/store";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 
 export type {PromptedTool, SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 export type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
-export type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+export type {CheckpointStore} from "@supernova/agent-runtime/features/chat/lib/checkpoints/store";
 
 // The session host's one chat: it owns the session's running work, whoever holds `ChatService`.
 export const ChatState = local("supernova.state.chat", {version: 1, params: {}, members: {document: json<ChatDocument>()}});

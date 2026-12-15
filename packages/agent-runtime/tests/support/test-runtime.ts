@@ -6,7 +6,7 @@ import type {Api, AssistantMessage as PiAssistantMessage, Context as PiContext, 
 import {fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, InMemoryModelsStore} from "@earendil-works/pi-ai";
 import type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
+import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/contract";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {Watchable} from "@earendil-works/chord";
 import {openStore, sqliteBackend} from "@earendil-works/chord";
@@ -381,7 +381,7 @@ export async function createPiTestRuntime(input?: {
     await waitUntil(
       async () => {
         const session = await chat.current(sessionId);
-        if (session.live.run || session.checkpoint) throw new Error("Session is still running.");
+        if (session.live.run || session.capturing) throw new Error("Session is still running.");
         await showsCurrentConversation(sessionId, (await committed(sessionId))?.lastEntryId);
       },
       {timeoutMs}

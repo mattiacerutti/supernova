@@ -2,9 +2,9 @@ import type {Tx} from "@earendil-works/pi-durable";
 import {CompactionTask, configure, LiveDoc} from "@earendil-works/pi-durable";
 import type {Models} from "@earendil-works/pi-ai";
 import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
-import {idleSession} from "@supernova/agent-runtime/features/chat/lib/commands/admission";
+import {idleSession} from "@supernova/agent-runtime/features/chat/lib/active-work";
+import {agentFor, selectedModel} from "@supernova/agent-runtime/features/chat/lib/model-selection";
 import {dropRedo} from "@supernova/agent-runtime/features/chat/lib/storage/writes";
-import {agentFor, selectedModel} from "@supernova/agent-runtime/features/chat/lib/user-message/prepare";
 
 export async function admitCompaction(tx: Tx, models: Models, reference: ModelReference) {
   const state = await idleSession(tx);
