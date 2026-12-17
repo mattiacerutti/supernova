@@ -1,6 +1,24 @@
 # Settings
 
-`settings.json` sets the default model, compaction, retries, the network, and the shell. Preferences in the app's **Settings** screen, such as appearance and checkpoints, belong to each browser or desktop app, not to this file.
+`settings.json` sets the default model, compaction, retries, the network, and the shell. Appearance, checkpoint preferences and the default checkbox for manual worktree deletion belong to each browser or desktop app. Automatic cleanup settings are shared by all clients on the server. Neither global nor project `settings.json` can enable cleanup.
+
+## Chats
+
+Choose **Archive chat** to hide a chat from the sidebar and search. Its conversation, checkpoints, pin and worktree stay intact. Under **Settings → Chats**, filter by project or title, open a read-only conversation, restore it or permanently delete it. Only chats archived with this version or later can be restored. Restoring resets the inactivity clock but does not restore workspace files.
+
+**Delete chat** permanently removes the conversation and its checkpoints. **Also delete worktree** removes the checkout and its local branch, including ignored files, uncommitted changes and unpushed commits. Supernova keeps shared worktrees and worktrees it cannot verify. If Git removal fails, the chat is still deleted. **Delete worktrees by default** only preselects the manual option on this device.
+
+Archiving and deleting stop all the chat's terminals. Restoring a chat won't restart them. Both actions skip running chats.
+
+### Automatic cleanup
+
+Both rules are off by default. Choose a period under **Settings → Chats** to preview its impact. Confirming applies the rule immediately to existing chats, then the server checks on startup and daily, even with no client connected. Enabling or changing automatic deletion requires a second confirmation.
+
+- **Archive inactive chats** moves unpinned chats to the archive after the selected period of inactivity.
+- **Delete chats automatically** deletes either archived chats, measured from archival even if pinned, or unarchived chats, measured from last activity and excluding pinned chats. If both rules apply at once to an unarchived chat, deletion takes priority.
+- **Delete associated worktrees** opts in to the same permanent worktree and branch removal as manual deletion, without asking again on each run.
+
+Sending a message, finishing a run, navigating checkpoints or restoring a chat resets inactivity. Reading, renaming and terminal use do not. For example, archiving after 30 days and deleting after 90 days in the archive gives you at least 120 days from the last conversation activity.
 
 ## Where the files are
 

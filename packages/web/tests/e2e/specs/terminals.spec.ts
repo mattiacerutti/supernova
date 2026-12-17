@@ -33,6 +33,20 @@ test.describe("terminals", () => {
     await expect(app.timeline.text("Ready.")).toBeVisible();
   });
 
+  test("warns before stopping a terminal and undo restores only the chat", async ({app}) => {
+    const {page} = app;
+    await openTerminal(page);
+    const title = (await app.sidebar.titles())[0]!;
+    await app.sidebar.act(title, "Archive chat");
+    const dialog = page.getByRole("dialog", {name: "Archive chat?"});
+    await expect(dialog.getByText(/stop 1 open terminal/)).toBeVisible();
+    await dialog.getByRole("button", {name: "Archive chat"}).click();
+    await page.getByRole("button", {name: "Undo", exact: true}).click();
+    await app.sidebar.open(title);
+    await expect(app.timeline.text("Ready.")).toBeVisible();
+    await expect(page.getByRole("tab", {name: "Terminal 1"})).toHaveCount(0);
+  });
+
   test("runs commands in the project, and keeps the shell across a reload", async ({app, project}) => {
     await openTerminal(app.page);
     await typeInTerminal(app.page, "echo $((20+1)) > typed.txt");

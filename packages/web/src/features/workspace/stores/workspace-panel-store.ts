@@ -78,6 +78,7 @@ export const EMPTY_LAYOUT: WorkspacePanelLayout = {activeTabId: null, open: fals
 interface WorkspacePanelState {
   readonly layouts: Readonly<Record<string, WorkspacePanelLayout>>;
   readonly width: number;
+  readonly forgetLayout: (sessionId: string) => void;
   readonly closeTab: (sessionId: string, tabId: string) => void;
   readonly openTab: (sessionId: string, kind: WorkspacePanelTabKind) => void;
   readonly attachTerminal: (sessionId: string, terminal: Pick<WorkspaceTerminalTab, "exitCode" | "id" | "number">) => void;
@@ -129,6 +130,12 @@ export const useWorkspacePanelStore = create<WorkspacePanelState>()(
       return {
         layouts: {},
         width: DEFAULT_WORKSPACE_PANEL_WIDTH,
+        forgetLayout: (sessionId) =>
+          set((state) => {
+            const layouts = {...state.layouts};
+            delete layouts[sessionId];
+            return {layouts};
+          }),
         closeTab: (sessionId, tabId) =>
           updateLayout(sessionId, (layout) => ({
             ...layout,

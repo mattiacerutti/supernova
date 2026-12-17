@@ -196,6 +196,48 @@ test.describe("starting a session", () => {
       expect(await project.read("from-worktree.txt"), "the project's own checkout is untouched").toBeUndefined();
     });
 
+    test("the manual worktree preference is local and can be overridden on archived deletion", async ({app, model, project}) => {
+      const {page} = app;
+      await chooseWorktree(app);
+      model.reply("In a worktree.");
+      await app.composer.send("Remember my worktree");
+      await expect(app.timeline.text("In a worktree.")).toBeVisible();
+      await app.sidebar.rename(ScriptedModel.title, "Checkout notes");
+      const branch = (
+        await app.sidebar
+          .session("Checkout notes")
+          .getByText(/^Worktree session on supernova\//)
+          .innerText()
+      ).replace("Worktree session on ", "");
+      await app.sidebar.act("Checkout notes", "Archive chat");
+      await expect(page.getByRole("heading", {name: /What should we build in/})).toBeVisible();
+      await page.goto("/settings/chats");
+      await page.getByRole("switch", {name: "Delete worktrees by default"}).click();
+      await page.reload();
+      await page.getByRole("button", {name: "Delete Checkout notes"}).click();
+      const dialog = page.getByRole("dialog", {name: "Delete chat?"});
+      const checkbox = dialog.getByRole("checkbox", {name: /Also delete worktree/});
+      await expect(checkbox).toBeChecked();
+      await checkbox.uncheck();
+      await dialog.getByRole("button", {name: "Delete chat"}).click();
+      await expect(page.getByText("Checkout notes", {exact: true})).toHaveCount(0);
+      await project.git("show-ref", "--verify", `refs/heads/${branch}`);
+    });
+
+    test("reports a retained worktree when its branch changed, but still deletes the chat", async ({app, model, project}) => {
+      await chooseWorktree(app);
+      model.useTools([{name: "bash", arguments: {command: "git switch -c user-branch"}}], "Switched branches.");
+      await app.composer.send("Switch branches");
+      await expect(app.timeline.text("Switched branches.")).toBeVisible();
+      await app.sidebar.act(ScriptedModel.title, "Delete chat…");
+      const dialog = app.page.getByRole("dialog", {name: "Delete chat?"});
+      await dialog.getByRole("checkbox", {name: /Also delete worktree/}).check();
+      await dialog.getByRole("button", {name: "Delete chat"}).click();
+      await expect(app.page.getByText("The worktree and branch could not be removed.")).toBeVisible();
+      await expect(app.sidebar.session(ScriptedModel.title)).toHaveCount(0);
+      await project.git("show-ref", "--verify", "refs/heads/user-branch");
+    });
+
     test("that cannot be created returns to the new-session screen with the message kept", async ({app, project}) => {
       await chooseWorktree(app);
       // The base branch disappears between choosing it and sending, as when another tool deletes it.

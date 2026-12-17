@@ -5,6 +5,7 @@ const SESSION_VISITS_STORAGE_KEY = "supernova-session-visits";
 
 interface SessionVisitsState {
   readonly visits: Record<string, string>;
+  readonly forgetVisit: (sessionId: string) => void;
   readonly markSessionVisited: (sessionId: string, visitedAt: string) => void;
 }
 
@@ -13,6 +14,12 @@ export const useSessionVisitsStore = create<SessionVisitsState>()(
   persist(
     (set) => ({
       visits: {},
+      forgetVisit: (sessionId) =>
+        set((state) => {
+          const visits = {...state.visits};
+          delete visits[sessionId];
+          return {visits};
+        }),
       markSessionVisited: (sessionId, visitedAt) => {
         set((state) => {
           const visitedAtMs = Date.parse(visitedAt);

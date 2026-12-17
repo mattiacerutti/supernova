@@ -4,6 +4,8 @@ import {MutationCache, QueryCache, QueryClient, QueryClientProvider} from "@tans
 import {useState} from "react";
 import {TooltipProvider} from "@/components/ui/tooltip";
 import {syncSessions} from "@/features/sessions/api/sessions-sync";
+import {follow} from "@/runtime/references";
+import {useWorkspacePanelStore} from "@/features/workspace/stores/workspace-panel-store";
 import {workspaceKeys} from "@/features/workspace/api/query-keys";
 import {useMountEffect} from "@/hooks/use-mount-effect";
 import type {RuntimeClient} from "@/runtime/client";
@@ -16,6 +18,12 @@ interface AppProvidersProps {
 
 function connectApp(runtime: RuntimeClient, queryClient: QueryClient): () => void {
   const stopSessions = syncSessions(runtime, () => void queryClient.invalidateQueries({queryKey: workspaceKeys.all}));
+  const stopPanels = follow(runtime.sessions.view, ({closed}) => {
+    if (!closed) return;
+    const {layouts, closeTab, forgetLayout} = useWorkspacePanelStore.getState();
+    if (closed.deleted) forgetLayout(closed.sessionId);
+    else for (const tab of layouts[closed.sessionId]?.tabs ?? []) if (tab.kind === "terminal") closeTab(closed.sessionId, tab.id);
+  });
   let disconnected = false;
   const stopConnection = runtime.onConnectionChange((state) => {
     if (state !== "connected") disconnected = true;
@@ -24,6 +32,7 @@ function connectApp(runtime: RuntimeClient, queryClient: QueryClient): () => voi
     void queryClient.invalidateQueries();
   });
   return () => {
+    stopPanels();
     stopSessions();
     stopConnection();
   };

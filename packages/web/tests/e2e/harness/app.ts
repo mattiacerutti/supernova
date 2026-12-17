@@ -70,7 +70,7 @@ export class Sidebar {
     await expect(this.page.locator("header").getByRole("heading", {name: title})).toBeVisible();
   }
 
-  public async act(title: string, action: "Archive chat" | "Pin chat" | "Rename chat" | "Unpin chat"): Promise<void> {
+  public async act(title: string, action: "Archive chat" | "Delete chat…" | "Pin chat" | "Rename chat" | "Unpin chat"): Promise<void> {
     const row = this.session(title);
     await row.hover();
     await row.getByRole("button", {exact: true, name: `Chat actions for ${title}`}).click();

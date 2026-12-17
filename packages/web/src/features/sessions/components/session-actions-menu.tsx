@@ -1,13 +1,13 @@
 import {useState} from "react";
-import {useLocation, useNavigate} from "@tanstack/react-router";
+import {useSessionStatus} from "@/features/sessions/hooks/use-session";
 import Button from "@/components/ui/button";
 import Icon from "@/components/ui/icon";
 import Menu, {MenuItem} from "@/components/ui/menu";
-import {useArchiveSession} from "@/features/sessions/api/sidebar/archive-session";
+import {useArchiveSession, useTerminalCount} from "@/features/sessions/api/sidebar/archive-session";
 import {usePinSession} from "@/features/sessions/api/sidebar/pin-session";
-import ArchiveWorktreeSessionDialog from "@/features/sessions/components/sidebar/archive-worktree-session-dialog";
+import ArchiveChatDialog from "@/features/sessions/components/lifecycle/archive-chat-dialog";
+import DeleteChatDialog from "@/features/sessions/components/lifecycle/delete-chat-dialog";
 import {cn} from "@/lib/cn";
-import {projectIdFromPath} from "@/lib/project-paths";
 
 interface SessionActionsMenuProps {
   /** For callers that hide competing UI while the menu is open. */
@@ -25,10 +25,9 @@ export default function SessionActionsMenu(props: SessionActionsMenuProps) {
   const {onOpenChange, onRename, pinned, projectPath, sessionId, sessionTitle, triggerClassName, worktree} = props;
 
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
-
-  const navigate = useNavigate();
-  const location = useLocation();
+  const [dialog, setDialog] = useState<"archive" | "delete" | null>(null);
+  const {status, setupStep} = useSessionStatus(sessionId);
+  const terminals = useTerminalCount(sessionId);
   const pinSession = usePinSession();
   const archiveSessionMutation = useArchiveSession();
 
@@ -41,22 +40,19 @@ export default function SessionActionsMenu(props: SessionActionsMenuProps) {
     onOpenChange?.(open);
   };
 
-  const archiveSession = (removeWorktree: boolean): void => {
-    setArchiveDialogOpen(false);
-    if (location.pathname === `/session/${sessionId}`) {
-      void navigate({replace: true, search: {projectId: projectIdFromPath(projectPath)}, to: "/session/new"});
-    }
-    archiveSessionMutation.mutate({projectPath, removeWorktree, sessionId});
-  };
-
-  const handleArchiveSession = (): void => {
-    if (worktree) setArchiveDialogOpen(true);
-    else archiveSession(false);
+  const disabled = status !== "idle" || !!setupStep || archiveSessionMutation.isPending;
+  const handleClose = () => setDialog(null);
+  const handleArchive = () => {
+    handleClose();
+    archiveSessionMutation.mutate({projectPath, sessionId});
   };
 
   return (
     <>
-      <ArchiveWorktreeSessionDialog onArchive={archiveSession} onCancel={() => setArchiveDialogOpen(false)} open={archiveDialogOpen} />
+      {dialog === "archive" && <ArchiveChatDialog onArchive={handleArchive} onCancel={handleClose} terminals={terminals} disabled={disabled} />}
+      {dialog === "delete" && (
+        <DeleteChatDialog sessionId={sessionId} projectPath={projectPath} title={sessionTitle} archived={false} worktree={worktree} terminals={terminals} onClose={handleClose} />
+      )}
       <Menu
         onOpenChange={handleActionsMenuOpenChange}
         open={actionsMenuOpen}
@@ -75,8 +71,11 @@ export default function SessionActionsMenu(props: SessionActionsMenuProps) {
         <MenuItem icon={<Icon name="edit" size="xs" />} onClick={onRename}>
           Rename chat
         </MenuItem>
-        <MenuItem disabled={archiveSessionMutation.isPending} icon={<Icon name="archive" size="xs" />} onClick={handleArchiveSession}>
+        <MenuItem disabled={disabled} icon={<Icon name="archive" size="xs" />} onClick={() => (terminals ? setDialog("archive") : handleArchive())}>
           Archive chat
+        </MenuItem>
+        <MenuItem disabled={disabled} className="text-danger-ink" icon={<Icon name="trash" size="xs" />} onClick={() => setDialog("delete")}>
+          Delete chat…
         </MenuItem>
       </Menu>
     </>

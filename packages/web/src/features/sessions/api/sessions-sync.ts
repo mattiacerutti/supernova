@@ -1,3 +1,6 @@
+import {useRouter} from "@tanstack/react-router";
+import {projectIdFromPath} from "@/lib/project-paths";
+import {useComposerDraftsStore} from "@/features/sessions/stores/composer/composer-drafts-store";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import type {SessionStatusEntry} from "@supernova/contracts/services/sessions/services";
@@ -60,7 +63,11 @@ export function usePrefetchSession(): (sessionId: string) => void {
   };
 }
 
-export function forgetSession(runtime: RuntimeClient, sessionId: string): void {
+export function forgetSession(runtime: RuntimeClient, sessionId: string, deleted = false): void {
+  if (deleted) {
+    useComposerDraftsStore.getState().clearDraft(sessionId);
+    useSessionVisitsStore.getState().forgetVisit(sessionId);
+  }
   useSessionOptimismStore.getState().forgetOptimism(sessionId);
   historyOf(runtime, sessionId).clear();
 }
@@ -73,10 +80,17 @@ export function markSeenAsItChanges(runtime: RuntimeClient, sessionId: string): 
 
 export function useFollowSession(sessionId: string, chat: OwnerOf<typeof ChatService>): void {
   const runtime = useRuntime();
+  const router = useRouter();
   useMountEffect(() => {
     const stopFollowing = followSession(runtime, sessionId, chat);
     const stopMarking = markSeenAsItChanges(runtime, sessionId);
+    const stopClosing = follow(runtime.sessions.view, ({closed}) => {
+      if (closed?.sessionId !== sessionId || router.state.location.pathname !== `/session/${sessionId}`) return;
+      forgetSession(runtime, sessionId, closed.deleted);
+      void router.navigate({replace: true, to: "/session/new", search: {projectId: projectIdFromPath(closed.projectPath)}});
+    });
     return () => {
+      stopClosing();
       stopFollowing();
       stopMarking();
     };

@@ -21,6 +21,7 @@ export type ConversationWidth = keyof typeof CONVERSATION_WIDTHS;
 type FontSizes = Record<FontSizeTarget, number>;
 
 interface Settings {
+  readonly deleteWorktreeByDefault: boolean;
   readonly captureCheckpoints: boolean;
   readonly confirmCheckpointConflicts: boolean;
 
@@ -39,6 +40,7 @@ interface Settings {
 interface SettingsState extends Settings {
   readonly resolvedMode: ResolvedAppearanceMode;
 
+  readonly setDeleteWorktreeByDefault: (enabled: boolean) => void;
   readonly setCaptureCheckpoints: (enabled: boolean) => void;
   readonly setConfirmCheckpointConflicts: (enabled: boolean) => void;
 
@@ -55,6 +57,7 @@ interface SettingsState extends Settings {
 }
 
 const defaultSettings: Settings = {
+  deleteWorktreeByDefault: false,
   captureCheckpoints: true,
   confirmCheckpointConflicts: true,
 
@@ -86,6 +89,7 @@ function mergeSettings(persisted: unknown, current: SettingsState): SettingsStat
   return {
     ...current,
     ...saved,
+    deleteWorktreeByDefault: saved.deleteWorktreeByDefault === true,
     fontSizes,
     conversationWidth: conversationWidth && Object.hasOwn(CONVERSATION_WIDTHS, conversationWidth) ? conversationWidth : defaultSettings.conversationWidth,
   };
@@ -126,6 +130,7 @@ export const useSettingsStore = create<SettingsState>()(
       ...defaultSettings,
       resolvedMode: getSystemMode(),
 
+      setDeleteWorktreeByDefault: (deleteWorktreeByDefault) => set({deleteWorktreeByDefault}),
       setCaptureCheckpoints: (captureCheckpoints) => set({captureCheckpoints}),
       setConfirmCheckpointConflicts: (confirmCheckpointConflicts) => set({confirmCheckpointConflicts}),
 

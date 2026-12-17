@@ -13,8 +13,12 @@ All notable changes to Supernova are documented in this file.
 
 ### Added
 
+- Added **Settings → Chats** to search, read and restore newly archived chats and set optional automatic cleanup rules. Cleanup is off by default.
+- Added permanent chat deletion with the option to remove the associated worktree and local branch.
+
 ### Changed
 
+- Changed archiving to keep checkpoints, worktrees and branches. Archiving and deleting stop open terminals and are unavailable while a chat is running.
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 - Changed Supernova to run on Pi 1.9.1.
 
