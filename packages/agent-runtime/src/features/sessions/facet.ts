@@ -3,12 +3,16 @@ import {allow, constant, defineFacet, deny} from "@earendil-works/chord";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
-import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
-import {ChatRuntimeNative} from "@supernova/agent-runtime/features/chat/contract";
+import {CleanupService, SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {Cleanup} from "@supernova/agent-runtime/features/sessions/natives/cleanup";
+import {CleanupDocument} from "@supernova/agent-runtime/features/sessions/lib/retention/policy";
+import {deleteSession} from "@supernova/agent-runtime/features/sessions/operations/delete-session";
+import {TerminalsNative, TerminalsState} from "@supernova/agent-runtime/features/workspace/contract";
+import {archivedEntries, ChatRuntimeNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
 import {RuntimeConfig, SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
-import {SessionsData, SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
+import {CleanupData, SessionsData, SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import {archiveSession} from "@supernova/agent-runtime/features/sessions/operations/archive-session";
 import {createSession} from "@supernova/agent-runtime/features/sessions/operations/create-session";
 import type {OperationDeps} from "@supernova/agent-runtime/features/sessions/operations/deps";
@@ -27,6 +31,16 @@ export const sessionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincip
   serveOperations(host);
   serveStatusService(host);
   serveSessionsService(host);
+  host.serve(CleanupService, (_params, principal, self) => {
+    if (!isOwner(principal)) throw forbidden("Only the owner manages cleanup.");
+    const data = self.get(CleanupData, {});
+    const operations = self.get(SessionOperations, {});
+    return {
+      settings: data.settings,
+      preview: method((input, ctx) => operations.preview(input, ctx)),
+      confirm: method((input, ctx) => operations.confirm(input, withoutAbortSignal(ctx))),
+    };
+  });
 });
 
 function serveSessionsData(host: FacetHost<RuntimePrincipal>): void {
@@ -60,6 +74,18 @@ function serveSessionsData(host: FacetHost<RuntimePrincipal>): void {
 
     return {rows: derivedState(self, [rows], ([value]) => value)};
   });
+  host.serve(CleanupData, (_params, self) => {
+    const settings = self.document(CleanupDocument);
+    return {
+      settings: derivedState(self, [settings], ([value]) => value),
+      saveCleanup: async (input, ctx) => {
+        await self.tx(async (tx) => {
+          Object.assign(await tx.draft(settings), input);
+        }, ctx);
+        return null;
+      },
+    };
+  });
 }
 
 function serveStatusState(host: FacetHost<RuntimePrincipal>): void {
@@ -81,7 +107,10 @@ function serveStatusState(host: FacetHost<RuntimePrincipal>): void {
 function serveOperations(host: FacetHost<RuntimePrincipal>): void {
   host.serve(SessionOperations, (_params, self) => {
     self.get(SessionsData, {});
+    const data = self.get(CleanupData, {});
     self.get(SessionStatusState, {});
+    self.get(TerminalsState, {});
+    const providers = nativeOf(self, ProvidersNative);
     const config = self.get(RuntimeConfig, {});
     const chatRuntime = nativeOf(self, ChatRuntimeNative);
     const deps: OperationDeps = {
@@ -90,15 +119,47 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
       hosts: nativeOf(self, SessionHostsNative),
       checkpoints: () => chatRuntime().checkpointStore,
       worktreesRoot: () => config.paths.value.worktreesRoot,
+      terminals: nativeOf(self, TerminalsNative),
     };
 
+    const cleanup = self.open(
+      async (context) =>
+        new Cleanup({
+          ...deps,
+          current: () => data.settings.value,
+          save: async (state) => {
+            await data.saveCleanup(state, context);
+          },
+        }),
+      () => undefined
+    );
     return {
       create: async (input, ctx) => {
-        await createSession(input, deps, ctx);
+        await deps.sessions().exclusive(input.id, () => createSession(input, deps, ctx));
         return null;
       },
-      fork: (input, ctx) => forkSession(input, deps, ctx),
-      archive: (input, ctx) => archiveSession(input, deps, ctx),
+      fork: (input, ctx) => deps.sessions().exclusive(input.sessionId, () => forkSession(input, deps, ctx)),
+      archive: (input) => archiveSession(input, deps),
+      restore: (input) =>
+        deps.sessions().exclusive(input.sessionId, async () => {
+          await deps.sessions().restore(input);
+          return null;
+        }),
+      delete: (input) => deleteSession(input, deps),
+      readArchive: ({sessionId, edge}) =>
+        deps.sessions().exclusive(sessionId, async () => {
+          if (deps.sessions().find(sessionId)?.disposition !== "archive") throw new Error("Archived chat not found.");
+          return archivedEntries(deps.sessions().directory(sessionId), providers().models, edge);
+        }),
+      preview: async (input) => cleanup.value.preview(input),
+      confirm: async (input) => {
+        await cleanup.value.confirm(input);
+        return null;
+      },
+      maintain: async () => {
+        await cleanup.value.maintain();
+        return null;
+      },
     };
   });
 }
@@ -209,6 +270,10 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
         rename: method((input) => sessions().rename(input)),
         pin: method((input) => sessions().pin(input)),
         archive: method((input, ctx) => operations.archive(input, withoutAbortSignal(ctx))),
+        restore: method((input, ctx) => operations.restore(input, withoutAbortSignal(ctx))),
+        delete: method((input, ctx) => operations.delete(input, withoutAbortSignal(ctx))),
+        readArchive: method((input, ctx) => operations.readArchive(input, ctx)),
+        listArchives: method((input) => sessions().listArchives(input)),
         search: method((input) => sessions().search(input)),
         listModels: method((input) => sessions().listModels(input)),
         listComposerSuggestions: method((input) => sessions().listComposerSuggestions(input)),

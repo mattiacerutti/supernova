@@ -33,6 +33,11 @@ export class SessionStatus {
     this.statuses.set({sessions: {...this.statuses.value.sessions, [sessionId]: next}});
   }
 
+  public busy(sessionId: string): boolean {
+    const entry = this.statuses.value.sessions[sessionId];
+    return !!entry && (entry.activity !== "idle" || entry.setupStep !== null);
+  }
+
   public forget(sessionId: string): void {
     if (!(sessionId in this.statuses.value.sessions)) return;
 

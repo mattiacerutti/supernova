@@ -7,6 +7,8 @@ import type {
   ArchiveSessionPayload,
   ArchiveSessionResult,
   SessionIdPayload,
+  ListArchivesPayload,
+  ListArchivesResult,
   ListComposerSuggestionsPayload,
   ListComposerSuggestionsResult,
   ListModelsPayload,
@@ -25,7 +27,7 @@ import {toListedSession} from "@supernova/agent-runtime/features/sessions/lib/li
 import {toAgentModelDetails} from "@supernova/agent-runtime/features/sessions/lib/map-model";
 import {refreshAuthAndModels} from "@supernova/agent-runtime/features/sessions/lib/refresh-models";
 import type {SessionRow, SessionTable} from "@supernova/agent-runtime/features/sessions/lib/catalog";
-import {toRecord, toRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
+import {CATALOG_WINDOW, toRecord, toRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import type {Resources} from "@supernova/agent-runtime/features/chat/contract";
 import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
@@ -55,8 +57,11 @@ export class Sessions {
   public readonly root: string;
   private readonly deps: SessionsDeps;
   private readonly rows: () => readonly SessionRow[];
+  private readonly changing = new Set<string>();
   private seen: readonly SessionRow[] | undefined;
   private byId = new Map<string, SessionRecord>();
+  private readonly workspaceUses = new Map<string, number>();
+  private archivedCount = 0;
 
   public constructor(deps: SessionsDeps, rows: () => readonly SessionRow[]) {
     this.deps = deps;
@@ -68,18 +73,49 @@ export class Sessions {
     return this.records().get(sessionId);
   }
 
+  public directory(id: string): string {
+    return sessionDirectory(this.root, id);
+  }
+
+  public all(): IterableIterator<SessionRecord> {
+    return this.records().values();
+  }
+
+  public isChanging(id: string): boolean {
+    return this.changing.has(id);
+  }
+
+  public async exclusive<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    if (this.changing.has(id)) throw new Error("This chat is already being updated.");
+    this.changing.add(id);
+    try {
+      return await operation();
+    } finally {
+      this.changing.delete(id);
+    }
+  }
+
+  public sharedWorktree(record: SessionRecord): boolean {
+    if (!record.worktree) return false;
+    if (this.records().size >= CATALOG_WINDOW) return true;
+    return (this.workspaceUses.get(record.worktree.path) ?? 0) > 1;
+  }
+
   public async create(input: {
     readonly id: string;
     readonly projectPath: string;
     readonly worktree?: SessionWorktree;
+    readonly worktreeIdentity?: string;
     readonly forkedFrom?: string;
     readonly title?: string;
   }): Promise<SessionRecord> {
+    sessionDirectory(this.root, input.id);
     const now = new Date().toISOString();
     const record: SessionRecord = {
       id: input.id,
       projectPath: resolveProjectPath(input.projectPath),
       ...(input.worktree ? {worktree: input.worktree} : {}),
+      ...(input.worktreeIdentity ? {worktreeIdentity: input.worktreeIdentity} : {}),
       ...(input.title ? {title: input.title} : {}),
       ...(input.forkedFrom ? {forkedFrom: input.forkedFrom} : {}),
       pinned: false,
@@ -96,11 +132,12 @@ export class Sessions {
   }
 
   public async record(input: SessionIdPayload): Promise<ListedSession | null> {
-    return listedUnlessArchived(this.find(input.sessionId));
+    const record = this.find(input.sessionId);
+    return record && !record.archivedAt ? this.listed(record) : null;
   }
 
   public async delete(input: SessionIdPayload): Promise<void> {
-    await rm(join(this.root, input.sessionId), {force: true, recursive: true});
+    await rm(sessionDirectory(this.root, input.sessionId), {force: true, recursive: true});
     if (this.find(input.sessionId)) await this.deps.tx((tx) => tx.delete(this.deps.table, {id: input.sessionId}), this.deps.context);
   }
 
@@ -126,25 +163,66 @@ export class Sessions {
   public async pin(input: PinSessionPayload): Promise<void> {
     if (!this.find(input.sessionId)) throw new Error("Session not found.");
 
-    await this.update(input.sessionId, (record) => ({...record, pinned: input.pinned}));
+    await this.exclusive(input.sessionId, () => this.update(input.sessionId, (record) => ({...record, pinned: input.pinned})));
   }
 
-  public async archive(input: ArchiveSessionPayload): Promise<ArchiveSessionResult> {
+  public async archive(input: ArchiveSessionPayload, expectedUpdate?: string): Promise<ArchiveSessionResult> {
     const {projectPath, sessionId} = input;
     if (!this.find(sessionId)) throw new ArchiveSessionError({message: "Session not found."});
 
     await this.update(sessionId, (current) => {
       if (current.archivedAt !== undefined) throw new ArchiveSessionError({message: "Session is already archived."});
-      return {...current, archivedAt: new Date().toISOString()};
+      if (expectedUpdate && (current.updatedAt !== expectedUpdate || current.pinned)) throw new Error("Chat changed during cleanup.");
+      return {...current, archivedAt: new Date().toISOString(), disposition: "archive"};
     });
 
     return {projectPath, sessionId};
+  }
+
+  public async restore({sessionId}: SessionIdPayload): Promise<void> {
+    await this.update(sessionId, ({archivedAt, disposition, ...record}) => {
+      if (!archivedAt || disposition !== "archive") throw new Error("Archived chat not found.");
+      return {...record, updatedAt: new Date().toISOString()};
+    });
+  }
+
+  public async markDeleting(id: string, expectedUpdate?: string): Promise<void> {
+    sessionDirectory(this.root, id);
+    await this.update(id, (record) => {
+      if (expectedUpdate && (record.updatedAt !== expectedUpdate || (!record.archivedAt && record.pinned))) throw new Error("Chat changed during cleanup.");
+      return {...record, archivedAt: record.archivedAt ?? new Date().toISOString(), disposition: "deleting"};
+    });
+  }
+
+  public listArchives(input: ListArchivesPayload): ListArchivesResult {
+    const query = input.text.trim().toLowerCase();
+    const after = input.cursor === undefined ? undefined : decodeCursor(input.cursor);
+    const projects = new Set<string>();
+    const records: (SessionRecord & {archivedAt: string})[] = [];
+    for (const record of this.all()) {
+      const {id, archivedAt, projectPath} = record;
+      if (!archivedAt || record.disposition !== "archive") continue;
+      projects.add(projectPath);
+      if (input.projectPath !== undefined && projectPath !== input.projectPath) continue;
+      if (!(record.title ?? "Untitled session").toLowerCase().includes(query)) continue;
+      if (after && (archivedAt > after.updatedAt || (archivedAt === after.updatedAt && id >= after.id))) continue;
+      records.push({...record, archivedAt});
+    }
+    records.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+    const page = records.slice(0, input.limit);
+    const last = page.at(-1);
+    return {
+      sessions: page.map((record) => ({...this.listed(record), archivedAt: record.archivedAt})),
+      projects: [...projects].sort(),
+      nextCursor: records.length > input.limit && last ? encodeCursor({id: last.id, updatedAt: last.archivedAt}) : null,
+    };
   }
 
   public view(
     {openId, projects}: {readonly projects: Readonly<Record<string, number>>; readonly openId: string | null},
     anchors: ReadonlyMap<string, string> = new Map()
   ): SessionsView {
+    const open = openId === null ? undefined : this.find(openId);
     const records = [...this.records().values()].filter((record) => record.archivedAt === undefined);
     const sortAt = (record: SessionRecord) => anchors.get(record.id) ?? record.updatedAt;
     return {
@@ -152,10 +230,12 @@ export class Sessions {
         Object.entries(projects).map(([projectPath, depth]) => {
           const path = resolveProjectPath(projectPath);
           const listed = records.filter((record) => record.projectPath === path).sort((a, b) => compareListed(a, b, sortAt));
-          return [projectPath, {depth, loading: false, items: listed.slice(0, depth).map(toListedSession), hasMore: listed.length > depth}];
+          return [projectPath, {depth, loading: false, items: listed.slice(0, depth).map((record) => this.listed(record)), hasMore: listed.length > depth}];
         })
       ),
-      open: openId === null ? null : listedUnlessArchived(this.find(openId)),
+      open: open && !open.archivedAt ? this.listed(open) : null,
+      ...(this.archivedCount ? {archivedCount: this.archivedCount} : {}),
+      ...(open?.archivedAt ? {closed: {sessionId: open.id, projectPath: open.projectPath, deleted: open.disposition === "deleting"}} : {}),
     };
   }
 
@@ -176,7 +256,7 @@ export class Sessions {
 
     const page = records.slice(0, input.limit);
     const last = page.at(-1);
-    return {sessions: page.map(toListedSession), nextCursor: records.length > input.limit && last ? encodeCursor(last) : null};
+    return {sessions: page.map((record) => this.listed(record)), nextCursor: records.length > input.limit && last ? encodeCursor(last) : null};
   }
 
   public async listModels(input: ListModelsPayload): Promise<ListModelsResult> {
@@ -191,11 +271,24 @@ export class Sessions {
     return {items: toComposerSuggestions(await this.deps.resources.listSkills(input.projectPath))};
   }
 
+  private listed(record: SessionRecord): ListedSession {
+    const listed = toListedSession(record);
+    return this.sharedWorktree(record) ? {...listed, sharedWorktree: true} : listed;
+  }
+
   private records(): ReadonlyMap<string, SessionRecord> {
     const rows = this.rows();
     if (rows !== this.seen) {
       this.seen = rows;
-      this.byId = new Map(rows.map((row) => [row.id, toRecord(row)]));
+      this.byId = new Map();
+      this.workspaceUses.clear();
+      this.archivedCount = 0;
+      for (const row of rows) {
+        this.byId.set(row.id, toRecord(row));
+        if (row.disposition === "archive") this.archivedCount++;
+        this.workspaceUses.set(row.projectPath, (this.workspaceUses.get(row.projectPath) ?? 0) + 1);
+        if (row.worktree) this.workspaceUses.set(row.worktree.path, (this.workspaceUses.get(row.worktree.path) ?? 0) + 1);
+      }
     }
     return this.byId;
   }
@@ -213,8 +306,9 @@ export class Sessions {
   }
 }
 
-function listedUnlessArchived(record: SessionRecord | undefined): ListedSession | null {
-  return record && record.archivedAt === undefined ? toListedSession(record) : null;
+function sessionDirectory(root: string, id: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id)) throw new Error("Invalid session id.");
+  return join(root, id);
 }
 
 type SearchPosition = {readonly id: string; readonly updatedAt: string};

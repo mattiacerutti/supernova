@@ -9,6 +9,7 @@ import type {Chat} from "@supernova/agent-runtime/features/chat/natives/chat";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 
+export {archivedEntries, inactiveBusy} from "@supernova/agent-runtime/features/chat/lib/storage/inactive";
 export type {PromptedTool, SessionExtension} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
 export type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 export type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";

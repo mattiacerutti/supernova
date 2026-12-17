@@ -4,6 +4,7 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {TerminalNotFoundError} from "@supernova/contracts/services/workspace/schemas";
 import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {SessionsData} from "@supernova/agent-runtime/features/sessions/contract";
 import {TerminalsNative, TerminalsState} from "@supernova/agent-runtime/features/workspace/contract";
 import {spawnPty} from "@supernova/agent-runtime/features/workspace/lib/terminal/pty";
 import {Terminals} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminals";
@@ -33,7 +34,11 @@ function serveTerminalsState(host: FacetHost<RuntimePrincipal>): void {
 
     return {
       list: derivedState(self, [list], ([value]) => value),
-      open: (input) => terminals.value.open(input),
+      open: async (input, ctx) => {
+        const catalog = await ctx.get(SessionsData, {});
+        if (!catalog.rows.value.some((row) => row.id === input.sessionId && !row.archivedAt)) throw new Error("Chat is unavailable.");
+        return terminals.value.open(input);
+      },
       close: async (input) => {
         await terminals.value.close(input);
         return null;

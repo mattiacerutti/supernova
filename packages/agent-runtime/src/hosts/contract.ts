@@ -22,6 +22,7 @@ export const InstallationData = local("supernova.data.installation", {version: 1
 
 // Routed before any facet loads, as Chord requires.
 export interface SessionHostsControl {
+  readonly freeze: (id: string) => Promise<() => void>;
   readonly release: (sessionId: string, options: {readonly abort: boolean}) => Promise<void>;
   /** Pi extensions. */
   readonly reload: () => Promise<void>;

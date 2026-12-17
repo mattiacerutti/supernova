@@ -326,8 +326,9 @@ async function listShadowGitDirs(repositoriesRoot: string): Promise<readonly str
   try {
     const entries = await readdir(repositoriesRoot, {withFileTypes: true});
     return entries.filter((entry) => entry.isDirectory()).map((entry) => join(repositoriesRoot, entry.name, "git"));
-  } catch {
-    return [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
 }
 

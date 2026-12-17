@@ -3,6 +3,7 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
+import {SessionsService} from "@supernova/contracts/services/sessions/services";
 import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/migrate";
 import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
@@ -96,6 +97,10 @@ describe("migrating a data root to stores", () => {
       worktree: {branch: "supernova/x", path: "/wt"},
     });
     expect(await pi.store.find("archived")).toMatchObject({archivedAt: now});
+    const sessions = await pi.server.client.get(SessionsService, {clientId: "legacy"}, ctx);
+    expect((await sessions.listArchives({limit: 10, text: ""}, ctx)).sessions).toEqual([]);
+    await expect(sessions.restore({sessionId: "archived"}, ctx)).rejects.toThrow("Archived chat not found");
+    sessions.release();
     expect((await pi.list(projectPath)).map((item) => item.id)).toEqual(["plain", "forked"]);
     expect(await pi.credentials.list()).toEqual(
       expect.arrayContaining([
@@ -184,6 +189,26 @@ describe("migrating a data root to stores", () => {
     expect(errors).toHaveBeenCalledWith(expect.stringContaining("Session plain keeps its old file"));
     expect(existsSync(join(old, "sessions", "plain", "session.sqlite"))).toBe(true);
     expect(turnContents(await pi.chat.current("forked")).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
+  });
+
+  it("does not resurrect a deleted chat when another chat needs migration retried", async () => {
+    const {root, old} = await oldRoot(project());
+    const plain = join(old, "sessions", "plain", "session.sqlite");
+    const good = readFileSync(plain);
+    writeFileSync(plain, "broken");
+    const first = await createPiTestRuntime({root});
+    try {
+      await first.operations.delete("forked");
+    } finally {
+      await first.unregister();
+    }
+    writeFileSync(plain, good);
+    const second = await createPiTestRuntime({root});
+    runtimes.push(second);
+    expect(await second.store.find("forked")).toBeUndefined();
+    expect(existsSync(join(root, "sessions", "forked"))).toBe(false);
+    expect(existsSync(join(old, "sessions", "forked", "session.sqlite"))).toBe(true);
+    expect(turnContents(await second.chat.current("plain"))).toHaveLength(2);
   });
 
   it("redoes a session a crash left half built", async () => {

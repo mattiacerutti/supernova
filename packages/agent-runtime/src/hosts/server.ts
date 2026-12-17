@@ -7,6 +7,7 @@ import {createNodePhotonImages} from "@earendil-works/pi-durable/images/node";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ServerHost} from "@supernova/contracts/lib/protocol";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
+import {inactiveBusy} from "@supernova/agent-runtime/features/chat/contract";
 import {chatFacet} from "@supernova/agent-runtime/features/chat/facet";
 import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {createResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
@@ -21,7 +22,7 @@ import {applyHttpProxySettings, configureHttpDispatcher} from "@supernova/agent-
 import {MODELS_FILE} from "@supernova/agent-runtime/features/providers/lib/custom/file";
 import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
-import {SessionsNative, SessionStatusNative} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionOperations, SessionsNative, SessionStatusNative} from "@supernova/agent-runtime/features/sessions/contract";
 import {sessionsFacet} from "@supernova/agent-runtime/features/sessions/facet";
 import {settingsFacet} from "@supernova/agent-runtime/features/settings/facet";
 import {SettingsFiles} from "@supernova/agent-runtime/features/settings/natives/settings-files";
@@ -149,6 +150,7 @@ async function startServer(options: ServerHostOptions, serverStore: ChordStore, 
     {
       server: host,
       find: async (sessionId, context) => (await host.registry(SessionsNative, context)).value?.value.find(sessionId),
+      inactiveBusy: (id) => inactiveBusy(join(paths.sessionsRoot, id), providers.models),
       openStore: (sessionId, context) => openHostStore(join(paths.sessionsRoot, sessionId), context),
       facets: (record, store) => sessionFacets(paths, instances, record, store),
       onHostClosed: (sessionId) =>
@@ -170,6 +172,17 @@ async function startServer(options: ServerHostOptions, serverStore: ChordStore, 
     );
   }
 
+  const operations = await host.get(SessionOperations, {}, BACKGROUND_CONTEXT);
+  const maintain = () => operations.maintain(BACKGROUND_CONTEXT).catch((error: unknown) => console.error("[cleanup]", error));
+  let maintenance = maintain();
+  const timer = setInterval(
+    () => {
+      maintenance = maintenance.then(maintain);
+    },
+    24 * 60 * 60 * 1000
+  );
+  timer.unref();
+
   const terminals = async (): Promise<Terminals | undefined> => (await host.registry(TerminalsNative, BACKGROUND_CONTEXT)).value?.value;
 
   return {
@@ -183,6 +196,9 @@ async function startServer(options: ServerHostOptions, serverStore: ChordStore, 
       },
     },
     close: async () => {
+      clearInterval(timer);
+      await maintenance;
+      operations.release();
       await hosts.close();
       await host.close(BACKGROUND_CONTEXT);
       await serverStore.close(BACKGROUND_CONTEXT);

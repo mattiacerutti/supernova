@@ -1,6 +1,6 @@
 import type {ChordStore} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
-import {withoutAbortSignal} from "@earendil-works/chord/context";
+import {BACKGROUND_CONTEXT, withoutAbortSignal} from "@earendil-works/chord/context";
 import type {Api, ImageContent, Model, Models, ModelThinkingLevel} from "@earendil-works/pi-ai";
 import type {LiveState} from "@earendil-works/pi-durable";
 import type {
@@ -83,6 +83,9 @@ export class Chat {
   // Durable knows nothing of checkpoint navigation, so it cannot say this session is busy with one.
   private commandRunning = false;
   private cancelled = false;
+  private frozen = false;
+  private sending = 0;
+  private settling: Promise<void> | undefined;
 
   private constructor(input: {readonly deps: ChatDeps; readonly ports: ChatPorts; readonly file: SessionFile; readonly piExtensions: SessionExtensions}) {
     this.deps = input.deps;
@@ -154,7 +157,15 @@ export class Chat {
       await this.ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
     }
 
-    if (activity === "idle") await this.file.recordAfterTurnCheckpoints(context);
+    if (activity === "idle") {
+      const settling = this.file.recordAfterTurnCheckpoints(context);
+      this.settling = settling;
+      try {
+        await settling;
+      } finally {
+        if (this.settling === settling) this.settling = undefined;
+      }
+    }
   }
 
   public loadHistory(input: LoadHistoryPayload, context: Context): Promise<LoadHistoryResult> {
@@ -174,8 +185,34 @@ export class Chat {
     return this.file.seed(seed, context);
   }
 
+  /** Block new admissions before checking Durable: status reports can lag committed work. */
+  public async freeze(): Promise<() => void> {
+    if (this.commandRunning || this.sending || this.frozen) throw new Error(BUSY);
+    this.frozen = true;
+    try {
+      if (await this.file.isRunning(BACKGROUND_CONTEXT)) throw new Error(BUSY);
+      // A completed turn can already be visible while the after-checkpoint is still being written.
+      await this.settling;
+      return () => {
+        this.frozen = false;
+      };
+    } catch (error) {
+      this.frozen = false;
+      throw error;
+    }
+  }
+
   public async sendMessage(input: SendMessagePayload, context: Context): Promise<void> {
-    if (this.commandRunning) throw new Error(BUSY);
+    if (this.commandRunning || this.frozen) throw new Error(BUSY);
+    this.sending++;
+    try {
+      await this.send(input, context);
+    } finally {
+      this.sending--;
+    }
+  }
+
+  private async send(input: SendMessagePayload, context: Context): Promise<void> {
     this.cancelled = false;
 
     const model = findSelectedModel(this.deps.models, input.modelReference);
@@ -274,13 +311,14 @@ export class Chat {
   }
 
   private async command(context: Context, run: (context: Context) => Promise<void>): Promise<void> {
-    if (this.commandRunning) throw new Error(BUSY);
+    if (this.commandRunning || this.frozen) throw new Error(BUSY);
     this.commandRunning = true;
     this.cancelled = false;
     try {
       if (await this.file.isRunning(context)) throw new Error(BUSY);
       // A restore or compaction must not stop halfway because the caller left.
       await run(withoutAbortSignal(context));
+      await this.ports.report({kind: "entries", at: new Date().toISOString()}).catch(() => undefined);
     } finally {
       this.commandRunning = false;
     }

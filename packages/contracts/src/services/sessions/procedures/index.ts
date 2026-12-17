@@ -1,4 +1,6 @@
 export * from "./archive-session";
+export * from "./archives";
+export * from "./cleanup";
 export * from "./create-session";
 export * from "./fork-session";
 export * from "./list-composer-suggestions";

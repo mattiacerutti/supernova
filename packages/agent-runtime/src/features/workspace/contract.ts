@@ -6,6 +6,8 @@ import type {TerminalList} from "@supernova/contracts/services/workspace/service
 import type {Terminals} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminals";
 import {nativeRegistry} from "@supernova/agent-runtime/lib/chord/natives";
 
+export type {Terminals};
+
 export const TerminalsState = local("supernova.state.terminals", {
   version: 1,
   params: {},

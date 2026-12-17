@@ -1,3 +1,4 @@
+import type {Terminals} from "@supernova/agent-runtime/features/workspace/contract";
 import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/contract";
 import type {SessionHostsControl} from "@supernova/agent-runtime/hosts/contract";
 import type {Sessions} from "@supernova/agent-runtime/features/sessions/natives/sessions";
@@ -8,5 +9,6 @@ export interface OperationDeps {
   readonly status: () => SessionStatus;
   readonly hosts: () => SessionHostsControl;
   readonly checkpoints: () => CheckpointStore;
+  readonly terminals: () => Terminals;
   readonly worktreesRoot: () => string;
 }

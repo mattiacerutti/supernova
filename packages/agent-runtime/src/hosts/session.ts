@@ -7,6 +7,7 @@ import {SessionHost as SessionHostKind} from "@supernova/contracts/lib/protocol"
 import type {ChatServer} from "@supernova/contracts/services/chat/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
+import {ChatNative} from "@supernova/agent-runtime/features/chat/contract";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 
 interface SessionHost {
@@ -22,6 +23,7 @@ export interface SessionHostsDeps {
   /** The session's store: opened before its host, closed after it, one host at a time. */
   readonly openStore: (sessionId: string, context: Context) => Promise<ChordStore>;
   readonly facets: (record: SessionRecord, store: ChordStore) => readonly PluginFacet<RuntimePrincipal>[];
+  readonly inactiveBusy: (id: string) => Promise<boolean>;
   readonly onHostClosed: (sessionId: string) => void;
 }
 
@@ -35,6 +37,7 @@ export class SessionHosts {
   private readonly generations = new Map<string, number>();
   private readonly route: RouteHandle<typeof SessionHostKind>;
   private generation = 0;
+  private readonly frozen = new Set<string>();
 
   // Before the server host loads: Chord takes routes only then.
   public constructor(deps: SessionHostsDeps, context: Context) {
@@ -50,6 +53,30 @@ export class SessionHosts {
       },
       context
     );
+  }
+
+  public async freeze(id: string): Promise<() => void> {
+    if (this.frozen.has(id)) throw new Error("Chat is busy.");
+    this.frozen.add(id);
+    const starting = this.hosts.get(id);
+    let thaw: (() => void) | undefined;
+    try {
+      if (starting) {
+        const running = await starting;
+        const chat = (await running.host.registry(ChatNative, BACKGROUND_CONTEXT)).value?.value;
+        if (!chat) throw new Error("Chat is still opening.");
+        thaw = await chat.freeze();
+      } else if (await this.deps.inactiveBusy(id)) {
+        throw new Error("Chat has interrupted work. Open it to resume first.");
+      }
+      return () => {
+        this.frozen.delete(id);
+        if (this.hosts.get(id) === starting) thaw?.();
+      };
+    } catch (error) {
+      this.frozen.delete(id);
+      throw error;
+    }
   }
 
   public async release(sessionId: string, options?: {readonly abort?: boolean}): Promise<void> {
@@ -92,6 +119,7 @@ export class SessionHosts {
   }
 
   private hostOf(sessionId: string, context: Context): Promise<SessionHost> {
+    if (this.frozen.has(sessionId)) return Promise.reject(new Error("Chat is busy."));
     const existing = this.hosts.get(sessionId);
     if (existing) return existing;
 

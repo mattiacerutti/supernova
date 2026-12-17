@@ -378,7 +378,7 @@ describe("checkpoint store", () => {
     await expect(readFile(join(repo, "tracked.txt"), "utf8")).resolves.toBe("after\n");
   });
 
-  it("batches archived session ref deletion per repository while preserving other sessions", async () => {
+  it("batches deleted session refs per repository while preserving other sessions", async () => {
     const repo = await createRepo();
     await createChildRepo(repo);
     const storageRoot = mkdtempSync(join(tmpdir(), "supernova-checkpoint-storage-"));
@@ -398,7 +398,7 @@ describe("checkpoint store", () => {
     const retainedManifest = JSON.parse(await readFile(retainedManifestPath, "utf8"));
     expect(ownedManifest.repositories.map((repository: {relativeRoot: string}) => repository.relativeRoot)).toEqual([".", "child"]);
 
-    const gitCommands = vi.spyOn(gitProcess, "runGitResult");
+    const gitCommands = vi.spyOn(gitProcess, "runGit");
     await runCheckpoint(storageRoot, async (store) => {
       await store.deleteSession({projectRoot: repo, sessionId});
     });

@@ -220,12 +220,12 @@ export async function deleteRef(gitDir: string, ref: string): Promise<void> {
 export async function deleteRefs(gitDir: string, refs: readonly string[]): Promise<void> {
   if (refs.length === 0) return;
   const input = Buffer.from(refs.map((ref) => `delete ${ref}\n`).join(""));
-  await runGitResult(repositoryArgs(gitDir, ["update-ref", "--stdin"]), {input});
+  await runGit(repositoryArgs(gitDir, ["update-ref", "--stdin"]), {input});
 }
 
 export async function listRefs(gitDir: string, prefix: string): Promise<readonly string[]> {
-  const output = await optionalGit(repositoryArgs(gitDir, ["for-each-ref", "--format=%(refname)", prefix]));
-  return output ? output.split("\n").filter(Boolean) : [];
+  const {stdout} = await runGit(repositoryArgs(gitDir, ["for-each-ref", "--format=%(refname)", prefix]));
+  return stdout.split(/\r?\n/).filter((ref) => ref.startsWith(prefix));
 }
 
 export async function resolveRefTree(gitDir: string, ref: string): Promise<string> {

@@ -5,9 +5,9 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {promisify} from "node:util";
 import type {CreateSessionPayload} from "@supernova/contracts/services/sessions/procedures";
-import {afterEach, describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
-import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {CleanupService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {cleanupTempDirs} from "@tests/support/async";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents} from "@tests/support/test-runtime";
@@ -32,6 +32,7 @@ describe("creating a session with its first turn", () => {
   const tempDirs: string[] = [];
 
   afterEach(async () => {
+    vi.useRealTimers();
     while (runtimes.length > 0) await runtimes.pop()?.unregister();
     cleanupTempDirs(tempDirs);
   });
@@ -97,6 +98,68 @@ describe("creating a session with its first turn", () => {
     expect((await pi.store.find("in-worktree"))?.worktree?.path).toBe(worktreePath);
     // Shown while the worktree is set up, cleared before the first turn.
     expect(setupSteps).toEqual(["worktree", null]);
+  });
+
+  it("preserves an archived fork's checkout, then removes the dirty worktree and local branch with the last chat", async () => {
+    const {createSession, pi} = await setup();
+    const projectPath = await createRepo(tempDirs);
+    const id = "shared-checkout";
+    await createSession({id, projectPath, workspace: {baseRef: "main", mode: "worktree"}});
+    await pi.appendConversation(id);
+    const turnId = String((await pi.chat.current(id)).entries.items[0]!.id);
+    const fork = await pi.sessions.fork({sessionId: id, turnId});
+    const worktree = fork.worktree!;
+    await pi.operations.archive({sessionId: fork.id, projectPath});
+    expect((await pi.operations.delete(id, false, true)).warning).toContain("another chat");
+    expect(existsSync(worktree.path)).toBe(true);
+    await writeFile(join(worktree.path, "dirty.txt"), "uncommitted");
+    expect(await pi.operations.delete(fork.id, true, true)).toEqual({});
+    expect(existsSync(worktree.path)).toBe(false);
+    expect((await exec("git", ["branch", "--list", worktree.branch], {cwd: projectPath})).stdout).toBe("");
+    expect(existsSync(join(projectPath, "a.txt"))).toBe(true);
+  });
+
+  it("automatic deletion removes an opted-in worktree with ignored files and an unpushed commit", async () => {
+    const {createSession, pi} = await setup();
+    const projectPath = await createRepo(tempDirs);
+    const id = "automatic";
+    await createSession({id, projectPath, workspace: {baseRef: "main", mode: "worktree"}});
+    const worktree = (await pi.store.find(id))!.worktree!;
+    const cwd = worktree.path;
+    await writeFile(join(cwd, ".gitignore"), "ignored.txt\n");
+    await writeFile(join(cwd, "ignored.txt"), "local");
+    await exec("git", ["add", ".gitignore"], {cwd, env: gitEnv});
+    await exec("git", ["commit", "-m", "unpublished"], {cwd, env: gitEnv});
+    await pi.operations.archive({sessionId: id, projectPath});
+    vi.setSystemTime(Date.now() + 8 * 86_400_000);
+    const cleanup = await pi.server.client.get(CleanupService, {}, BACKGROUND_CONTEXT);
+    try {
+      const impact = await cleanup.preview(
+        {revision: 0, policy: {autoArchiveAfterDays: null, autoDeleteAfterDays: 7, autoDeleteFrom: "archived", autoDeleteWorktrees: true}},
+        BACKGROUND_CONTEXT
+      );
+      expect(impact).toMatchObject({worktrees: 1, deletions: 1, destructive: true});
+      expect(existsSync(cwd)).toBe(true);
+      await cleanup.confirm({token: impact.token}, BACKGROUND_CONTEXT);
+    } finally {
+      cleanup.release();
+    }
+    expect(await pi.store.find(id)).toBeUndefined();
+    expect(existsSync(cwd)).toBe(false);
+    expect((await exec("git", ["branch", "--list", worktree.branch], {cwd: projectPath})).stdout).toBe("");
+  });
+
+  it("deletes the chat but not a checkout that switched branches", async () => {
+    const {createSession, pi} = await setup();
+    const projectPath = await createRepo(tempDirs);
+    const id = "switched";
+    await createSession({id, projectPath, workspace: {baseRef: "main", mode: "worktree"}});
+    const worktree = (await pi.store.find(id))!.worktree!;
+    await exec("git", ["switch", "-c", "personal"], {cwd: worktree.path});
+    expect((await pi.operations.delete(id, false, true)).warning).toBeDefined();
+    expect(await pi.store.find(id)).toBeUndefined();
+    expect(existsSync(worktree.path)).toBe(true);
+    expect((await exec("git", ["branch", "--list", worktree.branch], {cwd: projectPath})).stdout).toContain(worktree.branch);
   });
 
   it("removes the worktree and its branch again when the first turn cannot start", async () => {

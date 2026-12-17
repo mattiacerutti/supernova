@@ -57,6 +57,7 @@ type Moved = {readonly kind: "migrated"; readonly count: number} | {readonly kin
 const CompletedDoc = defineDocument("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
 const MigrationsData = local("supernova.data.migrations", {version: 1, params: {}, members: {}});
 const USER_DATA = "user-data";
+const CATALOG_COPIED = "user-data-catalog";
 
 /** Reads, then optionally changes, the completed migrations, on a host of `store` of its own. */
 async function withCompleted<T>(store: ChordStore, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
@@ -297,8 +298,8 @@ export async function migrateUserData(input: {readonly root: string; readonly se
   const dryRun = input.dryRun ?? false;
   const oldRoot = join(root, OLD_FOLDER);
   if (!existsSync(oldRoot)) return undefined;
-  const finished = await withCompleted(serverStore, async (completed) => completed[USER_DATA] !== undefined);
-  if (finished && !dryRun) return undefined;
+  const completed = await withCompleted(serverStore, async (markers) => ({finished: markers[USER_DATA] !== undefined, catalog: markers[CATALOG_COPIED] !== undefined}));
+  if (completed.finished && !dryRun) return undefined;
 
   const work = dryRun ? await mkdtemp(join(tmpdir(), "supernova-migrate-dry-run-")) : root;
   try {
@@ -313,6 +314,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
     // The server's tables: a dry run writes them into a scratch store, the real one into the root's.
     const store = dryRun ? await openHostStore(join(work, "server"), context) : serverStore;
     let catalog: Moved = {kind: "absent"};
+    const deleted = new Set<string>();
     let credentials: Moved = {kind: "absent"};
     try {
       const catalogPath = join(oldRoot, "sessions", "catalog.sqlite");
@@ -321,7 +323,13 @@ export async function migrateUserData(input: {readonly root: string; readonly se
         copySqlite(catalogPath, join(work, ".catalog", "catalog.sqlite"));
         const rows = readOldCatalog(join(work, ".catalog", "catalog.sqlite"));
         rmSync(join(work, ".catalog"), {recursive: true, force: true});
-        const moved = await moveRows(store, SessionsData.name, SessionRows, rows, (row) => row.id);
+        // A failed conversion retries from the backup. The live catalog can now be empty because the user deleted every chat.
+        const moved = completed.catalog && !dryRun ? "done" : await moveRows(store, SessionsData.name, SessionRows, rows, (row) => row.id);
+        if (moved === "done") {
+          const live = await withTable(store, SessionsData.name, SessionRows, async (table) => new Set((await rowsOf(table, SessionRows)).map((row) => row.id)));
+          for (const row of rows) if (!live.has(row.id)) deleted.add(row.id);
+        }
+        if (!dryRun && !completed.catalog) await withCompleted(serverStore, (_markers, mark) => mark(CATALOG_COPIED));
         catalog = moved === "done" ? {kind: "done"} : {kind: "migrated", count: rows.length};
       }
       const authPath = join(oldRoot, "auth.json");
@@ -358,6 +366,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
     let documents = 0;
     mkdirSync(join(work, "sessions"), {recursive: true, mode: 0o700});
     for (const id of sessionIds(oldRoot)) {
+      if (deleted.has(id)) continue;
       try {
         const result = await migrateSession(oldRoot, work, id, dryRun);
         if (result === "done") {

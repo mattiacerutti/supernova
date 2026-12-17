@@ -155,16 +155,18 @@ export class FileCheckpointStore implements CheckpointStore {
   }
 
   public async deleteSession(input: {readonly projectRoot: string; readonly sessionId: string}): Promise<void> {
-    try {
-      const projectRoot = await canonicalProjectRoot(input.projectRoot);
+    // A user can remove a checkout before deleting its chat. Its recorded path still identifies the shadow store.
+    const projectRoot = await realpath(resolve(input.projectRoot)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return resolve(input.projectRoot);
+    });
+    await this.projectLocks.withLock(projectRoot, async () => {
       const projectStorage = projectStorageRoot(this.storageRoot, projectRoot);
       const repositoriesRoot = join(projectStorage, "repositories");
       await deleteSessionRefs(repositoriesRoot, input.sessionId);
       await rm(join(projectStorage, "manifests", digest(input.sessionId)), {force: true, recursive: true});
-      await collectShadowGarbage(repositoriesRoot);
-    } catch {
-      return;
-    }
+      await collectShadowGarbage(repositoriesRoot).catch(() => undefined);
+    });
   }
 
   private async captureProject(projectRoot: string, input: {readonly checkpointId: string; readonly sessionId: string}): Promise<void> {

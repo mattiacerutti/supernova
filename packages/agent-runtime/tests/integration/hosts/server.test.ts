@@ -389,6 +389,7 @@ describe("the server host over the wire", () => {
       const other = await server.connectClient();
       const otherWorkspace = await get(WorkspaceService, {}, other.host as typeof server.client);
 
+      await pi.operations.create({id: "s", projectPath: pi.defaultProjectRoot});
       expect(await workspace.openTerminal({cols: 80, cwd: pi.defaultProjectRoot, id: "wire-terminal", rows: 24, sessionId: "s"}, context)).toMatchObject({
         id: "wire-terminal",
         number: 1,
@@ -411,6 +412,7 @@ describe("the server host over the wire", () => {
     it("refuses a byte channel for a closed terminal and closes the open one", async () => {
       const {get, pi, server} = await connect();
       const workspace = await get(WorkspaceService, {});
+      await pi.operations.create({id: "s", projectPath: pi.defaultProjectRoot});
       await workspace.openTerminal({cols: 80, cwd: pi.defaultProjectRoot, id: "closing", rows: 24, sessionId: "s"}, context);
       const terminal = await get(TerminalService, {terminalId: "closing"});
       const viewer = new TestViewer();

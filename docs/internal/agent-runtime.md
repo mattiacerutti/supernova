@@ -20,15 +20,15 @@ Every feature is a facet that serves objects; objects reach each other with `sel
 
 Paths, names, and subfolders follow [Structure](../../AGENTS.md#structure-is-how-the-code-is-read). Also don't name a folder for a library (`durable/`).
 
-| Feature      | Owns                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `sessions`   | The session list, a session's record and lifecycle (create, fork, archive), its status, its worktree       |
-| `chat`       | The conversation in a session: the Durable engine, the prompt, instructions and skills, checkpoints, tools |
-| `providers`  | Models and providers: the model runtime, `models.json`, the pi.dev catalog, credentials, sign-ins          |
-| `settings`   | `settings.json`, read live, and what Settings shows                                                        |
-| `workspace`  | A project's files, Git changes and diffs, terminals                                                        |
-| `folders`    | Choosing and creating a folder to open, and file search for the composer                                   |
-| `extensions` | Pi extensions and packages, until Chord plugins replace them                                               |
+| Feature      | Owns                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions`   | The session list, a session's record and lifecycle (create, fork, archive, restore, delete), cleanup policy, status and worktrees |
+| `chat`       | The conversation in a session: the Durable engine, the prompt, instructions and skills, checkpoints, tools                        |
+| `providers`  | Models and providers: the model runtime, `models.json`, the pi.dev catalog, credentials, sign-ins                                 |
+| `settings`   | `settings.json`, read live, and what Settings shows                                                                               |
+| `workspace`  | A project's files, Git changes and diffs, terminals                                                                               |
+| `folders`    | Choosing and creating a folder to open, and file search for the composer                                                          |
+| `extensions` | Pi extensions and packages, until Chord plugins replace them                                                                      |
 
 ## Natives
 
@@ -78,7 +78,7 @@ A terminal's output is bytes a slow client must be able to skip, so it bypasses 
 
 A feature's `facet.ts` serves its `Data` and `State` objects and its remote services. Remote members use `method` and `action` from `lib/chord/methods` and `forbidden` from `lib/chord/principals`, and stay thin: state that must survive belongs in a class, not a remote object or a closure. Keep method bodies direct, with no higher-order wrappers around a mutation.
 
-A session host acts as a `worker` principal naming its session and start generation; the server checks the generation before accepting its reports. Accepted creation, forks, and archives are server-owned: `SessionsService` calls `SessionOperations` without the caller's abort signal, so a browser's cancellation never reaches them.
+A session host acts as a `worker` principal naming its session and start generation; the server checks the generation before accepting its reports. Accepted lifecycle operations and confirmed cleanup are server-owned: `SessionsService` and `CleanupService` call `SessionOperations` without the caller's abort signal, so a browser's cancellation never reaches them.
 
 Built-in features ship and update with the app; nothing reloads or removes them while the server runs. Revisit when a built-in feature must switch on and off live; don't add plugin machinery in anticipation.
 

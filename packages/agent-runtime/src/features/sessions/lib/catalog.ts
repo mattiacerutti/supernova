@@ -1,11 +1,11 @@
 import type {RowOf, Table, TableOf} from "@earendil-works/chord";
-import {bool, defineTable, json, opt, query, str} from "@earendil-works/chord";
+import {bool, defineTable, evolveTable, json, opt, query, str} from "@earendil-works/chord";
 import {SessionWorktree} from "@supernova/contracts/services/sessions/schemas";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
 import {resolveProjectPath} from "@supernova/agent-runtime/lib/project-path";
 
 // `Sessions` is the only writer.
-export const SessionRows = defineTable("catalog", {
+const OriginalRows = defineTable("catalog", {
   version: 1,
   columns: {
     id: str(),
@@ -23,6 +23,9 @@ export const SessionRows = defineTable("catalog", {
   indexes: {recent: ["updatedAt"]},
 });
 
+/** Old archives have no disposition. They lost checkpoints and may point to reused worktree paths. */
+export const SessionRows = evolveTable(OriginalRows, (table) => table.add("disposition", opt(str())).add("worktreeIdentity", opt(str())));
+
 export type SessionTable = TableOf<typeof SessionRows>;
 export type SessionRow = SessionTable extends Table<infer C, readonly string[]> ? RowOf<C> : never;
 
@@ -36,6 +39,8 @@ export const CATALOG_WINDOW = 100_000;
 export function toRow(record: SessionRecord): SessionRow {
   return {
     id: record.id,
+    ...(record.disposition ? {disposition: record.disposition} : {}),
+    ...(record.worktreeIdentity ? {worktreeIdentity: record.worktreeIdentity} : {}),
     projectPath: resolveProjectPath(record.projectPath),
     ...(record.worktree ? {worktree: record.worktree} : {}),
     ...(record.title !== undefined ? {title: record.title} : {}),
@@ -50,6 +55,8 @@ export function toRow(record: SessionRecord): SessionRow {
 export function toRecord(row: SessionRow): SessionRecord {
   return {
     id: row.id,
+    ...(row.disposition === "archive" || row.disposition === "deleting" ? {disposition: row.disposition} : {}),
+    ...(row.worktreeIdentity ? {worktreeIdentity: row.worktreeIdentity} : {}),
     projectPath: row.projectPath,
     ...(row.worktree ? {worktree: row.worktree} : {}),
     ...(row.title !== undefined ? {title: row.title} : {}),

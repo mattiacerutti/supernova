@@ -6,6 +6,7 @@ import type {AgentState, CompactionResult, Conversation, ConversationId, EntryId
 import {AgentDoc, ConversationBusy, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
+import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
 import type {ForkSeed} from "@supernova/contracts/services/chat/procedures";
 import {CheckpointConflictError, CheckpointInheritedError, CheckpointUncapturedError} from "@supernova/contracts/services/chat/procedures";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
@@ -193,7 +194,7 @@ export class SessionFile {
 
   public async isRunning(context: Context): Promise<boolean> {
     const view = await getConversationView(this.harness, (await getState(this.harness, context)).conversation, context);
-    return view.docs["pi.live"]?.run !== undefined;
+    return sessionActivityOf(view.docs["pi.live"] ?? {}) !== "idle";
   }
 
   /**

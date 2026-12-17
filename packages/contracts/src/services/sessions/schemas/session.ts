@@ -7,6 +7,7 @@ export const SessionSummaryFields = {
   title: str(),
   updatedAt: str(),
   worktree: opt(SessionWorktree),
+  sharedWorktree: opt(bool()),
   pinned: bool(),
 };
 

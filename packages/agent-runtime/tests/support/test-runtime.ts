@@ -222,6 +222,9 @@ export async function createPiTestRuntime(input?: {
 
   // The operations as the server runs them, without a browser's call.
   const operations = {
+    delete: (sessionId: string, archived = false, removeWorktree = false) => sessionOperations.delete({sessionId, archived, removeWorktree}, ctx),
+    restore: (sessionId: string) => sessionOperations.restore({sessionId}, ctx),
+    maintain: () => sessionOperations.maintain(ctx),
     create: (payload: CreateSessionPayload) => sessionOperations.create(payload, ctx),
     archive: (payload: ArchiveSessionPayload) => sessionOperations.archive(payload, ctx),
   };

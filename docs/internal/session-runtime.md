@@ -53,10 +53,11 @@ These stores are user data across releases. Migrate in place; never require dele
 
 ## Observation and publication
 
-A browser tab holds three kinds of object:
+A browser tab holds these session objects:
 
-- `SessionsService {clientId}`: the tab's sessions. Its `view` holds a window per sidebar project the tab shows, and the record of the session the tab has open (`open`), whether or not a window has it. Its methods are the operations on any session (create, fork, rename, pin, archive) and a one-shot, paged title search. The view re-reads its windows and its open record after each catalog write.
+- `SessionsService {clientId}`: the tab's sessions. Its `view` holds a window per sidebar project the tab shows, and the record of the session the tab has open (`open`), whether or not a window has it. Its methods are the operations on any session (create, fork, rename, pin, archive, restore, delete), paged title search and the archive browser. The view re-reads its windows and its open record after each catalog write.
 - `SessionStatusService {}`: what every live session is doing, and its notices. Session hosts report into it, as their worker principal: activity, notices, entry commits, and a generated title. The catalog records the latest reported entry commit or settlement, not streaming partials; a crash before the report lands can leave it behind. For sidebar windows only, a running chat sorts at its durable user entry's time. Merge running rows at that time with the indexed idle rows before limiting the window; search and visit markers use the catalog time directly. It is the one channel a session host tells the server about its session.
+- `CleanupService {}`: the server's cleanup policy and last warnings. The policy lives in the server's Chord store. Only a current preview token can commit a change. The server rechecks candidates before acting, including on startup when a closed session can have interrupted work.
 - `ChatService {sessionId}`, served by the session's own host: its conversation and commands.
 
 A route change must never redirect an already-issued command to another session.
@@ -107,7 +108,8 @@ Similarly, background compaction needs a timeline design before enabling it. Kee
 - **User abort:** end the run through its normal settlement path, retaining what was produced.
 - **Browser disconnect:** release that connection's holds only. Reestablish subscriptions and refresh stale query data on reconnect.
 - **Server shutdown or crash:** close storage without converting work into user cancellation. On reopening, let the engine resume from committed state and decide replay safety; non-replay-safe tools must not be blindly rerun.
-- **Archival:** mark the catalog record archived before cleanup so new session hosts are refused, including automatic retries from existing references after host release. This is not equivalent to closing storage for shutdown.
+- **Archival:** block admissions, verify idle execution, mark the catalog record archived, then close terminals and release the host. Read archived history with a read-only Durable harness, without starting extensions or resuming tasks. Old archives lack a restorable disposition and must never be treated as new archives.
+- **Deletion:** persist the deleting disposition before cleanup so a crash leaves a retryable record, never a reopenable partial chat. Retry session-owned data only, not destructive Git operations. A failed import must not resurrect a session deleted between attempts.
 - **Extension reload:** replace future behavior in place; running calls finish on the code they took.
 
 Notices report problems that did not reject a command. Distinguish session work failures from extension compatibility warnings, and retain enough context to attribute them correctly. Starting another run must not erase a notice raised during startup; switching routes must not discard an unseen session failure. Client presentation belongs in the web guide, not in the engine lifecycle.

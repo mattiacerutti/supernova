@@ -104,7 +104,7 @@ Navigation and compaction reject while that session has active work. Capture and
 
 That lock is process-local and project-scoped. It does not exclude external edits, tool writes from other sessions, another server, or overlapping project roots. Do not infer workspace-wide isolation from checkpoint serialization.
 
-Archival stops work and releases the runtime before deleting session-owned checkpoint refs and manifests; it archives rather than deletes the conversation file. Ordinary shutdown closes storage without aborting work, allowing recovery when the session next opens. Cleanup is best-effort and must never remove another session's refs or shared shadow repositories.
+Archival releases the idle runtime but retains checkpoint refs and manifests. Permanent deletion releases the runtime before removing the session's refs and manifests. A failed cleanup stays retryable; Git garbage collection is best-effort. Never remove another session's refs or shared shadow repositories. Ordinary shutdown closes storage without aborting work, allowing recovery when the session next opens.
 
 Retained refs protect checkpoint trees. App-owned Git maintenance must leave a grace period for objects created before their capture refs are published; do not let global user configuration shorten that safety window. Maintenance failures may increase storage use but must not erase retained history. There is no configurable storage budget or automatic removal of repositories orphaned by identity changes.
 

@@ -3,6 +3,10 @@ import type {Errors} from "@supernova/contracts/lib/errors";
 import {json, serverHost} from "@supernova/contracts/lib/protocol";
 import type {
   ArchiveSessionResult,
+  CleanupPreview,
+  CleanupState,
+  DeleteSessionResult,
+  ListArchivesResult,
   ListComposerSuggestionsResult,
   ListModelsResult,
   SearchSessionsResult,
@@ -13,6 +17,12 @@ import type {
 import {ArchiveSessionError, CreateSessionError, ForkSessionError, RenameSessionError} from "@supernova/contracts/services/sessions/procedures";
 import {
   ArchiveSessionPayload,
+  CleanupChange,
+  ConfirmCleanup,
+  DeleteSessionPayload,
+  ListArchivesPayload,
+  ReadArchivePayload,
+  SessionIdPayload,
   CreateSessionPayload,
   ForkSessionPayload,
   HideProjectPayload,
@@ -26,6 +36,7 @@ import {
   SessionReport,
   ShowProjectPayload,
 } from "@supernova/contracts/services/sessions/procedures";
+import type {ChatEntries} from "@supernova/contracts/services/chat/schemas";
 import type {SessionSummary} from "@supernova/contracts/services/sessions/schemas";
 
 export type ListedSession = SessionSummary & {readonly projectPath: string};
@@ -39,13 +50,15 @@ export interface ProjectWindow {
 }
 
 export interface SessionsView {
+  readonly archivedCount?: number;
   readonly projects: Readonly<Record<string, ProjectWindow>>;
   readonly open: ListedSession | null;
+  readonly closed?: {readonly sessionId: string; readonly projectPath: string; readonly deleted: boolean};
 }
 
 /** Every browser shares the owner principal, so `clientId` keeps one tab's view from another's. */
 export const SessionsService = remote("supernova.service.sessions", {
-  version: 7,
+  version: 8,
   params: {clientId: str()},
   hostAddress: serverHost,
   state: {view: json<SessionsView>()},
@@ -60,9 +73,24 @@ export const SessionsService = remote("supernova.service.sessions", {
     rename: method(RenameSessionPayload, nul()),
     pin: method(PinSessionPayload, nul()),
     archive: method(ArchiveSessionPayload, json<ArchiveSessionResult>()),
+    restore: method(SessionIdPayload, nul()),
+    delete: method(DeleteSessionPayload, json<DeleteSessionResult>()),
+    listArchives: method(ListArchivesPayload, json<ListArchivesResult>()),
+    readArchive: method(ReadArchivePayload, json<ChatEntries>()),
     search: method(SearchSessionsPayload, json<SearchSessionsResult>()),
     listModels: method(ListModelsPayload, json<ListModelsResult>()),
     listComposerSuggestions: method(ListComposerSuggestionsPayload, json<ListComposerSuggestionsResult>()),
+  },
+});
+
+export const CleanupService = remote("supernova.service.cleanup", {
+  version: 1,
+  params: {},
+  hostAddress: serverHost,
+  state: {settings: json<CleanupState>()},
+  methods: {
+    preview: method(CleanupChange, json<CleanupPreview>()),
+    confirm: method(ConfirmCleanup, nul()),
   },
 });
 

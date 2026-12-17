@@ -82,6 +82,23 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
     return {items: window.items, hasMore: window.hasMore};
   }
 
+  it("pages archives by time and id across all projects, excluding legacy and pending deletion", async () => {
+    const archivedAt = "2026-03-01T00:00:00.000Z";
+    const sessionsWithArchive = await sessionsWith([
+      record({id: "a", title: "One", archivedAt, disposition: "archive"}),
+      record({id: "b", title: "Another one", projectPath: "/another", archivedAt, disposition: "archive"}),
+      record({id: "c", title: "Newer", archivedAt: "2026-04-01T00:00:00.000Z", disposition: "archive"}),
+      record({id: "d", archivedAt}),
+      record({id: "e", archivedAt, disposition: "deleting"}),
+      record({id: "f"}),
+    ]);
+    const {sessions} = sessionsWithArchive;
+    const first = sessions.listArchives({limit: 2, text: ""});
+    expect(first.sessions.map((row) => row.id)).toEqual(["c", "b"]);
+    expect(sessions.listArchives({limit: 2, text: "", cursor: first.nextCursor!}).sessions.map((row) => row.id)).toEqual(["a"]);
+    expect(sessions.listArchives({limit: 10, text: "ONE", projectPath: workspace}).sessions.map((row) => row.id)).toEqual(["a"]);
+  });
+
   it("lists a project's first sessions, pinned first, then newest, and says whether more follow", async () => {
     const {sessions} = await sessionsWith([
       record({id: "older", title: "Older", updatedAt: "2026-01-01T00:00:00.000Z"}),

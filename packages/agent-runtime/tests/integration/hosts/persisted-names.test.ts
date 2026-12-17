@@ -3,6 +3,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {afterEach, describe, expect, it} from "vitest";
+import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
+import {CleanupService} from "@supernova/contracts/services/sessions/services";
 import {oldFolder} from "@tests/support/old-layout";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference} from "@tests/support/test-runtime";
@@ -47,9 +49,16 @@ describe("persisted names", () => {
     await pi.sendMessage({message: "Hi", modelReference: selectedModelReference, sessionId: info.id, captureCheckpoints: false});
     await pi.chat.stop(info.id);
 
+    const cleanup = await pi.server.client.get(CleanupService, {}, context);
+    const {token} = await cleanup.preview(
+      {revision: 0, policy: {autoArchiveAfterDays: 30, autoDeleteAfterDays: null, autoDeleteFrom: "archived", autoDeleteWorktrees: false}},
+      context
+    );
+    await cleanup.confirm({token}, context);
+    cleanup.release();
     expect(persistedNames(join(root, "server", "store.sqlite"))).toEqual({
       tables: ["supernova.data.providers:credentials", "supernova.data.providers:model-catalogs", "supernova.data.sessions:catalog"],
-      documents: ["supernova.data.installation id", "supernova.data.migrations completed"],
+      documents: ["supernova.data.chat-cleanup cleanup", "supernova.data.installation id", "supernova.data.migrations completed"],
     });
     expect(persistedNames(join(root, "sessions", info.id, "store.sqlite"))).toEqual({
       tables: [
