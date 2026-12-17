@@ -47,4 +47,12 @@ One server owns one data root: `SUPERNOVA_HOME`, else `~/.supernova` (`bun run d
 
 Everything Supernova writes lives in Chord stores, one per host; everything the user edits is a file. A store is opened before its host and closed after it, by composition; nothing else opens it. Credentials share the server's store, so stores are created private (directories `0700`, files `0600`). The layout before stores, `<root>/userdata/agent/`, is migrated at first start ([Session runtime](session-runtime.md#the-move-to-stores)).
 
-Execution and recovery guarantees live in [Session runtime](session-runtime.md); workspace snapshot guarantees in [Checkpoint system](checkpoint-system.md).
+## Choosing where a setting belongs
+
+Choose by who owns the change, not by whether it appears on a Settings screen.
+
+- **`settings.json`** is for user-authored runtime configuration, such as model defaults, retries and shell selection. Use it when editing a file is sufficient to apply the change. Allow project overrides only where a project should control the behavior.
+- **The server's Chord store** is for application-managed policy shared across clients, especially when changes require a preview or confirmation. Apply changes through a typed operation owned by the feature. Never let a project file authorize deletion of user data.
+- **Client storage** is for preferences specific to one browser or desktop app, such as appearance or the initial state of a checkbox. A local default must not authorize unattended server work.
+
+Keep one source of truth for each setting. Execution and recovery guarantees live in [Session runtime](session-runtime.md); workspace snapshot guarantees in [Checkpoint system](checkpoint-system.md).
