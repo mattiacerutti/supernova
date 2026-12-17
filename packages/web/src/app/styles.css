@@ -20,6 +20,12 @@
   inherits: false;
 }
 
+/* The native scrollbar shares the viewport mask. Keep its strip inside the timeline's right padding fully opaque. */
+[data-slot="timeline-viewport"] {
+  --scroll-fade-mask: var(--scroll-fade-block), linear-gradient(to left, #000 1rem, transparent 0);
+  mask-composite: add;
+}
+
 @font-face {
   font-family: "Inter";
   font-style: normal;

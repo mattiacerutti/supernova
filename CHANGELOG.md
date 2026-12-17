@@ -20,6 +20,8 @@ All notable changes to Supernova are documented in this file.
 
 ### Fixed
 
+- Fixed the timeline scrollbar fading along with messages near the top and bottom of the conversation.
+
 ### Removed
 
 ## [0.8.0]
