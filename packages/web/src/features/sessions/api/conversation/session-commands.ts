@@ -2,14 +2,17 @@ import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {ModelReference, SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {ListedSession} from "@supernova/contracts/services/sessions/services";
+import {type ListedSession, SessionsErrors} from "@supernova/contracts/services/sessions/services";
 import {historyOf} from "@/features/sessions/api/chat-history";
+import {useComposerDraftsStore} from "@/features/sessions/stores/composer/composer-drafts-store";
 import {forgetSession} from "@/features/sessions/api/sessions-sync";
 import {readSessionView} from "@/features/sessions/hooks/use-session";
 import {sessionStatus, sessionView} from "@/features/sessions/lib/session-view";
 import type {SessionOptimism} from "@/features/sessions/stores/session-optimism-store";
 import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
 import {showToast} from "@/lib/toast";
+import {failureOf} from "@supernova/contracts/lib/errors";
+import {ChatErrors, ChatService} from "@supernova/contracts/services/chat/services";
 import type {ChatOwner, RuntimeClient} from "@/runtime/client";
 import {currentValue, follow} from "@/runtime/references";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
@@ -25,7 +28,7 @@ interface StartSessionInput extends SendMessageInput {
   readonly workspace: SessionWorkspaceSelection;
 }
 
-type StartSessionOutcome = {readonly status: "started"} | {readonly status: "failed"; readonly message: string};
+type StartSessionOutcome = {readonly status: "started"} | {readonly status: "cancelled"} | {readonly status: "failed"; readonly message: string};
 
 type TurnNavigation = ({readonly action: "redo" | "undo"} | {readonly action: "revert"; readonly turnId: string}) & {readonly lastTurnId: string | null};
 
@@ -56,7 +59,8 @@ function emptyConversation(sessionId: string): ChatDocument {
 }
 
 function isRunning(runtime: RuntimeClient, sessionId: string): boolean {
-  return currentValue(runtime.status.statuses)?.sessions[sessionId]?.activity === "running";
+  const activity = currentValue(runtime.status.statuses)?.sessions[sessionId]?.activity;
+  return activity === "running" || activity === "compacting";
 }
 
 function whenNotRunning(runtime: RuntimeClient, sessionId: string, run: () => void): void {
@@ -117,14 +121,23 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
   });
 
   return {
-    sendMessage(input: SendMessageInput): void {
+    sendMessage(input: SendMessageInput): boolean {
       const {sessionId} = input;
-      if (status(sessionId) !== "idle") return;
+      if (status(sessionId) !== "idle") return false;
       begin(sessionId, {message: pendingMessage(input)});
-      void chat(sessionId)
+      // Leaving the page releases its reference, not the send waiting for placement.
+      const held = runtime.host.hold(ChatService, {sessionId}, context);
+      void held
         .sendMessage(outgoingMessage(input), context)
-        .catch((cause: unknown) => fail(sessionId, cause, "Failed to send message."))
-        .finally(() => patch(sessionId, {message: undefined}));
+        .catch((cause: unknown) => {
+          useComposerDraftsStore.getState().returnUnsent(sessionId, input.contentParts);
+          if (!failureOf(cause, ChatErrors.sendMessage)) showToast("Unable to send message", errorMessage(cause, "Failed to send message."), {sessionId, type: "error"});
+        })
+        .finally(() => {
+          held.release();
+          patch(sessionId, {message: undefined});
+        });
+      return true;
     },
 
     async startSession(input: StartSessionInput): Promise<StartSessionOutcome> {
@@ -132,25 +145,25 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
       const started = emptySession(projectPath, sessionId);
       historyOf(runtime, sessionId).seed(started.document);
       // The runtime reports worktree creation only once it has started.
-      begin(sessionId, {created: started.record, message: pendingMessage(input), setupStep: workspace.mode === "worktree" ? "worktree" : undefined});
+      begin(sessionId, {created: started.record, message: pendingMessage(input), creatingWorkspace: workspace});
       try {
         await runtime.sessions.create({id: sessionId, message: outgoingMessage(input), projectPath, workspace}, context);
-        patch(sessionId, {setupStep: undefined});
+        patch(sessionId, {creatingWorkspace: undefined});
         whenHasTurn(runtime, sessionId, () => patch(sessionId, {message: undefined}));
         return {status: "started"};
       } catch (cause) {
         forgetSession(runtime, sessionId);
+        if (failureOf(cause, SessionsErrors.create) === "SendCancelledError") return {status: "cancelled"};
         return {status: "failed", message: errorMessage(cause, "Failed to start the session.")};
       }
     },
 
     abortSession(sessionId: string): void {
-      if (status(sessionId) !== "streaming") return;
+      const current = status(sessionId);
+      if (current !== "streaming" && current !== "compacting") return;
       patch(sessionId, {stopping: true});
       const settle = () => patch(sessionId, {stopping: undefined});
-      void chat(sessionId)
-        .abort(context)
-        .then(() => whenNotRunning(runtime, sessionId, settle), settle);
+      void runtime.sessions.abort({sessionId}, context).then(() => whenNotRunning(runtime, sessionId, settle), settle);
     },
 
     compactSession(input: {readonly sessionId: string; readonly modelReference: ModelReference}): void {
@@ -204,9 +217,7 @@ export function useSessionCommands(options: UseSessionCommandsOptions) {
 
   return {
     startSession: (input: Omit<StartSessionInput, "sessionId">): Promise<StartSessionOutcome> => actions.startSession({...input, sessionId}),
-    sendMessage: (contentParts: readonly UserMessageContentPart[]): void => {
-      if (modelReference) actions.sendMessage({contentParts, modelReference, sessionId});
-    },
+    sendMessage: (contentParts: readonly UserMessageContentPart[]): boolean => !!modelReference && actions.sendMessage({contentParts, modelReference, sessionId}),
     stop: (): void => actions.abortSession(sessionId),
     compact: (): void => {
       if (modelReference) actions.compactSession({modelReference, sessionId});

@@ -1,5 +1,6 @@
 import type {AssistantMessage} from "@earendil-works/pi-ai";
 import {afterEach, describe, expect, it} from "vitest";
+import {gate} from "@tests/support/async";
 import {
   assistantTexts,
   createPiTestRuntime,
@@ -57,7 +58,7 @@ describe("turn navigation", () => {
     expect(turnIds(await current())).toEqual(ids);
   });
 
-  it("keeps redo when the model is unavailable and drops it before the replacement answer arrives", async () => {
+  it("keeps redo on rejection and discards it at placement, before the new answer arrives", async () => {
     const {pi, sessionId, send, current} = await setup();
     await pi.appendConversation(sessionId, {requestText: "first"});
     await pi.appendConversation(sessionId, {requestText: "discard me"});
@@ -66,29 +67,27 @@ describe("turn navigation", () => {
       "not available"
     );
     expect(undoneContents(await current())).toHaveLength(1);
-    let start!: () => void;
-    let release!: () => void;
-    const started = new Promise<void>((resolve) => (start = resolve));
-    const resume = new Promise<void>((resolve) => (release = resolve));
+    const started = gate();
+    const resume = gate();
     const prompts: string[] = [];
     pi.faux.setResponses([
       async ({messages}) => {
         prompts.push(JSON.stringify(messages));
-        start();
-        await resume;
+        started.release();
+        await resume.wait;
         return fauxAssistantMessage("new answer");
       },
     ]);
     const pending = send("replacement");
     try {
-      await started;
+      await started.wait;
       await waitUntil(async () => expect(undoneContents(await current())).toEqual([]));
       expect(prompts[0]).toContain("first");
       expect(prompts[0]).toContain("replacement");
       expect(prompts[0]).not.toContain("discard me");
       await expect(pi.chat.undo({sessionId})).rejects.toThrow("Session already has active work.");
     } finally {
-      release();
+      resume.release();
       await pending;
     }
     await expect(pi.chat.redo({sessionId})).rejects.toThrow("No turn is available to redo.");

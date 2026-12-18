@@ -1,6 +1,5 @@
-import type {ConversationId, EntryRecord, JsonObject, Tx} from "@earendil-works/pi-durable";
+import type {ConversationId, JsonObject, Tx} from "@earendil-works/pi-durable";
 import {defineDoc, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
-import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 
 export type SessionState = {
   conversation: ConversationId;
@@ -36,21 +35,4 @@ export async function initializeSession(tx: Tx, sessionId: string): Promise<void
     },
   });
   await tx.doc(doc);
-}
-
-export interface TurnPosition {
-  readonly turnId: string;
-  readonly endId: number;
-}
-
-export function turnPositions(history: readonly EntryRecord[]): TurnPosition[] {
-  const positions: TurnPosition[] = [];
-  for (const [index, entry] of history.entries()) {
-    if (entry.kind !== USER_ENTRY_KIND) continue;
-    const previousId = history[index - 1]?.id;
-    const last = positions.at(-1);
-    if (last && previousId !== undefined) positions[positions.length - 1] = {...last, endId: previousId};
-    positions.push({turnId: String(entry.id), endId: history.at(-1)?.id ?? entry.id});
-  }
-  return positions;
 }

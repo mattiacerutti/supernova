@@ -5,11 +5,11 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {promisify} from "node:util";
 import type {CreateSessionPayload} from "@supernova/contracts/services/sessions/procedures";
-import {afterEach, describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
-import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
-import {cleanupTempDirs} from "@tests/support/async";
+import {cleanupTempDirs, gate} from "@tests/support/async";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents} from "@tests/support/test-runtime";
 
 const firstMessage = {contentParts: [{text: "Hi", type: "text" as const}], modelReference: selectedModelReference};
@@ -112,6 +112,58 @@ describe("creating a session with its first turn", () => {
     const {stdout} = await exec("git", ["worktree", "list", "--porcelain"], {cwd: repo, env: gitEnv});
     expect(stdout.split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(1);
     expect((await exec("git", ["branch", "--list", "supernova/*"], {cwd: repo, env: gitEnv})).stdout.trim()).toBe("");
+  });
+
+  it("Stop immediately after create rolls back the worktree without starting the first turn", async () => {
+    const {pi} = await setup();
+    const projectPath = await createRepo(tempDirs);
+    const id = "cancel-worktree";
+    const pending = pi.sessions.create({id, message: firstMessage, projectPath, workspace: {mode: "worktree", baseRef: "main"}});
+    await Promise.all([expect(pending).rejects.toMatchObject({code: "SendCancelledError"}), pi.sessions.abort({sessionId: id})]);
+    expect(await pi.store.find(id)).toBeUndefined();
+    expect(pi.faux.state.callCount).toBe(0);
+    const {stdout} = await exec("git", ["worktree", "list", "--porcelain"], {cwd: projectPath, env: gitEnv});
+    expect(stdout.match(/^worktree /gm)).toHaveLength(1);
+    expect((await exec("git", ["branch", "--list", "supernova/*"], {cwd: projectPath, env: gitEnv})).stdout.trim()).toBe("");
+  });
+
+  it.each(["setup", "preparation"])("Stop from another tab during first-message %s rolls the empty session back", async (stage) => {
+    const {pi} = await setup();
+    const id = "cancel-start";
+    const sessions = await pi.server.client.get(SessionsService, {clientId: "cancel"}, BACKGROUND_CONTEXT);
+    const started = gate();
+    const hold = gate();
+    const pause = async () => {
+      started.release();
+      await hold.wait;
+    };
+    if (stage === "setup") {
+      const load = pi.resources.load.bind(pi.resources);
+      vi.spyOn(pi.resources, "load").mockImplementationOnce(async (project) => {
+        await pause();
+        return load(project);
+      });
+    } else {
+      const read = pi.resources.listSkills.bind(pi.resources);
+      vi.spyOn(pi.resources, "listSkills").mockImplementationOnce(async (project) => {
+        await pause();
+        return read(project);
+      });
+    }
+    const message = {...firstMessage, contentParts: [{type: "reference" as const, kind: "skill" as const, name: "test", value: "test", id: "test"}]};
+    const pending = expect(sessions.create({id, message, projectPath: pi.defaultProjectRoot}, BACKGROUND_CONTEXT)).rejects.toMatchObject({code: "SendCancelledError"});
+    try {
+      await started.wait;
+      await pi.sessions.abort({sessionId: id});
+      if (stage === "setup") hold.release();
+      await pending;
+      expect(await pi.store.find(id)).toBeUndefined();
+      expect(pi.faux.state.callCount).toBe(0);
+    } finally {
+      hold.release();
+      sessions.release();
+      vi.restoreAllMocks();
+    }
   });
 
   it("creates an empty session when no message is given", async () => {

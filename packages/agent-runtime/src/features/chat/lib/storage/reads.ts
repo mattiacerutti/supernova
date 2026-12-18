@@ -1,12 +1,11 @@
 import type {Context} from "@earendil-works/chord/context";
-import type {Conversation, ConversationId, ConversationView, EntryId, EntryRecord, Harness, ScanOrder} from "@earendil-works/pi-durable";
+import type {Conversation, ConversationId, ConversationView, EntryId, EntryRecord, Harness, ScanOrder, Tx} from "@earendil-works/pi-durable";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 
 const UNOBSERVED = {advance: () => undefined, end: () => undefined};
 
-// Only the session file writes.
 export type HarnessReader = Pick<Harness, "conversation" | "observeConversation" | "observeDoc" | "snapshot" | "snapshotAsOf">;
 
 export async function getState(harness: HarnessReader, context: Context): Promise<SessionState> {
@@ -24,11 +23,6 @@ export async function getConversation(harness: HarnessReader, conversationId: Co
   const conversation = await harness.conversation(conversationId, context);
   if (!conversation) throw new Error(`Conversation ${conversationId} does not exist.`);
   return conversation;
-}
-
-export async function getFirstEntryId(harness: HarnessReader, conversationId: ConversationId, context: Context): Promise<number | undefined> {
-  const page = await (await getConversation(harness, conversationId, context)).entries({order: "ascending"}, 1, undefined, context);
-  return page.items[0]?.id;
 }
 
 export async function getLastEntryId(harness: HarnessReader, conversationId: ConversationId, context: Context): Promise<number | undefined> {
@@ -75,5 +69,17 @@ export async function getLastTurn(harness: HarnessReader, conversationId: Conver
   for await (const entry of readEntries(harness, conversationId, {...(through === undefined ? {} : {through}), order: "descending"}, context)) {
     if (entry.kind === USER_ENTRY_KIND) return entry;
   }
+  return undefined;
+}
+
+/** `getLastTurn` inside a transaction, so admission reads the conversation it commits against. */
+export async function getLastTurnIn(tx: Tx, conversationId: ConversationId): Promise<EntryRecord | undefined> {
+  let cursor;
+  do {
+    const page = await tx.scanEntries({conversationId, order: "descending"}, 256, cursor);
+    const entry = page.items.find((item) => item.kind === USER_ENTRY_KIND);
+    if (entry) return entry;
+    cursor = page.next;
+  } while (cursor !== undefined);
   return undefined;
 }

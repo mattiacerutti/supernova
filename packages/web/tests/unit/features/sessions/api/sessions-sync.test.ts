@@ -8,6 +8,7 @@ import {historyOf} from "@/features/sessions/api/chat-history";
 import {followSession, syncSessions} from "@/features/sessions/api/sessions-sync";
 import {readSessionView} from "@/features/sessions/hooks/use-session";
 import {listedSessions, sessionView} from "@/features/sessions/lib/session-view";
+import {useComposerDraftsStore} from "@/features/sessions/stores/composer/composer-drafts-store";
 import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
 import {sessionToastManager} from "@/lib/toast";
 import type {ChatOwner, RuntimeClient, SessionsOwner} from "@/runtime/client";
@@ -116,7 +117,6 @@ function fakeServices(): FakeServices {
   const view = new Published<SessionsView>({projects: {}, open: null});
   const recordOf = (sessionId: string) => records.get(sessionId) ?? listed(sessionId, "Session", "2026-01-01T00:00:00.000Z");
   const chat = {
-    abort: vi.fn(async () => ok),
     compact: vi.fn(async () => ok),
     loadHistory: vi.fn(async () => page([], null, 0)),
     redo: vi.fn(async () => ok),
@@ -135,6 +135,7 @@ function fakeServices(): FakeServices {
     archive: unused,
     search: unused,
     create: vi.fn(async () => null),
+    abort: vi.fn(async () => ok),
     fork: vi.fn(async () => listed("fork", "Session", "2026-01-01T00:00:00.000Z")),
     listComposerSuggestions: vi.fn(async () => ({items: []})),
     listModels: vi.fn(async () => []),
@@ -153,7 +154,14 @@ function fakeServices(): FakeServices {
         held.push(sessionId);
         host.serve(
           ChatService,
-          (_params, _principal, _admitted, self) => ({document: () => documentOf(sessionId).member(self), ...current(chat), forkSeed: unserved, seed: unserved, reload: unserved}),
+          (_params, _principal, _admitted, self) => ({
+            document: () => documentOf(sessionId).member(self),
+            ...current(chat),
+            abort: unserved,
+            forkSeed: unserved,
+            seed: unserved,
+            reload: unserved,
+          }),
           ownerTick
         );
       }),
@@ -359,19 +367,26 @@ describe("session commands and views", () => {
     expect(live("session-1", document("session-1")).undoneTurns).toEqual([]);
   });
 
-  it("restores undone turns, drops the sent message, and reports the error when the send fails", async () => {
+  it.each(["rejected", "cancelled"])("returns a %s message before the new draft without a timeline error", async (reason) => {
+    const toast = vi.spyOn(sessionToastManager("session-1"), "add").mockReturnValue("send-error");
     const {actions, document, open, services} = setup();
     const initial = undoneLast(twoTurns());
     services.documents.set("session-1", new Published(initial));
     open("session-1");
     await waitUntil(() => expect(document("session-1")).toEqual(initial));
     const undoneTurns = live("session-1", document("session-1")).undoneTurns;
-    services.chat.sendMessage = vi.fn(async () => failure("internal", "Model unavailable"));
+    services.chat.sendMessage = async () => (reason === "cancelled" ? failure("SendCancelledError", "Session was cancelled.") : failure("internal", "Model unavailable"));
 
     actions.sendMessage({contentParts, modelReference: model, sessionId: "session-1"});
     expect(live("session-1", document("session-1"))).toMatchObject({liveMessage: contentParts, undoneTurns: []});
 
-    await waitUntil(() => expect(live("session-1", document("session-1"))).toMatchObject({error: "Model unavailable", liveMessage: undefined, status: "idle", undoneTurns}));
+    useComposerDraftsStore.getState().setDraftEditableContentParts("session-1", [text("While waiting")]);
+    await waitUntil(() => expect(live("session-1", document("session-1"))).toMatchObject({error: null, liveMessage: undefined, status: "idle", undoneTurns}));
+    expect(useComposerDraftsStore.getState().drafts["session-1"]?.editableContentParts).toEqual([...contentParts, text("\n"), text("While waiting")]);
+    if (reason === "cancelled") expect(toast).not.toHaveBeenCalled();
+    else expect(toast).toHaveBeenCalledWith(expect.objectContaining({description: "Model unavailable", type: "error"}));
+    toast.mockRestore();
+    useComposerDraftsStore.getState().clearDraft("session-1");
   });
 
   it("shows the runtime's notices as toasts in their session's queue: one for all extension notices, one per other notice", async () => {
@@ -487,6 +502,24 @@ describe("session commands and views", () => {
     await waitUntil(() => expect(live("new-session")).toMatchObject({liveMessage: undefined, setupStep: null}));
   });
 
+  it("routes Stop to pending creation even after reopening the page", async () => {
+    const {actions, chatOf, services} = setup();
+    let cancel!: () => void;
+    services.sessions.create = () =>
+      new Promise<null>((_, reject) => {
+        cancel = () => reject(new PluginError("SendCancelledError", "Session was cancelled."));
+      });
+    services.sessions.abort = async () => {
+      cancel();
+      return null;
+    };
+    const pending = actions.startSession({contentParts, modelReference: model, projectPath: "/workspace", sessionId: "new-session", workspace: {mode: "local"}});
+    await waitUntil(() => expect(cancel).toBeDefined());
+    sessionActions(services.client, chatOf).abortSession("new-session");
+    await expect(pending).resolves.toEqual({status: "cancelled"});
+    expect(services.held).toEqual([]);
+  });
+
   it("removes every trace of a new session the server could not create", async () => {
     const {actions, document, services} = setup();
     services.sessions.create = vi.fn(async () => failure("CreateSessionError", "Worktree could not be created."));
@@ -502,7 +535,7 @@ describe("session commands and views", () => {
     const {actions, services} = setup();
     await setStatuses(services, {"session-1": entry({activity: "running"})});
 
-    actions.sendMessage({contentParts, modelReference: model, sessionId: "session-1"});
+    expect(actions.sendMessage({contentParts, modelReference: model, sessionId: "session-1"})).toBe(false);
     actions.compactSession({modelReference: model, sessionId: "session-1"});
 
     expect(services.chat.sendMessage).not.toHaveBeenCalled();
@@ -516,7 +549,8 @@ describe("session commands and views", () => {
     actions.abortSession("session-1");
 
     expect(live()).toMatchObject({status: "stopping"});
-    await waitUntil(() => expect(services.chat.abort).toHaveBeenCalledOnce());
+    await waitUntil(() => expect(services.sessions.abort).toHaveBeenCalledOnce());
+    expect(services.held).toEqual([]);
     // The abort answered, but the status still says running: a later status the client has seen proves the stop stays.
     await setStatuses(services, {"session-1": entry({activity: "running"}), other: entry({activity: "running"})});
     expect(live()).toMatchObject({status: "stopping"});

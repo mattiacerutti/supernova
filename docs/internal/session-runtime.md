@@ -55,13 +55,13 @@ These stores are user data across releases. Migrate in place; never require dele
 
 A browser tab holds three kinds of object:
 
-- `SessionsService {clientId}`: the tab's sessions. Its `view` holds a window per sidebar project the tab shows, and the record of the session the tab has open (`open`), whether or not a window has it. Its methods are the operations on any session (create, fork, rename, pin, archive) and a one-shot, paged title search. The view re-reads its windows and its open record after each catalog write.
+- `SessionsService {clientId}`: the tab's sessions. Its `view` holds a window per sidebar project the tab shows, and the record of the session the tab has open (`open`), whether or not a window has it. Its methods are the operations on any session (create, abort, fork, rename, pin, archive) and a one-shot, paged title search. The view re-reads its windows and its open record after each catalog write.
 - `SessionStatusService {}`: what every live session is doing, and its notices. Session hosts report into it, as their worker principal: activity, notices, entry commits, and a generated title. The catalog records the latest reported entry commit or settlement, not streaming partials; a crash before the report lands can leave it behind. For sidebar windows only, a running chat sorts at its durable user entry's time. Merge running rows at that time with the indexed idle rows before limiting the window; search and visit markers use the catalog time directly. It is the one channel a session host tells the server about its session.
 - `ChatService {sessionId}`, served by the session's own host: its conversation and commands.
 
 A route change must never redirect an already-issued command to another session.
 
-The catalog is the one source of a session's record: title, pin, project, worktree. The conversation document never copies it, and no session host keeps it: a rename or pin is a catalog write, which the tab's view follows. Operations on a record return the record (`fork`) or nothing (`rename`, `pin`); only `create` returns a conversation, the first message already in it.
+The catalog is the one source of a session's record: title, pin, project, worktree. The conversation document never copies it, and no session host keeps it: a rename or pin is a catalog write, which the tab's view follows. `create` waits for placement of the first message, if given. Read the conversation from `ChatService`, not the reply.
 
 Status must be available without following every full transcript. A subscription observes feature-owned state; releasing it does not stop work. A later hold begins from the current document. Follow [Agent runtime](agent-runtime.md#state-clients-follow) for state ownership and [Contracts](contracts.md#errors) for wire failures.
 
@@ -78,7 +78,7 @@ Publication must preserve coherence:
 
 ## History and presentation
 
-The document combines the history before and after the undo point, the agent state, and live state. The current conversation ends at the undo point, so Durable's view carries its agent state; the undone turns are on `redoConversation`. Undo, redo and revert move by `supernova.user` entries, including copied turns. A compaction belongs to the preceding turn.
+The document combines the history before and after the undo point, the agent state, and live state. The current conversation ends at the undo point, so Durable's view carries its agent state; the undone turns are on `redoConversation`. [Navigation](../../packages/agent-runtime/src/features/chat/lib/navigation/turns.ts) moves by `supernova.user` entries, including copied turns. A compaction belongs to the preceding turn. Fork creation and the position change commit together.
 
 Keep the replicated history bounded around the undo point, preserving whole turns. Repeated undo/revert must not grow it without bound.
 
@@ -94,7 +94,7 @@ Keep server truth separate from pending client intent; apply optimism in one sha
 
 ## Admission, settlement, and engine capabilities
 
-Sending resolves when the engine has placed the input, not when the run finishes. Work and any later failures belong to the session after that point. Settlement must catch runs completed while nothing watched them. Do not depend only on observing a running-to-idle transition.
+Prepare messages outside Durable. Reject competing commands during preparation and check for active work in the transaction that admits a message, starts manual compaction or switches conversations. A rejected send must not change the model or discard redo. Sending resolves at placement, not completion. Observe settlement before resuming the harness so failures in recovered runs surface without a waiting caller.
 
 Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal and turn boundaries.
 
@@ -102,7 +102,7 @@ Similarly, background compaction needs a timeline design before enabling it. Kee
 
 ## Failure and recovery
 
-- **Command rejection:** preparation or admission failure rejects the command; remove its pending client intent without pretending work was accepted.
+- **Command rejection:** return unplaced messages to the composer ahead of later edits. Report errors in a toast, not the transcript. A deliberate Stop before placement restores the draft silently.
 - **Run failure:** preserve produced output and surface the failure in the turn or a session notice. A returned send response does not mean later work succeeded.
 - **User abort:** end the run through its normal settlement path, retaining what was produced.
 - **Browser disconnect:** release that connection's holds only. Reestablish subscriptions and refresh stale query data on reconnect.

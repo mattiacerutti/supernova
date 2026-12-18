@@ -83,9 +83,14 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     self.get(SessionsData, {});
     self.get(SessionStatusState, {});
     const config = self.get(RuntimeConfig, {});
+    const starting = self.open(
+      async () => new Map<string, () => void>(),
+      (pending) => pending.forEach((cancel) => cancel())
+    );
     const deps: OperationDeps = {
       sessions: nativeOf(self, SessionsNative),
       status: nativeOf(self, SessionStatusNative),
+      starting: () => starting.value,
       hosts: nativeOf(self, SessionHostsNative),
       worktreesRoot: () => config.paths.value.worktreesRoot,
     };
@@ -93,6 +98,12 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     return {
       create: async (input, ctx) => {
         await createSession(input, deps, ctx);
+        return null;
+      },
+      abort: async ({sessionId}) => {
+        const cancel = starting.value.get(sessionId);
+        if (cancel) cancel();
+        else await deps.hosts().abort(sessionId);
         return null;
       },
       fork: (input, ctx) => forkSession(input, deps, ctx),
@@ -203,6 +214,7 @@ function serveSessionsService(host: FacetHost<RuntimePrincipal>): void {
 
         // Accepted work outlives the browser's call.
         create: method((input, ctx) => operations.create(input, withoutAbortSignal(ctx))),
+        abort: method((input, ctx) => operations.abort(input, withoutAbortSignal(ctx))),
         fork: method((input, ctx) => operations.fork(input, withoutAbortSignal(ctx))),
         rename: method((input) => sessions().rename(input)),
         pin: method((input) => sessions().pin(input)),

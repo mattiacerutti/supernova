@@ -45,6 +45,7 @@ function fakeList(sessions: Record<string, readonly ListedSession[]>) {
         openSession: unused,
         closeSession: unused,
         create: unused,
+        abort: unused,
         fork: async () => listed("fork", "a"),
         rename: unused,
         pin: unused,

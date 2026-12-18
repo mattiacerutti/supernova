@@ -208,11 +208,13 @@ test.describe("starting a session", () => {
       // The base branch disappears between choosing it and sending, as when another tool deletes it.
       await project.git("branch", "-m", "main", "renamed");
 
+      await app.composer.attach({buffer: Buffer.from("Keep this"), mimeType: "text/plain", name: "plan.txt"});
       await app.composer.send("Build the thing");
 
       await expect(app.page.getByText("Unable to start the session")).toBeVisible();
       await expect(app.page.getByRole("heading", {name: /What should we build in/})).toBeVisible();
       await expect(app.composer.editor).toHaveText("Build the thing");
+      await expect(app.page.getByRole("button", {name: "Remove plan.txt"})).toBeVisible();
       await expect(app.sidebar.session(ScriptedModel.title)).toHaveCount(0);
     });
   });

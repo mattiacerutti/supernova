@@ -310,6 +310,7 @@ describe("the server host over the wire", () => {
     const chat = await owner.get(ChatService, {sessionId: "mine"}, context);
     expect(chat.granted.has("owner")).toBe(true);
     expect(chat.granted.has("server")).toBe(false);
+    expect(chat.abort).toBeUndefined();
     expect(chat.forkSeed).toBeUndefined();
     expect(chat.seed).toBeUndefined();
     chat.release();
@@ -353,7 +354,7 @@ describe("the server host over the wire", () => {
     });
     await expect(sessions.rename({sessionId: "errors", title: " "}, context)).rejects.toMatchObject({code: "RenameSessionError", message: "Session title cannot be empty."});
     await expect(owner.get(ChatService, {sessionId: "unknown"}, context, {readyTimeout: 500})).rejects.toThrow("Session not found.");
-    expect(await chat.abort(context)).toBeNull();
+    expect(await sessions.abort({sessionId: "errors"}, context)).toBeNull();
   });
 
   it("serves the non-session services: calls return results or tagged errors", async () => {
