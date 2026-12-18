@@ -122,17 +122,16 @@ function RollLayer(props: RollLayerProps) {
 }
 
 interface RollingTextProps {
-  readonly animateOnMount?: boolean;
   readonly children: string;
   readonly className?: string;
   readonly shimmer?: boolean;
 }
 
 export default function RollingText(props: RollingTextProps) {
-  const {animateOnMount = false, children, className, shimmer = false} = props;
+  const {children, className, shimmer = false} = props;
   const reduceMotion = useReducedMotion();
   const [text, setText] = useState(children);
-  const [roll, setRoll] = useState<Roll | null>(() => (animateOnMount && !reduceMotion && children ? {from: "", to: children} : null));
+  const [roll, setRoll] = useState<Roll | null>(null);
 
   if (text !== children) {
     setText(children);

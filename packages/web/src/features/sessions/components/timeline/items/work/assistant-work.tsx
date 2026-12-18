@@ -10,9 +10,8 @@ import {summarizeWork} from "@/features/sessions/lib/timeline/work/work-summary"
 import type {WorkSessionTimelineItem} from "@/features/sessions/types/session-timeline-item";
 import {cn} from "@/lib/cn";
 
-/** The first row waits for the header; later rows in a batch stagger so a burst reads as a log. */
-const FIRST_ROW_DELAY_MS = 90;
-const ROW_STAGGER_MS = 65;
+/** Only the first batch waits for the header. */
+const FIRST_BATCH_DELAY_MS = 90;
 
 interface WorkRowsProps {
   readonly item: WorkSessionTimelineItem;
@@ -44,7 +43,7 @@ export default function AssistantWork(props: AssistantWorkProps) {
 
   const revealDelayFor = (index: number): number | undefined => {
     if (!item.live || index < revealed.batchStart) return undefined;
-    return (initialCount === 0 && revealed.batchStart === 0 ? FIRST_ROW_DELAY_MS : 0) + (index - revealed.batchStart) * ROW_STAGGER_MS;
+    return initialCount === 0 && revealed.batchStart === 0 ? FIRST_BATCH_DELAY_MS : 0;
   };
 
   const handleToggle = (): void => {

@@ -36,6 +36,28 @@ test.describe("a turn that uses tools", () => {
     await expect(app.timeline.tool(/^Ran\s*ls/)).toBeVisible();
   });
 
+  test("tool calls that arrive together reveal their rows and arguments together", async ({app, model}) => {
+    const answer = model
+      .useTools([
+        {name: "read", arguments: {path: "README.md"}},
+        {name: "read", arguments: {path: "notes.txt"}},
+      ])
+      .hold();
+
+    await app.composer.send("Read both files");
+    await answer.started;
+    const rows = app.timeline.tool(/^Read\s*(README\.md|notes\.txt)/);
+    await expect(rows).toHaveCount(2);
+    // Sample the label during the row reveal; retrying would let a separate word roll finish.
+    const argument = rows.getByText("README.md", {exact: true}).first();
+    expect(await argument.evaluate((label) => getComputedStyle(label).opacity)).toBe("1");
+    const delays = await rows.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button.parentElement!).animationDelay));
+    expect(delays[0]).not.toBe("0s");
+    expect(delays[1]).toBe(delays[0]);
+    answer.release();
+    await expect(app.timeline.text("Done.")).toBeVisible();
+  });
+
   test("an edit the model makes lands on disk and shows its diff size", async ({app, model, project}) => {
     model.useTools([{name: "edit", arguments: {path: "notes.txt", edits: [{oldText: "n\n", newText: "n\nmore\n"}]}}], "Added a line.");
 

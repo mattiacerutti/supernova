@@ -21,12 +21,11 @@ const GUTTER_WIDTH = 54;
 const BEND_Y = ROW_HEIGHT / 2 - BEND_RADIUS + 0.5;
 const BRANCH_LENGTH = (Math.PI / 2) * BEND_RADIUS + (BRANCH_END_X - TRUNK_X - BEND_RADIUS);
 
-/** Arrival timing (ms): one 480ms ease-out-quint reveal split into continuation, trunk, then elbow and content. */
-const CONNECTOR_TIMING = {
-  first: {incoming: [0, 84], branch: [77, 403]},
-  next: {incoming: [55, 52], branch: [97, 383]},
-} as const;
+/** The first trunk has no continuation above it, but all elbows and titles reveal together. */
 const CONTINUATION_DURATION = 55;
+const FIRST_TRUNK = [0, 107] as const;
+const NEXT_TRUNK = [CONTINUATION_DURATION, 52] as const;
+const BRANCH = [97, 383] as const;
 
 function phase(delay: number | undefined, [offset, duration]: readonly [number, number]): CSSProperties | undefined {
   if (delay === undefined) return undefined;
@@ -44,7 +43,6 @@ interface RailProps {
 
 function Rail(props: RailProps) {
   const {continues, continuationDelay, error, hasPredecessor, icon, revealDelay} = props;
-  const timing = hasPredecessor ? CONNECTOR_TIMING.next : CONNECTOR_TIMING.first;
   const animate = revealDelay !== undefined;
 
   // Translucency on the SVG as a whole, so overlapping strokes at the elbow do not sum brighter.
@@ -59,7 +57,7 @@ function Rail(props: RailProps) {
       >
         <line
           className={cn(animate && "animate-work-rail-grow")}
-          style={{...phase(revealDelay, timing.incoming), transformOrigin: `${TRUNK_X}px 0`}}
+          style={{...phase(revealDelay, hasPredecessor ? NEXT_TRUNK : FIRST_TRUNK), transformOrigin: `${TRUNK_X}px 0`}}
           x1={TRUNK_X}
           x2={TRUNK_X}
           y1={0}
@@ -79,13 +77,13 @@ function Rail(props: RailProps) {
           className={cn(animate && "animate-work-rail-draw")}
           d={`M${TRUNK_X} ${BEND_Y} A${BEND_RADIUS} ${BEND_RADIUS} 0 0 0 ${TRUNK_X + BEND_RADIUS} ${BEND_Y + BEND_RADIUS} H${BRANCH_END_X}`}
           strokeDasharray={BRANCH_LENGTH}
-          style={{...phase(revealDelay, timing.branch), ["--rail-length" as string]: BRANCH_LENGTH}}
+          style={{...phase(revealDelay, BRANCH), ["--rail-length" as string]: BRANCH_LENGTH}}
         />
       </svg>
       <Icon
         className={cn("absolute motion-reduce:animate-none", animate && "animate-work-reveal", error ? "text-danger-ink" : "text-ink-muted")}
         name={icon}
-        style={{...phase(revealDelay, timing.branch), height: ICON_SIZE, left: ICON_LEFT, top: ROW_HEIGHT / 2 - ICON_SIZE / 2, width: ICON_SIZE}}
+        style={{...phase(revealDelay, BRANCH), height: ICON_SIZE, left: ICON_LEFT, top: ROW_HEIGHT / 2 - ICON_SIZE / 2, width: ICON_SIZE}}
       />
     </div>
   );
@@ -107,11 +105,9 @@ export default function WorkRow(props: WorkRowProps) {
   const {expanded, toggle} = useWorkExpansion(event.id);
   // Details are expensive: mounted on first request, then kept so collapsing can animate.
   const [detailsRequested, setDetailsRequested] = useState(false);
-  const [animateTitleOnMount] = useState(revealDelay !== undefined);
   const open = expandable && expanded;
 
   const icon = toolIcon(tool);
-  const timing = hasPredecessor ? CONNECTOR_TIMING.next : CONNECTOR_TIMING.first;
 
   const handleToggle = (): void => {
     toggle();
@@ -122,7 +118,7 @@ export default function WorkRow(props: WorkRowProps) {
 
   const header = (
     <div className={cn("flex min-w-0 items-baseline gap-3 text-sm leading-8", error ? "text-danger-ink" : "text-ink-muted")} style={{height: ROW_HEIGHT}}>
-      <ToolTitle animateOnMount={animateTitleOnMount} tool={tool} />
+      <ToolTitle tool={tool} />
       {expandable && (
         <Icon
           className={cn("ml-auto shrink-0 self-center opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/row:opacity-100", open && "rotate-90")}
@@ -138,7 +134,7 @@ export default function WorkRow(props: WorkRowProps) {
       <Rail continuationDelay={continuationDelay} continues={continues} error={error} hasPredecessor={hasPredecessor} icon={icon} revealDelay={revealDelay} />
       <div
         className={cn("min-w-0 flex-1 motion-reduce:animate-none", expandable && "group/row", revealDelay !== undefined && "animate-work-reveal")}
-        style={phase(revealDelay, timing.branch)}
+        style={phase(revealDelay, BRANCH)}
       >
         {/* Keep the title mounted when arguments or results make the row expandable. */}
         <button

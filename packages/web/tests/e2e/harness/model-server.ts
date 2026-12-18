@@ -71,9 +71,9 @@ export class ScriptedModel {
     return this;
   }
 
-  public useTools(calls: readonly ToolCall[], answer: string): this {
+  public useTools(calls: readonly ToolCall[], answer?: string): this {
     this.turns.push({type: "answer", steps: calls});
-    return this.reply(answer);
+    return answer === undefined ? this : this.reply(answer);
   }
 
   public fail(message: string, status: number): this {
