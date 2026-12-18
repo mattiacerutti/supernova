@@ -13,7 +13,7 @@ export default function SettingsSidebar(props: SettingsSidebarProps) {
   const {activeSectionId, onSelect} = props;
 
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col md:w-60">
+    <aside className="flex h-full w-44 shrink-0 flex-col md:w-60">
       {/* Level with the content's header row. The dialog's own title already names it for assistive technology. */}
       <p aria-hidden="true" className="flex h-12 shrink-0 items-center px-5 text-sm font-medium text-ink-strong">
         Settings

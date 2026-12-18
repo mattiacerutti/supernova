@@ -43,4 +43,21 @@ test.describe("settings", () => {
 
     await expect(settings.getByRole("heading", {level: 1, name: "Appearance"})).toBeVisible();
   });
+
+  test("keeps the sections and the content inside the dialog in a narrow window", async ({app}) => {
+    const {page} = app;
+    await page.setViewportSize({height: 800, width: 640});
+    await page.keyboard.press("ControlOrMeta+Comma");
+    const settings = page.getByRole("dialog", {name: "Settings"});
+    const close = settings.getByRole("button", {name: "Close settings"});
+    await expect(close).toBeVisible();
+
+    // The popup clips what overflows it, so visible is not enough: each control must sit within its bounds.
+    const dialog = (await settings.boundingBox())!;
+    for (const control of [close, settings.getByRole("button", {name: "Providers"}), settings.getByRole("switch", {name: "Capture workspace checkpoints"})]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(dialog.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width);
+    }
+  });
 });
