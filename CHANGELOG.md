@@ -13,8 +13,11 @@ All notable changes to Supernova are documented in this file.
 
 ### Added
 
+- Added the ⌘, (Ctrl+, on Windows and Linux) shortcut to open settings.
+
 ### Changed
 
+- Changed settings to open as a dialog over the app, so closing it leaves you on the conversation you were on, as you left it. Settings no longer has its own address.
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 - Changed Supernova to run on Pi 1.9.1.
 

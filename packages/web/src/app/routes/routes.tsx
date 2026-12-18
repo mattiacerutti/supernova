@@ -3,7 +3,6 @@ import AppLayout from "@/app/layout/app-layout";
 import ToastViewport from "@/components/ui/toast";
 import ExtensionNoticesDialog from "@/features/sessions/components/conversation/extension-notices-dialog";
 import {useProjectsStore} from "@/features/projects/stores/projects-store";
-import SettingsPage from "@/features/settings/pages/settings-page";
 import SessionPage from "@/features/sessions/pages/session-page";
 import type {SessionPageTarget} from "@/features/sessions/pages/session-page";
 
@@ -56,10 +55,4 @@ export function SessionRoute() {
   if (!target) return <EmptySessionState />;
 
   return <SessionPage key={target.sessionId} target={target} />;
-}
-
-export function SettingsSectionRoute() {
-  const {sectionId} = useParams({from: "/settings/$sectionId"});
-
-  return <SettingsPage sectionId={sectionId} />;
 }

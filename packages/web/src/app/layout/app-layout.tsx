@@ -10,6 +10,7 @@ import IconButton from "@/components/ui/icon-button";
 import {isDesktopEnvironment} from "@/config/app-environment";
 import {EMPTY_LAYOUT, MIN_WORKSPACE_PANEL_WIDTH, useWorkspacePanelStore} from "@/features/workspace/stores/workspace-panel-store";
 import {maxPanelWidth} from "@/components/layouts/panel-layout";
+import SettingsDialog from "@/features/settings/components/settings-dialog";
 import {MIN_SIDEBAR_WIDTH, SIDEBAR_HOTKEY, useSidebarStore} from "@/stores/sidebar-store";
 
 function HistoryNavigation() {
@@ -65,6 +66,7 @@ export default function AppLayout(props: AppLayoutProps) {
       </SidebarLayoutSidebar>
       <SidebarLayoutContent sidebarVisible={sidebarVisible}>{children}</SidebarLayoutContent>
       <AppCommandPalette />
+      <SettingsDialog />
     </SidebarLayout>
   );
 }

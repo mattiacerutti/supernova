@@ -1,8 +1,7 @@
 import {createRootRoute, createRoute, createRouter, redirect} from "@tanstack/react-router";
-import {HomeLayoutRoute, HomeRoute, RootRoute, SessionRoute, SettingsSectionRoute} from "@/app/routes/routes";
+import {HomeLayoutRoute, HomeRoute, RootRoute, SessionRoute} from "@/app/routes/routes";
 import {useProjectsStore} from "@/features/projects/stores/projects-store";
 import {useComposerDraftsStore} from "@/features/sessions/stores/composer/composer-drafts-store";
-import {defaultSettingsSectionId, settingsSections} from "@/features/settings/pages/settings-sections";
 
 interface NewSessionSearch {
   readonly projectId?: string;
@@ -23,14 +22,6 @@ const indexRoute = createRoute({
   getParentRoute: () => homeLayoutRoute,
   path: "/",
   component: HomeRoute,
-});
-
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "settings",
-  beforeLoad: () => {
-    throw redirect({params: {sectionId: defaultSettingsSectionId}, to: "/settings/$sectionId"});
-  },
 });
 
 const sessionRoute = createRoute({
@@ -55,18 +46,7 @@ const newSessionRoute = createRoute({
   component: SessionRoute,
 });
 
-const settingsSectionRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "settings/$sectionId",
-  beforeLoad: ({params}) => {
-    if (!settingsSections.some((section) => section.id === params.sectionId)) {
-      throw redirect({params: {sectionId: defaultSettingsSectionId}, to: "/settings/$sectionId"});
-    }
-  },
-  component: SettingsSectionRoute,
-});
-
-const routeTree = rootRoute.addChildren([homeLayoutRoute.addChildren([indexRoute, newSessionRoute, sessionRoute]), settingsRoute, settingsSectionRoute]);
+const routeTree = rootRoute.addChildren([homeLayoutRoute.addChildren([indexRoute, newSessionRoute, sessionRoute])]);
 
 export const router = createRouter({routeTree});
 
