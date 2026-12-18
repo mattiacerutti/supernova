@@ -1,10 +1,8 @@
 import type {AgentState, ConversationView, EntryRecord, LiveState, UsageState} from "@earendil-works/pi-durable";
 import type {ChatContextUsage, ChatDocument} from "@supernova/contracts/services/chat/schemas";
-import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
-import {historyPage, withoutSystemEntries} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
-
-const copiedTurnIds = new WeakMap<Readonly<Record<string, TurnCheckpoints>>, readonly number[]>();
+import {historyPage, isTurnStart, withoutSystemEntries} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
 
 // Changes when the conversation moves or grows: then its context usage is stale.
 export function contextKey(frame: {readonly state: SessionState; readonly view: ConversationView}): string {
@@ -12,22 +10,8 @@ export function contextKey(frame: {readonly state: SessionState; readonly view: 
   return `${state.conversation}:${view.entries.at(-1)?.id ?? view.before}`;
 }
 
-// From the checkpoints, as the copied turns may lie before the view: theirs belong to the source session.
-function lastCopiedTurnId(checkpoints: Readonly<Record<string, TurnCheckpoints>>, sessionId: string, lastShownEntryId: number | null | undefined): string | undefined {
-  let ids = copiedTurnIds.get(checkpoints);
-  if (!ids) {
-    ids = Object.entries(checkpoints)
-      .filter(([, record]) => record.before.sessionId !== sessionId)
-      .map(([turnId]) => Number(turnId))
-      .toSorted((left, right) => left - right);
-    copiedTurnIds.set(checkpoints, ids);
-  }
-  const last = ids.findLast((turnId) => lastShownEntryId === undefined || (lastShownEntryId !== null && turnId <= lastShownEntryId));
-  return last === undefined ? undefined : String(last);
-}
-
 export function chatDocument(input: {
-  readonly record: Pick<SessionRecord, "id" | "forkedFrom">;
+  readonly record: Pick<SessionRecord, "id">;
   readonly view: ConversationView;
   readonly undone: readonly EntryRecord[];
   readonly lastUndoneTurnIndex?: number;
@@ -36,8 +20,6 @@ export function chatDocument(input: {
 }): ChatDocument {
   const {contextUsage, record, state, view} = input;
   const active = withoutSystemEntries(view.entries);
-  // The current conversation ends at the undo point.
-  const lastShownEntryId = state.redoConversation === undefined ? undefined : (active.at(-1)?.id ?? null);
   const live = view.docs["pi.live"] as LiveState | undefined;
   const runStart = live?.run?.first;
 
@@ -48,11 +30,12 @@ export function chatDocument(input: {
     ...(input.lastUndoneTurnIndex === undefined ? {} : {lastTurnIndex: input.lastUndoneTurnIndex}),
     ...(active.length > 0 ? {precedingEntryId: active.at(-1)!.id} : {}),
   });
-  const copiedTurnId = record.forkedFrom !== undefined ? lastCopiedTurnId(state.checkpoints, record.id, lastShownEntryId) : undefined;
+  const copied = state.lastCopiedTurnId;
+  const copiedTurnId = copied !== undefined && (active.at(-1)?.id ?? 0) < copied ? active.findLast(isTurnStart)?.id : copied;
 
   return {
     id: record.id,
-    ...(copiedTurnId ? {lastCopiedTurnId: copiedTurnId} : {}),
+    ...(copiedTurnId === undefined ? {} : {lastCopiedTurnId: String(copiedTurnId)}),
     entries,
     undone,
     // A fork takes the agent as it was at its fork point, so after an undo too it is the shown turns'.

@@ -79,7 +79,7 @@ describe("a version 1 session file", () => {
     expect(existsSync(join(root, "userdata", "agent", "sessions", SESSION_ID, "session.pre-migration.sqlite"))).toBe(false);
 
     pi.faux.setResponses([fauxAssistantMessage("Answer")]);
-    const {session: continued} = await pi.sendMessage({message: "Next", modelReference: selectedModelReference, sessionId: SESSION_ID, captureCheckpoints: false});
+    const {session: continued} = await pi.sendMessage({message: "Next", modelReference: selectedModelReference, sessionId: SESSION_ID});
     expect(turnContents(continued).at(-1)).toEqual([{type: "text", text: "Next"}]);
   });
 
@@ -94,9 +94,9 @@ describe("a version 1 session file", () => {
     expect(session.undone.remaining).toBe(0);
 
     // The migration keeps no model history, so a fork before its entries has the session's model.
-    await pi.chat.undoCheckpoint({sessionId: SESSION_ID});
+    await pi.chat.undo({sessionId: SESSION_ID});
     expect((await pi.chat.current(SESSION_ID)).agent).toMatchObject({model: {modelId: selectedPiModel.id}});
-    for (let turn = 0; turn < 3; turn++) await pi.chat.redoCheckpoint({sessionId: SESSION_ID});
+    for (let turn = 0; turn < 3; turn++) await pi.chat.redo({sessionId: SESSION_ID});
     expect(turnContents(await pi.chat.current(SESSION_ID)).map((parts) => parts[0])).toEqual([
       {type: "text", text: "One"},
       {type: "text", text: "Two"},
@@ -115,7 +115,7 @@ describe("a version 1 session file", () => {
     expect(session.agent).toMatchObject({model: {modelId: selectedPiModel.id}});
 
     pi.faux.setResponses([fauxAssistantMessage("Answer")]);
-    const {session: continued} = await pi.sendMessage({message: "Again", modelReference: selectedModelReference, sessionId: SESSION_ID, captureCheckpoints: false});
+    const {session: continued} = await pi.sendMessage({message: "Again", modelReference: selectedModelReference, sessionId: SESSION_ID});
     expect(turnContents(continued)).toEqual([[{type: "text", text: "Again"}]]);
     expect(continued.undone.items).toEqual([]);
   });

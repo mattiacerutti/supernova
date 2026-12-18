@@ -1,60 +1,56 @@
-import type {ConversationId, EntryRecord, JsonObject} from "@earendil-works/pi-durable";
+import type {ConversationId, EntryRecord, JsonObject, Tx} from "@earendil-works/pi-durable";
 import {defineDoc, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 
-export type CheckpointStatus = "captured" | "disabled" | "failed";
-
-export interface CheckpointRef {
-  readonly checkpointId: string;
-  readonly sessionId: string;
-  readonly status: CheckpointStatus;
-}
-
-export interface TurnCheckpoints {
-  readonly capture: boolean;
-  readonly before: CheckpointRef;
-  readonly after?: CheckpointRef;
-}
-
 export type SessionState = {
-  // Ends at the undo point: undo, redo and revert move to a conversation that ends there.
   conversation: ConversationId;
-  /** Holds the undone turns after `conversation`'s end; `conversation` is a prefix of it. Absent when nothing is undone. */
+  /** The full history while `conversation` shows a prefix of it. */
   redoConversation?: ConversationId;
-  /** Navigation's forks, by the entry they end at (`"null"`: none), so a return reuses one. */
+  /** Reusable conversations by the entry they end at (`"null"`: none). */
   forks: Record<string, ConversationId>;
-  /** The checkpoint the workspace matches, which the next restore starts from. */
-  workspaceCheckpoint?: CheckpointRef;
-  /** By the turn's user entry. Only looked up, never counted, so a stale key is harmless. */
-  checkpoints: Record<string, TurnCheckpoints>;
+  /** The divider in a fork can lie before the loaded page. */
+  lastCopiedTurnId?: number;
 };
 
-/** A change to `SessionState` bumps `version`, with a migration that rewrites older documents (`migrations/`). */
 export const SessionStateDoc = defineDoc<SessionState & JsonObject>({
   kind: "supernova.session",
-  version: 2,
+  version: 3,
   scope: "session",
-  initial: () => ({conversation: ROOT_CONVERSATION_ID, forks: {}, checkpoints: {}}),
-  // Bounds replay without rewriting every checkpoint record on each change.
+  initial: () => ({conversation: ROOT_CONVERSATION_ID, forks: {}}),
   checkpointWhen: (_value, _ops, {deltasSinceBase}) => deltasSinceBase >= 64,
 });
 
+/** Only the opening transaction needs the session id: v2 inferred copied turns from snapshot ownership. */
+export async function initializeSession(tx: Tx, sessionId: string): Promise<void> {
+  const doc = defineDoc<SessionState & JsonObject>({
+    ...SessionStateDoc.definition,
+    migrate(value, version) {
+      if (version !== 2) throw new Error(`Unsupported session version ${version}.`);
+      const {conversation, redoConversation, forks, checkpoints} = value as SessionState & {checkpoints: Record<string, {before: {sessionId: string}}>};
+      const next: SessionState = {conversation, forks};
+      if (redoConversation !== undefined) next.redoConversation = redoConversation;
+      for (const [id, record] of Object.entries(checkpoints)) {
+        if (record.before.sessionId !== sessionId) next.lastCopiedTurnId = Math.max(next.lastCopiedTurnId ?? 0, Number(id));
+      }
+      return next;
+    },
+  });
+  await tx.doc(doc);
+}
+
 export interface TurnPosition {
   readonly turnId: string;
-  /** Absent between placing the message and recording them. */
-  readonly checkpoints: TurnCheckpoints | undefined;
-  readonly previousId: number | undefined;
   readonly endId: number;
 }
 
-export function turnPositions(history: readonly EntryRecord[], checkpoints: Readonly<Record<string, TurnCheckpoints>>): TurnPosition[] {
+export function turnPositions(history: readonly EntryRecord[]): TurnPosition[] {
   const positions: TurnPosition[] = [];
   for (const [index, entry] of history.entries()) {
     if (entry.kind !== USER_ENTRY_KIND) continue;
     const previousId = history[index - 1]?.id;
     const last = positions.at(-1);
     if (last && previousId !== undefined) positions[positions.length - 1] = {...last, endId: previousId};
-    positions.push({turnId: String(entry.id), checkpoints: checkpoints[String(entry.id)], previousId, endId: history.at(-1)?.id ?? entry.id});
+    positions.push({turnId: String(entry.id), endId: history.at(-1)?.id ?? entry.id});
   }
   return positions;
 }

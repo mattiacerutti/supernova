@@ -1,14 +1,10 @@
-import {execFile} from "node:child_process";
-import {promisify} from "node:util";
 import {mkdtempSync, rmSync} from "node:fs";
-import {readFile, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fauxProvider} from "@earendil-works/pi-ai";
 import {estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcript";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
@@ -24,23 +20,6 @@ import {
   turnContents,
   waitUntil,
 } from "@tests/support/test-runtime";
-
-const execFilePromise = promisify(execFile);
-
-async function git(cwd: string, args: readonly string[]): Promise<void> {
-  await execFilePromise("git", [...args], {cwd, encoding: "utf8"});
-}
-
-async function createGitProject(): Promise<string> {
-  const projectPath = mkdtempSync(join(tmpdir(), "supernova-send-message-git-"));
-  await git(projectPath, ["init"]);
-  await git(projectPath, ["config", "user.email", "test@example.com"]);
-  await git(projectPath, ["config", "user.name", "Test User"]);
-  await writeFile(join(projectPath, "file.txt"), "before\n");
-  await git(projectPath, ["add", "."]);
-  await git(projectPath, ["commit", "-m", "initial"]);
-  return projectPath;
-}
 
 function shownToolCalls(versions: readonly ChatDocument[]): Array<{readonly name: string; readonly arguments: Record<string, unknown>}> {
   return versions.flatMap((session) => {
@@ -63,11 +42,9 @@ function compactionsSeen(versions: readonly ChatDocument[]) {
 
 describe("sending messages", () => {
   const runtimes: Array<{unregister: () => Promise<void>}> = [];
-  const tempDirs: string[] = [];
 
   afterEach(async () => {
     while (runtimes.length > 0) await runtimes.pop()?.unregister();
-    while (tempDirs.length > 0) rmSync(tempDirs.pop()!, {force: true, recursive: true});
   });
 
   it("streams the run as replicated pi-durable state, ending idle with the answer in its entries", async () => {
@@ -215,7 +192,7 @@ describe("sending messages", () => {
       return fauxAssistantMessage(text);
     };
     pi.faux.setResponses([answer("First.")]);
-    await pi.sendMessage({message: "One", modelReference: selectedModelReference, sessionId: info.id, captureCheckpoints: false});
+    await pi.sendMessage({message: "One", modelReference: selectedModelReference, sessionId: info.id});
     // Enough history that the compaction has something to summarize.
     await pi.appendConversation(info.id, {requestText: "x".repeat(selectedPiModel.contextWindow * 4), assistantText: "Old response."});
 
@@ -348,100 +325,10 @@ describe("sending messages", () => {
     expect(pi.loadCount).toBe(loadsBefore);
 
     // The session's host stops and its file closes; the next read starts it again from the file.
-    await pi.chat.release({sessionId: info.id, workspacePath: pi.defaultProjectRoot});
+    await pi.chat.stop(info.id);
     const reopened = await pi.sessions.get({sessionId: info.id});
     expect(reopened.entries).toEqual(session.entries);
     expect(turnContents(reopened)).toEqual([[{text: "first", type: "text"}], [{text: "second", type: "text"}], [{text: "third", type: "text"}]]);
-  });
-
-  it("persists stable checkpoint entries around git-backed turns", async () => {
-    const projectPath = await createGitProject();
-    tempDirs.push(projectPath);
-    const pi = await createPiTestRuntime();
-    runtimes.push(pi);
-    const {info} = await pi.createSession(projectPath);
-    pi.faux.setResponses([
-      async () => {
-        await writeFile(join(projectPath, "file.txt"), "after\n");
-        await writeFile(join(projectPath, "created.txt"), "created\n");
-        return fauxAssistantMessage("Changed files.");
-      },
-    ]);
-
-    await pi.sendMessage({message: "change files", modelReference: selectedModelReference, sessionId: info.id});
-
-    const [record] = await pi.turnRecords(info.id);
-
-    expect(record).toMatchObject({before: {status: "captured", sessionId: info.id}, after: {status: "captured", sessionId: info.id}});
-    expect(record?.after?.checkpointId).not.toBe(record?.before?.checkpointId);
-    await expect(readFile(join(projectPath, "file.txt"), "utf8")).resolves.toBe("after\n");
-  });
-
-  it("skips both captures and records disabled checkpoints when the payload turns capture off", async () => {
-    let captureCount = 0;
-    const checkpointStore: CheckpointStore = {
-      capture: async () => {
-        captureCount++;
-      },
-      deleteSession: async () => undefined,
-      restore: async () => undefined,
-    };
-    const pi = await createPiTestRuntime({checkpointStore});
-    runtimes.push(pi);
-    const {info} = await pi.createSession();
-    pi.faux.setResponses([fauxAssistantMessage("Changed files.")]);
-
-    const {error} = await pi.sendMessage({captureCheckpoints: false, message: "change files", modelReference: selectedModelReference, sessionId: info.id});
-
-    expect(captureCount).toBe(0);
-    expect(error).toBeNull();
-    expect(await pi.turnRecords(info.id)).toMatchObject([{before: {status: "disabled"}, after: {status: "disabled"}}]);
-  });
-
-  it("runs the turn with an uncovered before-turn checkpoint when the initial capture fails", async () => {
-    let captureCount = 0;
-    const checkpointStore: CheckpointStore = {
-      capture: async () => {
-        captureCount++;
-        if (captureCount === 1) throw new Error("Sensitive Git failure");
-      },
-      deleteSession: async () => undefined,
-      restore: async () => undefined,
-    };
-    const pi = await createPiTestRuntime({checkpointStore});
-    runtimes.push(pi);
-    const {info} = await pi.createSession();
-    pi.faux.setResponses([fauxAssistantMessage("Changed files.")]);
-
-    const {error, session} = await pi.sendMessage({message: "change files", modelReference: selectedModelReference, sessionId: info.id});
-
-    expect(error).toBeNull();
-    expect(await pi.turnRecords(info.id)).toMatchObject([{before: {status: "failed"}, after: {status: "captured"}}]);
-    expect(turnContents(session).at(-1)).toEqual([{text: "change files", type: "text"}]);
-    expect(pi.faux.state.callCount).toBe(1);
-  });
-
-  it("commits the turn with an uncovered after-turn checkpoint when settled capture fails", async () => {
-    let captureCount = 0;
-    const checkpointStore: CheckpointStore = {
-      capture: async () => {
-        captureCount++;
-        if (captureCount === 2) throw new Error("Sensitive Git failure");
-      },
-      deleteSession: async () => undefined,
-      restore: async () => undefined,
-    };
-    const pi = await createPiTestRuntime({checkpointStore});
-    runtimes.push(pi);
-    const {info} = await pi.createSession();
-    pi.faux.setResponses([fauxAssistantMessage("Changed files.")]);
-
-    const {error, session} = await pi.sendMessage({message: "change files", modelReference: selectedModelReference, sessionId: info.id});
-
-    expect(error).toBeNull();
-    expect(await pi.turnRecords(info.id)).toMatchObject([{before: {status: "captured"}, after: {status: "failed"}}]);
-    expect(turnContents(session).at(-1)).toEqual([{text: "change files", type: "text"}]);
-    expect(pi.faux.state.callCount).toBe(1);
   });
 
   it("keeps overflow compaction continuation in the same live turn", async () => {

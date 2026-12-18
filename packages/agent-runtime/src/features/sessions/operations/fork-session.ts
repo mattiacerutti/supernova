@@ -27,7 +27,7 @@ export async function forkSession(input: ForkSessionPayload, deps: OperationDeps
     try {
       await expectGranted(await ctx.get(ChatService, {sessionId: id}), "server").seed(seed, ctx);
     } catch (error) {
-      await releaseSession({sessionId: id, projectRoot: source.worktree?.path ?? source.projectPath}, deps).catch(() => undefined);
+      await releaseSession(id, deps).catch(() => undefined);
       await deps.sessions().delete({sessionId: id});
       throw error;
     }

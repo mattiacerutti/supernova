@@ -6,8 +6,8 @@ Conventions for `packages/agent-runtime`. ESLint enforces the layers (`hosts` �
 
 Every feature is a facet that serves objects; objects reach each other with `self.get` and `ctx.get` (Chord's design: `.context/pi/packages/chord/docs/design.md` §6, §7, §16). A class with state or a native resource stays a class, opened by exactly one object with `self.open`, and that object's members forward to it. Nothing constructs feature classes by hand, and no facet receives instances.
 
-- `hosts/` starts the server's host and one host per session, each over its own store, and gives them the per-process instances (`Providers`, `SettingsFiles`, `FileCheckpointStore`, `PiExtensions`). These are per process because every host shares the model runtime, and the checkpoint store's project locks hold only when shared. Session hosts are never evicted for being idle: accepted work belongs to the session, not to whoever holds it.
-- `migrations/<name>/` is one move of user data, run before any host so it is the store's only writer. It records when it is done and never deletes what it read.
+- `hosts/` starts the server's host and one host per session, each over its own store, and gives them the per-process instances (`Providers`, `SettingsFiles`, `PiExtensions`). Every host shares the model runtime. Session hosts are never evicted for being idle: accepted work belongs to the session, not to whoever holds it.
+- `migrations/<name>/` holds one migration with its own completion marker. Migrations run serially before the server host opens. A layout move preserves its source; cleanup of retired data is a separate migration.
 - `features/<name>/` holds `contract.ts`, `facet.ts`, and only the folders `natives/`, `lib/`, `operations/`, `tools/`.
 - `lib/` is code that knows no feature's domain, named for what it does (`file-lock.ts`, `keyed-mutex.ts`).
 
@@ -20,15 +20,15 @@ Every feature is a facet that serves objects; objects reach each other with `sel
 
 Paths, names, and subfolders follow [Structure](../../AGENTS.md#structure-is-how-the-code-is-read). Also don't name a folder for a library (`durable/`).
 
-| Feature      | Owns                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `sessions`   | The session list, a session's record and lifecycle (create, fork, archive), its status, its worktree       |
-| `chat`       | The conversation in a session: the Durable engine, the prompt, instructions and skills, checkpoints, tools |
-| `providers`  | Models and providers: the model runtime, `models.json`, the pi.dev catalog, credentials, sign-ins          |
-| `settings`   | `settings.json`, read live, and what Settings shows                                                        |
-| `workspace`  | A project's files, Git changes and diffs, terminals                                                        |
-| `folders`    | Choosing and creating a folder to open, and file search for the composer                                   |
-| `extensions` | Pi extensions and packages, until Chord plugins replace them                                               |
+| Feature      | Owns                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `sessions`   | The session list, a session's record and lifecycle (create, fork, archive), its status, its worktree           |
+| `chat`       | The conversation in a session: the Durable engine, the prompt, instructions and skills, turn navigation, tools |
+| `providers`  | Models and providers: the model runtime, `models.json`, the pi.dev catalog, credentials, sign-ins              |
+| `settings`   | `settings.json`, read live, and what Settings shows                                                            |
+| `workspace`  | A project's files, Git changes and diffs, terminals                                                            |
+| `folders`    | Choosing and creating a folder to open, and file search for the composer                                       |
+| `extensions` | Pi extensions and packages, until Chord plugins replace them                                                   |
 
 ## Natives
 
@@ -56,7 +56,7 @@ Chord objects carry their kind in their name, in TypeScript and on the wire, so 
 
 ## Errors
 
-Throw a declared contract error where the failure is detected, when a client needs to tell it apart (the shadow repository throws `CheckpointConflictError`); throw a plain `Error` otherwise. Don't classify causes later. Wire representation lives in [Contracts](contracts.md#errors).
+Throw a declared contract error where the failure is detected, when a client needs to tell it apart; throw a plain `Error` otherwise. Don't classify causes later. Wire representation lives in [Contracts](contracts.md#errors).
 
 ## State clients follow
 
@@ -92,12 +92,12 @@ Pi extensions are the exception: `features/extensions/` loads, bridges, and upda
 
 ## Sessions and chat
 
-A session is the container: its record (title, project, worktree, pin), lifecycle, and status, owned by `sessions` on the server host. The chat is the conversation inside it (send, abort, compact, checkpoint navigation, the `ChatDocument`), owned by `chat` on the session's host. What belongs to a session but not its chat (terminals, the worktree, the title) never goes through `chat`, and the chat's document is never called a session.
+A session is the container: its record (title, project, worktree, pin), lifecycle, and status, owned by `sessions` on the server host. The chat is the conversation inside it (send, abort, compact, turn navigation, the `ChatDocument`), owned by `chat` on the session's host. What belongs to a session but not its chat (terminals, the worktree, the title) never goes through `chat`, and the chat's document is never called a session.
 
 The chat's natives split by who writes:
 
-- `SessionFile` is the only writer of the Durable harness and our turn checkpoints. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).
+- `SessionFile` owns writes to the Durable harness. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).
 - `Transcript` reads what the timeline shows and writes nothing.
 - `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the busy guard, the title, message preparation, extensions, reports to the server).
 
-Undo, redo, and revert share `SessionFile.navigate`, the restore-then-show path; see [Checkpoint system](checkpoint-system.md).
+Undo, redo, and revert share `SessionFile.navigate`; see [Session runtime](session-runtime.md#history-and-presentation).

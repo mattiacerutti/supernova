@@ -54,7 +54,7 @@ test.describe("settings", () => {
 
     // The popup clips what overflows it, so visible is not enough: each control must sit within its bounds.
     const dialog = (await settings.boundingBox())!;
-    for (const control of [close, settings.getByRole("button", {name: "Providers"}), settings.getByRole("switch", {name: "Capture workspace checkpoints"})]) {
+    for (const control of [close, settings.getByRole("button", {name: "Providers"}), settings.getByRole("button", {name: "Update", exact: true})]) {
       const box = (await control.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(dialog.x);
       expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width);

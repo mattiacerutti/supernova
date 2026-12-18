@@ -15,7 +15,6 @@ import ThinkingLevelPicker from "@/features/sessions/components/composer/toolbar
 import UndoneTurnsDrawer from "@/features/sessions/components/composer/undone-turns-drawer";
 import WorkspacePicker, {WorkspacePickerSkeleton} from "@/features/sessions/components/composer/toolbar/workspace-picker";
 import AttachmentDropOverlay from "@/features/sessions/components/conversation/attachment-drop-overlay";
-import CheckpointConflictDialog from "@/features/sessions/components/conversation/checkpoint-conflict-dialog";
 import ForkSessionDialog from "@/features/sessions/components/conversation/fork-session-dialog";
 import NewSessionHero from "@/features/sessions/components/conversation/new-session-hero";
 import SessionLayout, {SessionBody, SessionHeader, SessionViewActions} from "@/features/sessions/components/conversation/session-layout";
@@ -315,12 +314,6 @@ export default function SessionPage(props: SessionPageProps) {
 
       {chat && <FollowSession chat={chat} key={sessionId} sessionId={sessionId} />}
       {hasSession && <ForkSessionDialog onClose={() => setForkTurnId(null)} sessionId={sessionId} turnId={forkTurnId} />}
-      <CheckpointConflictDialog
-        onCancel={commands.checkpointConflict.cancel}
-        onConfirm={commands.checkpointConflict.confirm}
-        open={commands.checkpointConflict.open}
-        reason={commands.checkpointConflict.reason}
-      />
     </ComposerContext>
   );
 }

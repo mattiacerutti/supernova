@@ -21,9 +21,6 @@ export type ConversationWidth = keyof typeof CONVERSATION_WIDTHS;
 type FontSizes = Record<FontSizeTarget, number>;
 
 interface Settings {
-  readonly captureCheckpoints: boolean;
-  readonly confirmCheckpointConflicts: boolean;
-
   readonly mode: DesktopTheme;
   readonly themeId: ThemeId;
 
@@ -39,9 +36,6 @@ interface Settings {
 interface SettingsState extends Settings {
   readonly resolvedMode: ResolvedAppearanceMode;
 
-  readonly setCaptureCheckpoints: (enabled: boolean) => void;
-  readonly setConfirmCheckpointConflicts: (enabled: boolean) => void;
-
   readonly setMode: (mode: DesktopTheme) => void;
   readonly setThemeId: (themeId: ThemeId) => void;
 
@@ -55,9 +49,6 @@ interface SettingsState extends Settings {
 }
 
 const defaultSettings: Settings = {
-  captureCheckpoints: true,
-  confirmCheckpointConflicts: true,
-
   mode: "system",
   themeId: defaultTheme.id,
 
@@ -85,7 +76,7 @@ function mergeSettings(persisted: unknown, current: SettingsState): SettingsStat
   const conversationWidth = saved.conversationWidth;
   return {
     ...current,
-    ...saved,
+    ...Object.fromEntries(Object.entries(saved).filter(([key]) => Object.hasOwn(defaultSettings, key))),
     fontSizes,
     conversationWidth: conversationWidth && Object.hasOwn(CONVERSATION_WIDTHS, conversationWidth) ? conversationWidth : defaultSettings.conversationWidth,
   };
@@ -125,9 +116,6 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       ...defaultSettings,
       resolvedMode: getSystemMode(),
-
-      setCaptureCheckpoints: (captureCheckpoints) => set({captureCheckpoints}),
-      setConfirmCheckpointConflicts: (confirmCheckpointConflicts) => set({confirmCheckpointConflicts}),
 
       setMode: (mode) => {
         set((state) => ({mode, resolvedMode: applyTheme(mode, state.themeId)}));

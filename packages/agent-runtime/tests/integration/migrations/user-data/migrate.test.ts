@@ -18,15 +18,23 @@ function writeSession(path: string, texts: readonly string[], options?: {readonl
   const root = file.conversation();
   const agent = {model: {provider: selectedPiModel.provider, modelId: selectedPiModel.id}};
   file.document("pi.agent", {kind: "conversation", conversationId: root}, agent, {history: "rewindable"});
+  const checkpoints: Record<string, object> = {};
   const answers = texts.map((text, turnIndex) => {
-    file.entry(root, {role: "user", text}, {kind: "supernova.user", data: {contentParts: [{type: "text", text}], turnIndex}});
+    const id = file.entry(root, {role: "user", text}, {kind: "supernova.user", data: {contentParts: [{type: "text", text}], turnIndex}});
+    const before = {sessionId: options?.fork ? "source" : "plain", status: "captured", checkpointId: `before-${id}`};
+    checkpoints[String(id)] = {capture: true, before, after: {...before, checkpointId: `after-${id}`}};
     return file.entry(root, {role: "assistant", text: `Answer to ${text}`});
   });
   // Undone after the first turn's answer: the session shows a fork that ends there, the rest kept to redo.
   const forked = options?.fork ? file.conversation({conversationId: root, at: answers[0]!}) : undefined;
   if (forked !== undefined) file.document("pi.agent", {kind: "conversation", conversationId: forked}, agent, {history: "rewindable"});
   // As 0.8.0 wrote it: a base, then a delta per change, so the conversion replays the deltas.
-  const state = file.document("supernova.session", {kind: "session"}, {conversation: root, forks: {}, checkpoints: {}}, {version: 2});
+  const state = file.document(
+    "supernova.session",
+    {kind: "session"},
+    {conversation: root, forks: {}, checkpoints, workspaceCheckpoint: {sessionId: "plain", status: "captured", checkpointId: "last"}},
+    {version: 2}
+  );
   if (forked !== undefined) {
     file.change(state, "delta", 2, [
       ["s", ["conversation"], forked],
@@ -71,15 +79,27 @@ describe("migrating a data root to stores", () => {
     writeSession(oldSessionFile(root, "forked"), ["Alpha", "Beta"], {fork: true});
     writeOldCatalog(root, [
       {id: "plain", projectPath, title: "Plain", pinned: true, createdAt: now, updatedAt: now},
-      {id: "forked", projectPath, title: "Forked", pinned: false, createdAt: now, updatedAt: "2026-01-02T00:00:00.000Z", worktree: {branch: "supernova/x", path: "/wt"}},
+      {
+        id: "forked",
+        projectPath,
+        forkedFrom: "source",
+        title: "Forked",
+        pinned: false,
+        createdAt: now,
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        worktree: {branch: "supernova/x", path: "/wt"},
+      },
       {id: "archived", projectPath, pinned: false, createdAt: now, updatedAt: now, archivedAt: now},
     ]);
     return {root, old};
   }
 
-  it("moves settings, credentials, the catalog, checkpoints and every session, and leaves the old folder as it was", async () => {
+  it("removes old and current snapshots but preserves the catalog, credentials, worktrees and conversation history", async () => {
     const projectPath = project();
     const {root, old} = await oldRoot(projectPath);
+    mkdirSync(join(root, "checkpoints", "projects"), {recursive: true});
+    mkdirSync(join(root, "worktrees"));
+    writeFileSync(join(root, "worktrees", "marker"), "keep");
     const pi = await createPiTestRuntime({root});
     runtimes.push(pi);
 
@@ -90,6 +110,7 @@ describe("migrating a data root to stores", () => {
       id: "forked",
       projectPath,
       title: "Forked",
+      forkedFrom: "source",
       pinned: false,
       createdAt: now,
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -113,8 +134,16 @@ describe("migrating a data root to stores", () => {
     expect(turnContents(forked).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
     expect(forked.undone.items.length).toBeGreaterThan(0);
 
-    // The old folder is the backup: everything stays but the checkpoints, which are renamed.
-    expect(readFileSync(join(root, "checkpoints", "projects", "marker"), "utf8")).toBe("kept");
+    expect((await pi.readCommitted("plain"))!.state).toEqual({conversation: 1, forks: {}});
+    expect(forked.lastCopiedTurnId).toBe(String(forked.entries.items[0]!.id));
+    await pi.chat.redo({sessionId: "forked"});
+    const full = await pi.chat.current("forked");
+    expect(full.lastCopiedTurnId).toBe(String(full.entries.items[2]!.id));
+    const state = (await pi.readCommitted("forked"))!.state;
+    expect(state).not.toHaveProperty("checkpoints");
+    expect(state).not.toHaveProperty("workspaceCheckpoint");
+    expect(existsSync(join(root, "checkpoints"))).toBe(false);
+    expect(readFileSync(join(root, "worktrees", "marker"), "utf8")).toBe("keep");
     expect(readdirSync(old).sort()).toEqual(["AGENTS.md", "auth.json", "models.json", "sessions", "settings.json", "skills"]);
     // Pi packages move where Pi's package manager keeps them now: nothing is installed again.
     expect(existsSync(join(root, "extensions", "npm", "marker"))).toBe(true);
@@ -134,11 +163,11 @@ describe("migrating a data root to stores", () => {
     runtimes.push(pi);
 
     pi.faux.setResponses([fauxAssistantMessage("Three's answer")]);
-    const {session} = await pi.sendMessage({message: "Three", modelReference: selectedModelReference, sessionId: "plain", captureCheckpoints: false});
+    const {session} = await pi.sendMessage({message: "Three", modelReference: selectedModelReference, sessionId: "plain"});
     expect(assistantTexts(session).at(-1)).toBe("Three's answer");
-    await pi.chat.undoCheckpoint({sessionId: "plain", force: true});
+    await pi.chat.undo({sessionId: "plain"});
     expect(turnContents(await pi.chat.current("plain"))).toHaveLength(2);
-    await pi.chat.redoCheckpoint({sessionId: "plain", force: true});
+    await pi.chat.redo({sessionId: "plain"});
     expect(turnContents(await pi.chat.current("plain"))).toHaveLength(3);
   });
 
@@ -158,10 +187,11 @@ describe("migrating a data root to stores", () => {
     expect(readdirSync(root).sort()).toEqual(["server", "userdata"]);
     expect(existsSync(join(oldFolder(root), "checkpoints"))).toBe(true);
 
-    const first = await createPiTestRuntime({root});
-    await first.unregister();
     const store = await openHostStore(join(root, "server"), ctx);
     try {
+      await migrateUserData({root, serverStore: store});
+      // Moving the layout alone must not move or delete the snapshot files.
+      expect(readFileSync(join(oldFolder(root), "checkpoints", "projects", "marker"), "utf8")).toBe("kept");
       // The marker skips the scan.
       expect(await migrateUserData({root, serverStore: store})).toBeUndefined();
     } finally {
@@ -169,6 +199,7 @@ describe("migrating a data root to stores", () => {
     }
     const second = await createPiTestRuntime({root});
     runtimes.push(second);
+    expect(existsSync(join(oldFolder(root), "checkpoints"))).toBe(false);
     expect((await second.list(projectPath)).map((item) => item.id)).toEqual(["plain", "forked"]);
   });
 

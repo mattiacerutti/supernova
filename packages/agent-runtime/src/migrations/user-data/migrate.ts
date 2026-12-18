@@ -1,5 +1,4 @@
-// The old folder is the backup: nothing in it changes except the renamed `checkpoints/` and `npm/`. Procedure and
-// guarantees: docs/internal/session-runtime.md#the-move-to-stores.
+// The old folder is the backup: this migration moves only npm/ and copies the rest.
 import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync} from "node:fs";
 import {mkdtemp} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -7,11 +6,12 @@ import {dirname, join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {isDeepStrictEqual} from "node:util";
 import type {Columns, ChordStore, Table, TableDefinition, Tx} from "@earendil-works/chord";
-import {createHost, defineFacet, defineDocument, local, map, query, str} from "@earendil-works/chord";
+import {createHost, defineFacet, local, query} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {Credential} from "@earendil-works/pi-ai";
 import type {StoreStorage} from "@earendil-works/pi-durable/storage/store";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
+import {withCompleted} from "@supernova/agent-runtime/migrations/completed";
 import type {DurableCounts} from "@supernova/agent-runtime/migrations/user-data/durable";
 import {convertDurable, verifyDurable} from "@supernova/agent-runtime/migrations/user-data/durable";
 import type {OldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
@@ -40,7 +40,6 @@ export interface MigrationSummary {
   readonly configuration: readonly string[];
   readonly catalog: Moved;
   readonly credentials: Moved;
-  readonly checkpoints: "migrated" | "done" | "absent" | "kept";
   readonly sessions: {
     readonly migrated: readonly string[];
     readonly skipped: readonly string[];
@@ -52,45 +51,7 @@ export interface MigrationSummary {
 
 type Moved = {readonly kind: "migrated"; readonly count: number} | {readonly kind: "done"} | {readonly kind: "absent"};
 
-// Once nothing failed: later starts skip the scan.
-// When each migration finished, by name; later starts skip what is here.
-const CompletedDoc = defineDocument("completed", {version: 1, schema: map(str()), initial: () => ({}), persist: true, checkpointWhen: () => true});
-const MigrationsData = local("supernova.data.migrations", {version: 1, params: {}, members: {}});
 const USER_DATA = "user-data";
-
-/** Reads, then optionally changes, the completed migrations, on a host of `store` of its own. */
-async function withCompleted<T>(store: ChordStore, fn: (completed: Readonly<Record<string, string>>, mark: (name: string) => Promise<void>) => Promise<T>): Promise<T> {
-  let outcome: {readonly ok: true; readonly value: T} | {readonly ok: false; readonly error: unknown} | undefined;
-  const facet = defineFacet<RuntimePrincipal>((host) =>
-    host.serve(MigrationsData, (_params, self) => {
-      const doc = self.document(CompletedDoc);
-      self.open(
-        async () => {
-          try {
-            const mark = async (name: string) => void (await self.tx(async (tx) => void ((await tx.draft(doc))[name] = new Date().toISOString()), context));
-            outcome = {ok: true, value: await fn(doc.value, mark)};
-          } catch (error) {
-            outcome = {ok: false, error};
-          }
-          return null;
-        },
-        () => undefined
-      );
-      return {};
-    })
-  );
-  const host = createHost<RuntimePrincipal>({principal: {kind: "server"}, store, onError: () => undefined});
-  try {
-    const report = await host.load([{name: "@supernova/migrations", facet}], context);
-    if (report.failed.length > 0) throw report.failed[0]!.error;
-    (await host.get(MigrationsData, {}, context)).release();
-  } finally {
-    await host.close(context);
-  }
-  if (!outcome) throw new Error("The migration could not open its record.");
-  if (!outcome.ok) throw outcome.error;
-  return outcome.value;
-}
 
 type Run = <R>(fn: (tx: Tx) => R | Promise<R>) => Promise<R>;
 
@@ -228,7 +189,7 @@ async function migrateSession(oldRoot: string, work: string, id: string, dryRun:
 
   // A version 1 session's entries are rewritten into turns; a later one is replayed as it is.
   const versionOne = versionOneState(old);
-  const counts = versionOne ? await rewriteVersionOne(old, versionOne, staging) : await replay(old, staging);
+  const counts = versionOne ? await rewriteVersionOne(old, versionOne, staging, id) : await replay(old, staging);
   if (!dryRun) renameSync(staging, target);
   return counts;
 }
@@ -248,11 +209,11 @@ async function replay(old: OldSession, staging: string): Promise<DurableCounts> 
   return converted.counts;
 }
 
-async function rewriteVersionOne(old: OldSession, state: VersionOneState, staging: string): Promise<DurableCounts> {
+async function rewriteVersionOne(old: OldSession, state: VersionOneState, staging: string, sessionId: string): Promise<DurableCounts> {
   const store = await openHostStore(staging, context);
   let rewritten: Rewritten;
   try {
-    rewritten = await writeTurnEntries(old, state, store, context);
+    rewritten = await writeTurnEntries(old, state, sessionId, store, context);
   } finally {
     await store.close(context);
   }
@@ -297,8 +258,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
   const dryRun = input.dryRun ?? false;
   const oldRoot = join(root, OLD_FOLDER);
   if (!existsSync(oldRoot)) return undefined;
-  const finished = await withCompleted(serverStore, async (completed) => completed[USER_DATA] !== undefined);
-  if (finished && !dryRun) return undefined;
+  if (!dryRun && (await withCompleted(serverStore, async (completed) => completed[USER_DATA] !== undefined))) return undefined;
 
   const work = dryRun ? await mkdtemp(join(tmpdir(), "supernova-migrate-dry-run-")) : root;
   try {
@@ -343,16 +303,6 @@ export async function migrateUserData(input: {readonly root: string; readonly se
       configuration.push("npm");
     }
 
-    // Safe to rename: shadow repositories hold no paths into the data folder.
-    let checkpoints: MigrationSummary["checkpoints"] = "absent";
-    if (existsSync(join(oldRoot, "checkpoints"))) {
-      if (existsSync(join(root, "checkpoints"))) checkpoints = "kept";
-      else {
-        if (!dryRun) renameSync(join(oldRoot, "checkpoints"), join(root, "checkpoints"));
-        checkpoints = "migrated";
-      }
-    } else if (existsSync(join(root, "checkpoints"))) checkpoints = "done";
-
     const sessions = {migrated: [] as string[], skipped: [] as string[], failed: [] as {id: string; error: string}[]};
     let entries = 0;
     let documents = 0;
@@ -375,7 +325,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
     if (!dryRun && sessions.failed.length === 0) {
       await withCompleted(serverStore, (_completed, mark) => mark(USER_DATA));
     }
-    return {root, dryRun, configuration, catalog, credentials, checkpoints, sessions, entries, documents};
+    return {root, dryRun, configuration, catalog, credentials, sessions, entries, documents};
   } finally {
     if (dryRun) rmSync(work, {recursive: true, force: true});
   }

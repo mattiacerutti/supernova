@@ -8,10 +8,8 @@ import type {
   ForkSeed,
   LoadHistoryPayload,
   LoadHistoryResult,
-  RedoCheckpointPayload,
   RevertToMessagePayload,
   SendMessagePayload,
-  UndoCheckpointPayload,
 } from "@supernova/contracts/services/chat/procedures";
 import type {UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/sessions/procedures";
@@ -80,7 +78,7 @@ export class Chat {
   private titled: boolean;
   private activity: SessionActivity | undefined;
 
-  // Durable knows nothing of checkpoint navigation, so it cannot say this session is busy with one.
+  // Durable knows nothing of turn navigation, so it cannot say this session is busy with one.
   private commandRunning = false;
   private cancelled = false;
 
@@ -110,7 +108,6 @@ export class Chat {
         extensions: () => [...deps.extensions, ...piExtensions.extensions],
         sessionId: deps.record.id,
         store: deps.store,
-        checkpoints: deps.checkpointStore,
         onEntriesCommitted: (at) => void ports.report({kind: "entries", at}).catch(() => undefined),
         onReport: (error) => void ports.report({kind: "notice", notice: {level: "warning", message: errorMessage(error, String(error))}}).catch(() => undefined),
       },
@@ -144,7 +141,7 @@ export class Chat {
     await this.file.close(context);
   }
 
-  public async updateActivity(frame: TranscriptFrame, context: Context): Promise<void> {
+  public async updateActivity(frame: TranscriptFrame): Promise<void> {
     const live = (frame.view.docs["pi.live"] ?? {}) as LiveState;
     const activity = sessionActivityOf(live);
     if (activity !== this.activity) {
@@ -153,8 +150,6 @@ export class Chat {
       this.activity = activity;
       await this.ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
     }
-
-    if (activity === "idle") await this.file.recordAfterTurnCheckpoints(context);
   }
 
   public loadHistory(input: LoadHistoryPayload, context: Context): Promise<LoadHistoryResult> {
@@ -200,12 +195,11 @@ export class Chat {
 
     if (this.cancelled) throw new Error("Session was cancelled.");
 
-    // Once the message is being placed, its turn record must land even if the caller leaves.
+    // A disconnect must not cancel an accepted send.
     const sent = await this.file.send(
       {
         content: images.length > 0 ? [{type: "text", text}, ...images] : text,
         contentParts,
-        captureCheckpoint: input.captureCheckpoints ?? true,
         model: {provider: model.provider, modelId: model.id, thinkingLevel: toPiThinkingLevel(input.modelReference.thinkingLevel)},
       },
       withoutAbortSignal(context)
@@ -233,43 +227,31 @@ export class Chat {
     });
   }
 
-  public undoCheckpoint(input: UndoCheckpointPayload, context: Context): Promise<void> {
+  public undo(context: Context): Promise<void> {
     return this.command(context, (commandContext) =>
-      this.file.navigate(
-        input.force ?? false,
-        ({active}) => {
-          if (active === 0) throw new Error("No checkpoint is available to undo.");
-          return active - 1;
-        },
-        commandContext
-      )
+      this.file.navigate(({active}) => {
+        if (active === 0) throw new Error("No turn is available to undo.");
+        return active - 1;
+      }, commandContext)
     );
   }
 
-  public redoCheckpoint(input: RedoCheckpointPayload, context: Context): Promise<void> {
+  public redo(context: Context): Promise<void> {
     return this.command(context, (commandContext) =>
-      this.file.navigate(
-        input.force ?? false,
-        ({turns, active}) => {
-          if (active >= turns.length) throw new Error("No checkpoint is available to redo.");
-          return active + 1;
-        },
-        commandContext
-      )
+      this.file.navigate(({turns, active}) => {
+        if (active >= turns.length) throw new Error("No turn is available to redo.");
+        return active + 1;
+      }, commandContext)
     );
   }
 
   public revertToMessage(input: RevertToMessagePayload, context: Context): Promise<void> {
     return this.command(context, (commandContext) =>
-      this.file.navigate(
-        input.force ?? false,
-        ({turns, active}) => {
-          const index = turns.findIndex((turn) => turn.turnId === input.turnId);
-          if (index === -1) throw new Error("Checkpoint target was not found.");
-          return index < active ? index : index + 1;
-        },
-        commandContext
-      )
+      this.file.navigate(({turns, active}) => {
+        const index = turns.findIndex((turn) => turn.turnId === input.turnId);
+        if (index === -1) throw new Error("Turn not found.");
+        return index < active ? index : index + 1;
+      }, commandContext)
     );
   }
 
@@ -279,7 +261,7 @@ export class Chat {
     this.cancelled = false;
     try {
       if (await this.file.isRunning(context)) throw new Error(BUSY);
-      // A restore or compaction must not stop halfway because the caller left.
+      // Navigation and compaction outlive the caller.
       await run(withoutAbortSignal(context));
     } finally {
       this.commandRunning = false;

@@ -5,13 +5,14 @@ import type {ConversationId, Cursor, EntryDraft, EntryId, EntryRecord, JsonObjec
 import {AgentDoc, createRegistry, Harness, ROOT_CONVERSATION_ID, UsageDoc} from "@earendil-works/pi-durable";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
-import type {CheckpointRef, SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {durableStorage} from "@supernova/agent-runtime/lib/chord/store";
 import type {OldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
 import {conversationEntries, documentValueAt, findOldDocument} from "@supernova/agent-runtime/migrations/user-data/old-session";
 
-interface OldTurnRecord extends TurnCheckpoints {
+interface OldTurnRecord {
+  readonly before?: {readonly sessionId: string};
   readonly contentParts: UserMessageContentPart[];
 }
 
@@ -20,7 +21,6 @@ export interface VersionOneState {
   readonly branch?: ConversationId;
   /** The last shown entry of `branch`: absent at its end, `null` when nothing is shown. */
   readonly leaf?: number | null;
-  readonly current?: CheckpointRef;
   readonly turns?: Readonly<Record<string, OldTurnRecord>>;
 }
 
@@ -31,7 +31,7 @@ const PAGE = 500;
 export function versionOneState(old: OldSession): VersionOneState | undefined {
   const document = findOldDocument(old, SessionStateDoc.definition.kind, {kind: "session"});
   const stored = document && documentValueAt(document);
-  return stored && stored.version < SessionStateDoc.definition.version ? (stored.value as VersionOneState) : undefined;
+  return stored?.version === 1 ? (stored.value as VersionOneState) : undefined;
 }
 
 function conversationDoc(old: OldSession, kind: string, conversationId: ConversationId): JsonObject | undefined {
@@ -58,14 +58,14 @@ function draftOf(entry: EntryRecord, ids: ReadonlyMap<number, number>, turn: Use
 export interface Rewritten {
   /** Each copied entry's new id, by its old one. */
   readonly ids: ReadonlyMap<number, number>;
-  readonly state: Pick<SessionState, "conversation" | "redoConversation" | "forks" | "workspaceCheckpoint" | "checkpoints">;
+  readonly state: SessionState;
 }
 
 /**
  * Durable cannot edit entries, so a version 1 session's branch is copied into `store` as new entries, each turn's user
  * entry a `supernova.user` one. Not copied: finished tasks, submissions, abandoned forks and the agent's history.
  */
-export async function writeTurnEntries(old: OldSession, state: VersionOneState, store: ChordStore, context: Context): Promise<Rewritten> {
+export async function writeTurnEntries(old: OldSession, state: VersionOneState, sessionId: string, store: ChordStore, context: Context): Promise<Rewritten> {
   const branchId = state.branch ?? (ROOT_CONVERSATION_ID as ConversationId);
   const branch = conversationEntries(old, branchId);
   const agent = conversationDoc(old, AgentDoc.definition.kind, branchId);
@@ -77,7 +77,7 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
     // Before the entries: a fork takes the agent as of its fork point.
     if (agent) await root.commit(async (tx) => void Object.assign(await tx.doc(AgentDoc, root.id), agent), context);
     const ids = new Map<number, number>();
-    const checkpoints: Record<string, TurnCheckpoints> = {};
+    let lastCopiedTurnId: number | undefined;
     let turnIndex = 0;
     for (let start = 0; start < branch.length; start += BATCH) {
       await root.commit(async (tx) => {
@@ -86,7 +86,7 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
           const turn = record && {contentParts: record.contentParts, turnIndex: turnIndex++};
           const copied = await tx.appendEntry(root.id, draftOf(entry, ids, turn));
           ids.set(entry.id, copied.id);
-          if (record) checkpoints[String(copied.id)] = {capture: record.capture, before: record.before, ...(record.after ? {after: record.after} : {})};
+          if (record?.before && record.before.sessionId !== sessionId) lastCopiedTurnId = copied.id;
         }
       }, context);
     }
@@ -106,8 +106,7 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
       if (fork && point === null && agent) Object.assign(await tx.doc(AgentDoc, fork.id), agent);
 
       const next = (await tx.doc(SessionStateDoc)) as unknown as SessionState;
-      next.checkpoints = checkpoints;
-      if (state.current) next.workspaceCheckpoint = state.current;
+      if (lastCopiedTurnId !== undefined) next.lastCopiedTurnId = lastCopiedTurnId;
       if (fork) {
         next.conversation = fork.id;
         next.redoConversation = root.id;
@@ -118,8 +117,7 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
       conversation: fork?.id ?? root.id,
       ...(fork ? {redoConversation: root.id} : {}),
       forks: fork ? {[String(point)]: fork.id} : {},
-      ...(state.current ? {workspaceCheckpoint: state.current} : {}),
-      checkpoints,
+      ...(lastCopiedTurnId === undefined ? {} : {lastCopiedTurnId}),
     };
     return {ids, state: written};
   } finally {
@@ -130,7 +128,7 @@ export async function writeTurnEntries(old: OldSession, state: VersionOneState, 
 /**
  * Reads the rewritten session back through `Storage` and compares it with the old one: the branch's entries in order
  * with what each holds (a turn's `supernova.user` data, references to earlier entries mapped to their new ids), and the
- * state's conversations, undo fork, workspace checkpoint and each turn's checkpoints.
+ * state's conversations, undo fork and copied history.
  */
 export async function verifyTurnEntries(old: OldSession, state: VersionOneState, rewritten: Rewritten, after: Storage, context: Context): Promise<void> {
   const same = (what: string, a: unknown, b: unknown): void => {
@@ -163,13 +161,8 @@ export async function verifyTurnEntries(old: OldSession, state: VersionOneState,
     conversation: value.conversation,
     ...(value.redoConversation === undefined ? {} : {redoConversation: value.redoConversation}),
     forks: value.forks,
-    ...(value.workspaceCheckpoint === undefined ? {} : {workspaceCheckpoint: value.workspaceCheckpoint}),
-    checkpoints: value.checkpoints,
+    ...(value.lastCopiedTurnId === undefined ? {} : {lastCopiedTurnId: value.lastCopiedTurnId}),
   });
-  // The state's turns point at entries that hold them.
-  for (const id of Object.keys(rewritten.state.checkpoints)) {
-    if (!stored.some((entry) => String(entry.id) === id && entry.kind === USER_ENTRY_KIND)) throw new Error(`Turn ${id}'s checkpoints name no turn after the rewrite`);
-  }
 }
 
 /** What a rewritten session holds, as Durable reads it: for the migration's summary. */

@@ -7,7 +7,7 @@ Supernova is an opinionated development environment built on Pi's libraries. The
 - **Speed is a feature.** Long sessions, rapid streams, and dense timelines must stay responsive. Weigh rendering, network, and runtime cost, not only the empty screen.
 - **Correctness before convenience.** Behavior stays predictable through reconnects, restarts, and partial streams. A simpler implementation that loses work or hides a failure is not simpler.
 - **Polish is part of the work.** Loading and failure states, keyboard interaction, scrolling, spacing, and transitions belong to the feature, not a later pass.
-- **Minimal by choice.** A feature must improve a real agentic coding workflow enough to justify its complexity, interface weight, and maintenance. Supernova is for developers who review, test, and own what agents produce; it is not a no-code generator, an autonomous system that removes engineering judgment, or a configurable replacement for every tool. Minimal means fewer concepts and less chrome, never fewer safeguards: checkpoints, failure states, and recovery stay first-class.
+- **Minimal by choice.** A feature must improve a real agentic coding workflow enough to justify its complexity, interface weight, and maintenance. Supernova is for developers who review, test, and own what agents produce; it is not a no-code generator, an autonomous system that removes engineering judgment, or a configurable replacement for every tool. Minimal means fewer concepts and less chrome, never fewer safeguards: data-loss protection, failure states, and recovery stay first-class.
 - **Pi is the engine, not the product.** Supernova is not a front end for Pi's coding agent. Reuse Pi's libraries wherever they own the problem and keep provider-specific work out of Supernova's code; Supernova owns what an application decides (its data, settings, instructions and skills, system prompt).
 - **Small systems.** Stop at the first option that meets the requirement: no change, existing code, the platform, an installed dependency, then new code. No speculative options, wrappers, or single-use abstractions. Never simplify away validation at a trust boundary, data-loss protection, security, or accessibility.
 
@@ -22,7 +22,6 @@ The author navigates and reviews this codebase by its tree. A file's whole path,
   ```text
   features/chat/
     lib/
-      checkpoints/    git-commands.ts  git-paths.ts  ref-names.ts  shadow-repository.ts
       prompt/         instructions.ts  resources.ts  skills.ts  system-prompt.ts
       storage/        reads.ts  state.ts
       transcript/     context-usage.ts  document.ts  history-pages.ts
@@ -62,7 +61,7 @@ Every behavior change ships with a test in the **outermost layer that can observ
 - Races, injected failures, recovery, and migrations get an integration test over the real server host (`packages/agent-runtime/tests/integration`), holding the racing step open rather than sleeping.
 - Unit tests are for pure functions only.
 
-Failure mode to avoid: a fix to "archive loses the session's checkpoints" lands with a unit test of a helper, or a test that replaces `Sessions` with `vi.fn()`. Neither would fail if archive broke again. Drive archive through the real server host and assert the checkpoints on disk.
+Failure mode to avoid: a fix to "archive deletes the session's history" lands with a unit test of a helper, or a test that replaces `Sessions` with `vi.fn()`. Neither would fail if archive broke again. Drive archive through the real server host and assert the session history on disk.
 
 Read the [testing skill](.agents/skills/testing/SKILL.md) before writing tests: it covers the harnesses, fixtures, and model scripting.
 
@@ -97,16 +96,15 @@ When you commit, follow the [commit-message skill](.agents/skills/commit-message
 
 `docs/` is for people using Supernova; `docs/internal/` is for building it. Read the guide for the area you touch before editing it.
 
-| When working on…                                       | Read                                                    |
-| ------------------------------------------------------ | ------------------------------------------------------- |
-| Package boundaries, hosting modes, the data root       | [Architecture](docs/internal/architecture.md)           |
-| React UI, styling, client state, server access         | [Web](docs/internal/web.md)                             |
-| Runtime features, Chord objects, Pi integration        | [Agent runtime](docs/internal/agent-runtime.md)         |
-| Contracts, payloads, wire errors                       | [Contracts](docs/internal/contracts.md)                 |
-| Sessions, streaming, reconnects, persistence, recovery | [Session runtime](docs/internal/session-runtime.md)     |
-| Checkpoint capture, restore, Git preservation          | [Checkpoint system](docs/internal/checkpoint-system.md) |
-| Publishing releases                                    | [Release](docs/internal/release.md)                     |
-| Desktop icons                                          | [Icons](docs/internal/icons.md)                         |
-| Writing or moving documentation                        | [Documentation](docs/internal/documentation.md)         |
+| When working on…                                       | Read                                                |
+| ------------------------------------------------------ | --------------------------------------------------- |
+| Package boundaries, hosting modes, the data root       | [Architecture](docs/internal/architecture.md)       |
+| React UI, styling, client state, server access         | [Web](docs/internal/web.md)                         |
+| Runtime features, Chord objects, Pi integration        | [Agent runtime](docs/internal/agent-runtime.md)     |
+| Contracts, payloads, wire errors                       | [Contracts](docs/internal/contracts.md)             |
+| Sessions, streaming, reconnects, persistence, recovery | [Session runtime](docs/internal/session-runtime.md) |
+| Publishing releases                                    | [Release](docs/internal/release.md)                 |
+| Desktop icons                                          | [Icons](docs/internal/icons.md)                     |
+| Writing or moving documentation                        | [Documentation](docs/internal/documentation.md)     |
 
 When comparing with other projects, look in `.context/` first (for example `.context/pi`). If a rule here conflicts with the task, say so and get confirmation before breaking it.

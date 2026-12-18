@@ -5,8 +5,6 @@ import {isDeepStrictEqual} from "node:util";
 import type {Api, AssistantMessage as PiAssistantMessage, Context as PiContext, FauxProviderHandle, Model, ModelsSimpleStreamOptions, Provider} from "@earendil-works/pi-ai";
 import {fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, InMemoryModelsStore} from "@earendil-works/pi-ai";
 import type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
-import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {Watchable} from "@earendil-works/chord";
 import {openStore, sqliteBackend} from "@earendil-works/chord";
@@ -16,7 +14,7 @@ import {createRegistry, Harness} from "@earendil-works/pi-durable";
 import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/store";
 import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import type {SettingsData} from "@supernova/agent-runtime/features/settings/lib/schema";
-import type {SessionState, TurnCheckpoints} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
@@ -24,14 +22,7 @@ import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
 import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
 import type {StatusChange} from "@supernova/agent-runtime/features/sessions/natives/session-status";
 import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
-import type {
-  CompactSessionPayload,
-  LoadHistoryPayload,
-  RedoCheckpointPayload,
-  RevertToMessagePayload,
-  SendMessagePayload,
-  UndoCheckpointPayload,
-} from "@supernova/contracts/services/chat/procedures";
+import type {CompactSessionPayload, LoadHistoryPayload, RevertToMessagePayload, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ChatOwner} from "@supernova/contracts/services/chat/services";
 import type {ListedSession, SessionStatuses} from "@supernova/contracts/services/sessions/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
@@ -123,7 +114,6 @@ function fauxAnthropic(faux: FauxProviderHandle): Provider {
 }
 
 export async function createPiTestRuntime(input?: {
-  readonly checkpointStore?: CheckpointStore;
   readonly tokensPerSecond?: number;
   /** The global settings.json; `setSettings` changes it as a user edits the file. */
   readonly settings?: SettingsData;
@@ -195,20 +185,7 @@ export async function createPiTestRuntime(input?: {
     },
   };
 
-  const checkpointStore = input?.checkpointStore ?? new FileCheckpointStore(join(root, "checkpoints"));
-  // `settled` waits on running captures instead of reading the session file while git snapshots the project.
-  const capturing = new Set<Promise<void>>();
-  const countedStore: CheckpointStore = {
-    capture: (capture) => {
-      const running = checkpointStore.capture(capture);
-      const tracked = running.finally(() => capturing.delete(tracked)).catch(() => undefined);
-      capturing.add(tracked);
-      return running;
-    },
-    deleteSession: (session) => checkpointStore.deleteSession(session),
-    restore: (restore) => checkpointStore.restore(restore),
-  };
-  const server = await startTestServerHost({root, providers: providersOf, checkpointStore: countedStore, resources});
+  const server = await startTestServerHost({root, providers: providersOf, resources});
   await providers!.refresh({allowNetwork: false});
   const ctx = BACKGROUND_CONTEXT;
   const owner = server.client;
@@ -284,22 +261,21 @@ export async function createPiTestRuntime(input?: {
     });
     return read;
   };
-  const committedTurns = async (sessionId: string): Promise<Readonly<Record<string, TurnCheckpoints>>> => (await readCommitted(sessionId))?.state.checkpoints ?? {};
 
   const chat = {
     sendMessage: ({sessionId, ...input}: SendMessagePayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.sendMessage(input, ctx)),
     compact: ({sessionId, ...input}: CompactSessionPayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.compact(input, ctx)),
     abort: ({sessionId}: {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.abort(ctx)),
     // A navigation's document follows its reply, once the conversation it moved to is attached.
-    undoCheckpoint: ({sessionId, ...input}: UndoCheckpointPayload & {readonly sessionId: string}) =>
+    undo: ({sessionId}: SessionIdPayload) =>
       navigated(
         sessionId,
-        withChat(sessionId, (chat) => chat.undoCheckpoint(input, ctx))
+        withChat(sessionId, (chat) => chat.undo(ctx))
       ),
-    redoCheckpoint: ({sessionId, ...input}: RedoCheckpointPayload & {readonly sessionId: string}) =>
+    redo: ({sessionId}: SessionIdPayload) =>
       navigated(
         sessionId,
-        withChat(sessionId, (chat) => chat.redoCheckpoint(input, ctx))
+        withChat(sessionId, (chat) => chat.redo(ctx))
       ),
     revertToMessage: ({sessionId, ...input}: RevertToMessagePayload & {readonly sessionId: string}) =>
       navigated(
@@ -314,10 +290,6 @@ export async function createPiTestRuntime(input?: {
     },
     stop: async (sessionId: string) => {
       await sessionHosts.release(sessionId, {abort: false});
-    },
-    release: async (input: {readonly sessionId: string; readonly workspacePath: string}) => {
-      await sessionHosts.release(input.sessionId, {abort: false});
-      await checkpointStore.deleteSession({projectRoot: input.workspacePath, sessionId: input.sessionId});
     },
     dispose: () => server.close(),
   };
@@ -391,28 +363,12 @@ export async function createPiTestRuntime(input?: {
   const settled = async (sessionId: string, timeoutMs?: number): Promise<void> => {
     await waitUntil(
       async () => {
-        if ((await chat.current(sessionId)).live.run !== undefined) throw new Error("Session is still running.");
+        const session = await chat.current(sessionId);
+        if (session.live.run) throw new Error("Session is still running.");
+        await showsCurrentConversation(sessionId, (await committed(sessionId))?.lastEntryId);
       },
       {timeoutMs}
     );
-    const recorded = async () => {
-      const files = await committed(sessionId);
-      if (Object.values(files?.state.checkpoints ?? {}).some((record) => record.after === undefined)) throw new Error("A turn has no after-turn checkpoint yet.");
-      await showsCurrentConversation(sessionId, files?.lastEntryId);
-    };
-    // A capture takes as long as git does on the machine: the wait for its record starts once it finished.
-    let done = false;
-    while (!done) {
-      while (capturing.size > 0) await Promise.all(capturing);
-      await waitUntil(
-        async () => {
-          // A capture that started meanwhile ends this wait; the next one starts after it.
-          if (capturing.size === 0) await recorded();
-          done = capturing.size === 0;
-        },
-        {timeoutMs, intervalMs: 25}
-      );
-    }
   };
 
   const showsCurrentConversation = async (sessionId: string, lastEntryId: number | undefined) => {
@@ -454,13 +410,7 @@ export async function createPiTestRuntime(input?: {
 
   const appendConversation = async (sessionId: string, options?: {readonly assistantText?: string; readonly requestText?: string}) => {
     faux.setResponses([fauxAssistantMessage(options?.assistantText ?? "Existing response")]);
-    await sendMessage({message: options?.requestText ?? "Existing request", modelReference: selectedModelReference, sessionId, captureCheckpoints: false});
-  };
-
-  const turnRecords = async (sessionId: string) => {
-    return Object.entries(await committedTurns(sessionId))
-      .toSorted(([left], [right]) => Number(left) - Number(right))
-      .map(([, record]) => record);
+    await sendMessage({message: options?.requestText ?? "Existing request", modelReference: selectedModelReference, sessionId});
   };
 
   return {
@@ -483,7 +433,6 @@ export async function createPiTestRuntime(input?: {
     list,
     search,
     operations,
-    checkpointStore,
     server,
     get refreshCount() {
       return refreshCount;
@@ -496,7 +445,7 @@ export async function createPiTestRuntime(input?: {
     setSettings,
     sessions: sessionsFeature,
     titles,
-    turnRecords,
+    readCommitted,
     unregister: async () => {
       stopReports();
       sessionsOwner.release();

@@ -44,7 +44,7 @@ describe("persisted names", () => {
     runtimes.push(pi);
     const {info} = await pi.createSession();
     pi.faux.setResponses([fauxAssistantMessage("Answer")]);
-    await pi.sendMessage({message: "Hi", modelReference: selectedModelReference, sessionId: info.id, captureCheckpoints: false});
+    await pi.sendMessage({message: "Hi", modelReference: selectedModelReference, sessionId: info.id});
     await pi.chat.stop(info.id);
 
     expect(persistedNames(join(root, "server", "store.sqlite"))).toEqual({

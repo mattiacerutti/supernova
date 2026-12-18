@@ -83,12 +83,10 @@ function serveOperations(host: FacetHost<RuntimePrincipal>): void {
     self.get(SessionsData, {});
     self.get(SessionStatusState, {});
     const config = self.get(RuntimeConfig, {});
-    const chatRuntime = nativeOf(self, ChatRuntimeNative);
     const deps: OperationDeps = {
       sessions: nativeOf(self, SessionsNative),
       status: nativeOf(self, SessionStatusNative),
       hosts: nativeOf(self, SessionHostsNative),
-      checkpoints: () => chatRuntime().checkpointStore,
       worktreesRoot: () => config.paths.value.worktreesRoot,
     };
 

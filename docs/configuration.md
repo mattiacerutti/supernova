@@ -12,7 +12,7 @@ Connect providers and change common preferences in **Settings**. Edit the files 
   models.json      your providers and models: see Models
 ```
 
-Everything else in this folder is Supernova's own data, including your sessions, sign-ins, and checkpoints. Don't edit or delete it.
+Everything else in this folder is Supernova's own data, including your sessions and sign-ins. Don't edit or delete it.
 
 Set `SUPERNOVA_HOME` to use a different folder.
 

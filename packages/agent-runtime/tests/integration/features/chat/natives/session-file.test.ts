@@ -6,7 +6,6 @@ import {fauxAssistantMessage, fauxProvider, fauxToolCall, InMemoryCredentialStor
 import {afterEach, describe, expect, it} from "vitest";
 import type {SessionFileSetup} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
-import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
@@ -21,10 +20,7 @@ import {createPiTestRuntime, selectedPiModel, waitUntil} from "@tests/support/te
 
 async function openFile(setup: Omit<SessionFileSetup, "images"> & {readonly sessionId: string; readonly dir: string}) {
   const store = await openHostStore(setup.dir, ctx);
-  const file = await SessionFile.open(
-    {...setup, images: undefined, store, checkpoints: new FileCheckpointStore(join(setup.dir, "..", "checkpoints")), onReport: () => undefined},
-    ctx
-  );
+  const file = await SessionFile.open({...setup, images: undefined, store, onReport: () => undefined}, ctx);
   const close = file.close.bind(file);
   file.close = async (context) => {
     await close(context);
@@ -64,7 +60,7 @@ describe("a session file", () => {
       const model = {provider: selectedPiModel.provider, modelId: selectedPiModel.id, thinkingLevel: "off"};
       const send = async (text: string) => {
         pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-        const sent = await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
+        const sent = await file.send({content: text, contentParts: [{type: "text", text}], model}, ctx);
         expect((await sent.answered()).status).toBe("done");
       };
       const userTexts = (entries: readonly {readonly kind: string; readonly model?: readonly unknown[]}[]) =>
@@ -78,7 +74,7 @@ describe("a session file", () => {
       await expect(file.transcript.loadHistory({side: "entries", edge: secondTurn}, cancelled)).rejects.toThrow("This operation was aborted");
       const stateOf = async () => (await file.transcript.currentFrame(ctx)).state;
       const documentAfter = async (activeCount: number) => {
-        await file.navigate(false, () => activeCount, ctx);
+        await file.navigate(() => activeCount, ctx);
         return documentOf(file, record);
       };
 
@@ -102,8 +98,6 @@ describe("a session file", () => {
       await documentAfter(1);
       expect((await stateOf()).conversation).toBe(afterFirst.conversation);
 
-      // Sending from undone turns continues the shown conversation and drops the undone turn's checkpoints.
-      const second = undone.undone.items[0]!.id;
       await send("Branch");
       const branched = await documentOf(file, record);
       expect(userTexts(branched.entries.items)).toEqual(["First", "Branch"]);
@@ -111,8 +105,6 @@ describe("a session file", () => {
       const state = await stateOf();
       expect(state).toMatchObject({conversation: afterFirst.conversation});
       expect(state.redoConversation).toBeUndefined();
-      expect(state.checkpoints[String(second)]).toBeUndefined();
-      expect(Object.keys(state.checkpoints)).toHaveLength(2);
 
       // The fork has grown past where it was made, so undoing the new turn forks again instead of reusing it.
       await documentAfter(1);
@@ -145,7 +137,7 @@ describe("a session file", () => {
     const model = {provider: selectedPiModel.provider, modelId: selectedPiModel.id, thinkingLevel: "off"};
     const send = async (text: string) => {
       pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-      const sent = await file.send({content: text, contentParts: [{type: "text", text}], captureCheckpoint: false, model}, ctx);
+      const sent = await file.send({content: text, contentParts: [{type: "text", text}], model}, ctx);
       expect((await sent.answered()).status).toBe("done");
     };
     const following = await file.transcript.follow({advance: (call) => void (call.kind === "value" && frames.push(call.value)), end: () => undefined}, ctx);
@@ -160,7 +152,7 @@ describe("a session file", () => {
           {id: id + 1, conversationId: 1, kind: "pi.assistant", model: [fauxAssistantMessage(`Answer ${turn}`)]} as unknown as EntryRecord
         );
       }
-      await file.seed({entries, checkpoints: {}}, ctx);
+      await file.seed({entries}, ctx);
 
       const userCount = (entries: readonly EntryRecord[]) => entries.filter((entry) => entry.kind === USER_ENTRY_KIND).length;
       // Each page of new turns attaches the view again, from the newest page and the turn before it.
@@ -170,7 +162,7 @@ describe("a session file", () => {
       await waitUntil(() => expect(userCount(frames.at(-1)!.view.entries)).toBe(22));
 
       const emitted = frames.length;
-      await file.navigate(false, () => 10, ctx);
+      await file.navigate(() => 10, ctx);
       await waitUntil(() => expect(frames.length).toBeGreaterThan(emitted));
       const reverted = frames.at(-1)!;
       expect(reverted.state.redoConversation).toBe(1);
@@ -225,7 +217,6 @@ describe("a session file", () => {
       {
         content: "What does hello.txt say?",
         contentParts: [{type: "text", text: "What does hello.txt say?"}],
-        captureCheckpoint: false,
         model: {provider: "anthropic", modelId: "m", thinkingLevel: "off"},
       },
       ctx
@@ -238,8 +229,6 @@ describe("a session file", () => {
     expect(snapshot).not.toHaveProperty("turns");
     expect(snapshot.entries.items[2]?.model?.[0]).toMatchObject({role: "toolResult", toolName: "read", content: [{type: "text", text: "hi there\n"}]});
     expect(systemPrompt).toContain("read: Read file contents");
-    await file.recordAfterTurnCheckpoints(ctx);
-    expect((await file.transcript.currentFrame(ctx)).state.checkpoints[String(user!.id)]?.after).toMatchObject({status: "disabled"});
     await file.close(ctx);
   });
 });
