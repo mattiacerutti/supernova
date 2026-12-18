@@ -56,7 +56,7 @@ Chord objects carry their kind in their name, in TypeScript and on the wire, so 
 
 ## Errors
 
-Throw a declared contract error where the failure is detected, when a client needs to tell it apart; throw a plain `Error` otherwise. Don't classify causes later. Wire representation lives in [Contracts](contracts.md#errors).
+Throw a declared contract error where the failure is detected, when a client needs to tell it apart (Stop before placement throws `SendCancelledError`); throw a plain `Error` otherwise. Don't classify causes later. Wire representation lives in [Contracts](contracts.md#errors).
 
 ## State clients follow
 
@@ -92,12 +92,12 @@ Pi extensions are the exception: `features/extensions/` loads, bridges, and upda
 
 ## Sessions and chat
 
-A session is the container: its record (title, project, worktree, pin), lifecycle, and status, owned by `sessions` on the server host. The chat is the conversation inside it (send, abort, compact, turn navigation, the `ChatDocument`), owned by `chat` on the session's host. What belongs to a session but not its chat (terminals, the worktree, the title) never goes through `chat`, and the chat's document is never called a session.
+A session is the container: its record (title, project, worktree, pin), lifecycle, and status, owned by `sessions` on the server host. The chat is the conversation inside it (send, compact, turn navigation, the `ChatDocument`), owned by `chat` on the session's host. What belongs to a session but not its chat (terminals, the worktree, the title) never goes through `chat`, and the chat's document is never called a session.
 
 The chat's natives split by who writes:
 
 - `SessionFile` owns writes to the Durable harness. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).
 - `Transcript` reads what the timeline shows and writes nothing.
-- `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the busy guard, the title, message preparation, extensions, reports to the server).
+- `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the title, extensions, reports to the server).
 
-Undo, redo, and revert share `SessionFile.navigate`; see [Session runtime](session-runtime.md#history-and-presentation).
+While a send or compaction waits for a live chat, Stop cancels only the client's wait. Once dispatched, keep the command's reply and send Stop to `SessionsService.abort`. The server cancels setup until it dispatches the first message, then forwards Stop to the running chat. A late Stop must not open a session host.

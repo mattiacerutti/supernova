@@ -15,6 +15,7 @@ All notable changes to Supernova are documented in this file.
 ### Added
 
 - Added the ⌘, (Ctrl+, on Windows and Linux) shortcut to open settings.
+- Added the ability to stop manual compaction.
 
 ### Changed
 
@@ -27,6 +28,7 @@ All notable changes to Supernova are documented in this file.
 
 - Fixed the timeline scrollbar fading along with messages near the top and bottom of the conversation.
 - Fixed tool calls that arrived together appearing one at a time after the timeline had already scrolled to make room for them.
+- Fixed the composer losing your draft when a message couldn't be sent.
 
 ### Removed
 

@@ -265,7 +265,6 @@ export async function createPiTestRuntime(input?: {
   const chat = {
     sendMessage: ({sessionId, ...input}: SendMessagePayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.sendMessage(input, ctx)),
     compact: ({sessionId, ...input}: CompactSessionPayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.compact(input, ctx)),
-    abort: ({sessionId}: {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.abort(ctx)),
     // A navigation's document follows its reply, once the conversation it moved to is attached.
     undo: ({sessionId}: SessionIdPayload) =>
       navigated(
@@ -299,6 +298,7 @@ export async function createPiTestRuntime(input?: {
       await sessionsOwner.create(payload, ctx);
       return chat.current(payload.id);
     },
+    abort: (payload: SessionIdPayload) => sessionsOwner.abort(payload, ctx),
     fork: (payload: ForkSessionPayload) => sessionsOwner.fork(payload, ctx),
     rename: (payload: RenameSessionPayload) => sessionsOwner.rename(payload, ctx),
     get: ({sessionId}: SessionIdPayload) => chat.current(sessionId),
@@ -360,7 +360,7 @@ export async function createPiTestRuntime(input?: {
     }
   };
 
-  const settled = async (sessionId: string, timeoutMs?: number): Promise<void> => {
+  const settled = async (sessionId: string, timeoutMs = 10_000): Promise<void> => {
     await waitUntil(
       async () => {
         const session = await chat.current(sessionId);

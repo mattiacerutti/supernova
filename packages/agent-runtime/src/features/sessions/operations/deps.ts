@@ -5,6 +5,7 @@ import type {SessionStatus} from "@supernova/agent-runtime/features/sessions/nat
 export interface OperationDeps {
   readonly sessions: () => Sessions;
   readonly status: () => SessionStatus;
+  readonly starting: () => Map<string, () => void>;
   readonly hosts: () => SessionHostsControl;
   readonly worktreesRoot: () => string;
 }

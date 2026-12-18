@@ -25,7 +25,7 @@ export interface SessionHostsDeps {
   readonly onHostClosed: (sessionId: string) => void;
 }
 
-const ABORT_READY_MS = 1_000;
+const RELEASE_READY_MS = 1_000;
 const RELOAD_READY_MS = 5_000;
 
 export class SessionHosts {
@@ -52,11 +52,16 @@ export class SessionHosts {
     );
   }
 
+  public async abort(sessionId: string): Promise<void> {
+    // A late Stop must not reopen a closed session and resume its work.
+    if (this.hosts.has(sessionId)) await this.withChat(sessionId, (chat) => chat.abort(BACKGROUND_CONTEXT));
+  }
+
   public async release(sessionId: string, options?: {readonly abort?: boolean}): Promise<void> {
     const starting = this.hosts.get(sessionId);
 
     // Before the suspension, which would hold the abort back with every other call.
-    if (starting && options?.abort) await this.withChat(sessionId, (chat) => chat.abort(BACKGROUND_CONTEXT), ABORT_READY_MS).catch(() => undefined);
+    if (starting && options?.abort) await this.withChat(sessionId, (chat) => chat.abort(BACKGROUND_CONTEXT), RELEASE_READY_MS).catch(() => undefined);
     this.route.suspend(SessionHostKind({id: sessionId}));
     if (!starting) return;
 
@@ -82,7 +87,7 @@ export class SessionHosts {
     await Promise.all([...this.hosts.keys()].map((sessionId) => this.release(sessionId)));
   }
 
-  private async withChat<T>(sessionId: string, call: (chat: ChatServer) => Promise<T>, readyTimeout: number): Promise<T> {
+  private async withChat<T>(sessionId: string, call: (chat: ChatServer) => Promise<T>, readyTimeout?: number): Promise<T> {
     const chat = await this.deps.server.get(ChatService, {sessionId}, BACKGROUND_CONTEXT, {readyTimeout});
     try {
       return await call(expectGranted(chat, "server"));

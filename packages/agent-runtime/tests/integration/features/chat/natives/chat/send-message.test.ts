@@ -20,6 +20,7 @@ import {
   turnContents,
   waitUntil,
 } from "@tests/support/test-runtime";
+import {gate} from "@tests/support/async";
 
 function shownToolCalls(versions: readonly ChatDocument[]): Array<{readonly name: string; readonly arguments: Record<string, unknown>}> {
   return versions.flatMap((session) => {
@@ -404,16 +405,14 @@ describe("sending messages", () => {
     const pi = await createPiTestRuntime();
     runtimes.push(pi);
     const {info} = await pi.createSession();
+    const titles = vi.spyOn(pi.titles, "next");
     // Preparation reads the session's skills; holding that read open holds the send before it prompts the model.
-    let completePreparation: (() => void) | undefined;
-    const preparationStarted = new Promise<void>((resolveStarted) => {
-      vi.spyOn(pi.resources, "listSkills").mockImplementation(
-        () =>
-          new Promise((resolveSkills) => {
-            completePreparation = () => resolveSkills([]);
-            resolveStarted();
-          })
-      );
+    const preparationStarted = gate();
+    const completePreparation = gate();
+    vi.spyOn(pi.resources, "listSkills").mockImplementation(async () => {
+      preparationStarted.release();
+      await completePreparation.wait;
+      return [];
     });
     pi.faux.setResponses([fauxAssistantMessage("Should not run.")]);
 
@@ -426,12 +425,31 @@ describe("sending messages", () => {
       sessionId: info.id,
     });
 
-    await preparationStarted;
-    await pi.chat.abort({sessionId: info.id});
-    completePreparation?.();
-    await expect(sendRun).rejects.toThrow("Session was cancelled.");
+    await preparationStarted.wait;
+    try {
+      await pi.sessions.abort({sessionId: info.id});
+      await expect(sendRun).rejects.toMatchObject({code: "SendCancelledError"});
+      expect(titles).not.toHaveBeenCalled();
+      expect(pi.faux.state.callCount).toBe(0);
+    } finally {
+      completePreparation.release();
+    }
+  });
 
-    expect(pi.faux.state.callCount).toBe(0);
+  it("reports an unanswered input when the selected model disappears after preparation", async () => {
+    const pi = await createPiTestRuntime();
+    runtimes.push(pi);
+    const {info} = await pi.createSession();
+    const read = pi.resources.listSkills.bind(pi.resources);
+    vi.spyOn(pi.resources, "listSkills").mockImplementationOnce(async (project) => {
+      pi.models.deleteProvider(selectedPiModel.provider);
+      return read(project);
+    });
+    const contentParts = [{type: "reference" as const, kind: "skill" as const, id: "demo", value: "demo", name: "Demo"}];
+    await pi.chat.sendMessage({sessionId: info.id, contentParts, modelReference: selectedModelReference});
+    await pi.settled(info.id);
+    expect(turnContents(await pi.chat.current(info.id))).toEqual([contentParts]);
+    await waitUntil(() => expect(pi.reports).toEqual(["The message was not answered (no_model)."]));
   });
 
   it("shows the running turn in reads and settles idle after aborting an active provider request", async () => {
@@ -461,7 +479,7 @@ describe("sending messages", () => {
       expect(running.live.run).toBeDefined();
       expect(turnContents(running)).toEqual([[{text: "Existing request", type: "text"}], [{text: "Fix it", type: "text"}]]);
 
-      const abortRun = pi.chat.abort({sessionId: info.id});
+      const abortRun = pi.sessions.abort({sessionId: info.id});
       await waitUntil(() => expect(activities(observation.board, info.id)).toContain("running"));
       await waitUntil(() => expect(providerSignal?.aborted).toBe(true));
       releaseProvider?.();
@@ -505,7 +523,7 @@ describe("recovering a session after the server stops mid-turn", () => {
   it("resumes the interrupted turn from its file and settles it", async () => {
     const root = mkdtempSync(join(tmpdir(), "supernova-restart-"));
     const first = await createPiTestRuntime({root});
-    const {info} = await first.createSession();
+    const {info} = await first.createSession(mkdtempSync(join(root, "project-")));
     const started = new Promise<void>((resolve) => {
       first.faux.setResponses([
         async (_context, options) => {
@@ -523,12 +541,16 @@ describe("recovering a session after the server stops mid-turn", () => {
     const second = await createPiTestRuntime({root});
     try {
       second.faux.setResponses([fauxAssistantMessage("Recovered answer.")]);
+      // Stop after shutdown must not reopen the host and abort the recovering turn.
+      await second.sessions.abort({sessionId: info.id});
       await second.sessions.get({sessionId: info.id});
       expect(second.lastError(info.id)).toBeNull();
       await waitUntil(async () => {
         const session = await second.sessions.get({sessionId: info.id});
         expect(assistantTexts(session)).toContain("Recovered answer.");
       });
+      await second.settled(info.id);
+      expect(second.lastError(info.id)).toBeNull();
       expect(turnContents(await second.sessions.get({sessionId: info.id}))).toEqual([[{text: "Long task", type: "text"}]]);
     } finally {
       await second.unregister();

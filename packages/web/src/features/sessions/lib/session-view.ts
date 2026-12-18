@@ -50,7 +50,7 @@ export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: S
   return {
     status: statusOf(activity, optimism),
     // Until the runtime reports a step or the run starts.
-    setupStep: entry?.setupStep ?? (activity === "idle" ? (optimism.setupStep ?? null) : null),
+    setupStep: entry?.setupStep ?? (activity === "idle" && optimism.creatingWorkspace?.mode === "worktree" ? "worktree" : null),
     error: optimism.error ?? null,
   };
 }
