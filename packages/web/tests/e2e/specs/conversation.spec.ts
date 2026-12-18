@@ -80,6 +80,40 @@ test.describe("a conversation", () => {
     await app.timeline.expectExchange("Keep going", "Started and completed.");
   });
 
+  test("Stop returns a message to the composer while its chat is still loading", async ({app, model, project}) => {
+    model.reply("First answer").reply("Second answer");
+    await app.composer.send("First question");
+    await expect(app.timeline.text("First answer")).toBeVisible();
+    await app.sidebar.rename(ScriptedModel.title, "First chat");
+    await project.project.startSession();
+    await app.composer.send("Second question");
+    await expect(app.timeline.text("Second answer")).toBeVisible();
+
+    // Start with a cold chat reference, then hold the server's replies until after Stop.
+    let paused = false;
+    const queued: Array<() => void> = [];
+    await app.page.routeWebSocket(/\/ws$/, (ws) => {
+      ws.connectToServer().onMessage((message) => {
+        if (paused) queued.push(() => ws.send(message));
+        else ws.send(message);
+      });
+    });
+    await app.reload();
+    await expect(app.timeline.text("Second answer")).toBeVisible();
+    await expect(app.composer.editor).toBeEditable();
+    paused = true;
+    await app.sidebar.open("First chat");
+    await app.composer.send("Do not send");
+    await app.composer.stop();
+    await expect(app.composer.editor).toHaveText("Do not send");
+    paused = false;
+    for (const deliver of queued) deliver();
+    await expect(app.timeline.text("First answer")).toBeVisible();
+    await expect(app.composer.editor).toHaveText("Do not send");
+    await expect(app.timeline.text("Do not send")).toHaveCount(0);
+    expect(model.requests).toHaveLength(2);
+  });
+
   test("stops an answer and keeps what streamed, then takes the next message", async ({app, model}) => {
     const held = model.hold({before: "Half an answer"});
     await app.composer.send("Start something");

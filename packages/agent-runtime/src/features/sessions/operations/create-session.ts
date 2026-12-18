@@ -1,5 +1,5 @@
 import type {Ctx} from "@earendil-works/chord";
-import {withCancel} from "@earendil-works/chord/context";
+import {awaitWithContext, withCancel} from "@earendil-works/chord/context";
 import {failureOf} from "@supernova/contracts/lib/errors";
 import {ChatErrors, ChatService} from "@supernova/contracts/services/chat/services";
 import {SendCancelledError} from "@supernova/contracts/services/chat/procedures";
@@ -41,9 +41,10 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
     undos.push(() => deps.sessions().delete({sessionId: id}));
     undos.push(() => releaseSession(id, deps));
 
+    if (setup.context.abortSignal?.aborted) throw new SendCancelledError();
     try {
-      const chat = expectGranted(await ctx.get(ChatService, {sessionId: id}), "server");
-      if (setup.context.abortSignal?.aborted) throw new SendCancelledError();
+      const chat = expectGranted(await awaitWithContext(ctx.get(ChatService, {sessionId: id}), setup.context), "server");
+      setup.context.abortSignal?.throwIfAborted();
       if (message) {
         // Dispatch before handing Stop to the chat, without yielding between the two.
         const sent = chat.sendMessage(message, ctx);
@@ -52,7 +53,7 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
       }
     } catch (cause) {
       // The chat's error arrives as a plain PluginError; the sessions contract declares its own.
-      if (failureOf(cause, ChatErrors.sendMessage) === "SendCancelledError") throw new SendCancelledError();
+      if (setup.context.abortSignal?.aborted || failureOf(cause, ChatErrors.sendMessage) === "SendCancelledError") throw new SendCancelledError();
       throw new CreateSessionError({cause, message: errorMessage(cause, "Failed to start the session.")});
     }
   } catch (cause) {

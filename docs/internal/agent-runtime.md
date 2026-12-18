@@ -100,4 +100,4 @@ The chat's natives split by who writes:
 - `Transcript` reads what the timeline shows and writes nothing.
 - `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the title, extensions, reports to the server).
 
-Clients always send Stop to `SessionsService.abort`. The server cancels setup until it dispatches the first message, then forwards Stop to the running chat. A late Stop must not open a session host.
+While a send or compaction waits for a live chat, Stop cancels only the client's wait. Once dispatched, keep the command's reply and send Stop to `SessionsService.abort`. The server cancels setup until it dispatches the first message, then forwards Stop to the running chat. A late Stop must not open a session host.

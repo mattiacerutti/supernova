@@ -127,6 +127,39 @@ describe("creating a session with its first turn", () => {
     expect((await exec("git", ["branch", "--list", "supernova/*"], {cwd: projectPath, env: gitEnv})).stdout.trim()).toBe("");
   });
 
+  it.each([true, false])("reports a failed chat lookup as cancellation only after Stop (stopped: %s)", async (stopped) => {
+    const {pi} = await setup();
+    const id = "failed-chat";
+    const started = gate();
+    const hold = gate();
+    const load = pi.resources.load.bind(pi.resources);
+    const loading = vi.spyOn(pi.resources, "load").mockImplementationOnce(async (project) => {
+      started.release();
+      await hold.wait;
+      return load(project);
+    });
+    // Expire the server's Chord lookup without delaying the test or retrying a failed host.
+    vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+    try {
+      const result = expect(pi.sessions.create({id, message: firstMessage, projectPath: pi.defaultProjectRoot})).rejects.toMatchObject({
+        code: stopped ? "SendCancelledError" : "CreateSessionError",
+      });
+      await started.wait;
+      if (stopped) await pi.sessions.abort({sessionId: id});
+      await vi.advanceTimersByTimeAsync(61_000);
+      vi.useRealTimers();
+      hold.release();
+      await result;
+      expect(await pi.store.find(id)).toBeUndefined();
+      expect(existsSync(join(pi.sessionStorageRoot, id))).toBe(false);
+      expect(pi.faux.state.callCount).toBe(0);
+    } finally {
+      hold.release();
+      vi.useRealTimers();
+      loading.mockRestore();
+    }
+  });
+
   it.each(["setup", "preparation"])("Stop from another tab during first-message %s rolls the empty session back", async (stage) => {
     const {pi} = await setup();
     const id = "cancel-start";

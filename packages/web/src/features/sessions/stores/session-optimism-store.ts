@@ -15,6 +15,7 @@ export interface SessionOptimism {
   readonly created?: ListedSession;
   readonly message?: PendingMessage;
   readonly navigation?: {readonly lastTurnId: string | null};
+  readonly waitingForChat?: AbortController;
   readonly stopping?: boolean;
   readonly compacting?: boolean;
   readonly title?: string;

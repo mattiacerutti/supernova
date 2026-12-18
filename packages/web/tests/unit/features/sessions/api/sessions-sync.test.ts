@@ -101,7 +101,7 @@ function current<T extends object>(target: T): T {
   return Object.fromEntries(Object.keys(target).map((name) => [name, (...args: never[]) => (target[name as keyof T] as Method)(...args)])) as T;
 }
 
-function fakeServices(): FakeServices {
+function fakeServices(chatReady?: Promise<void>): FakeServices {
   const statuses = new Published<SessionStatuses>({sessions: {}});
   const documents = new Map<string, Published<ChatDocument>>();
   const held: string[] = [];
@@ -154,14 +154,21 @@ function fakeServices(): FakeServices {
         held.push(sessionId);
         host.serve(
           ChatService,
-          (_params, _principal, _admitted, self) => ({
-            document: () => documentOf(sessionId).member(self),
-            ...current(chat),
-            abort: unserved,
-            forkSeed: unserved,
-            seed: unserved,
-            reload: unserved,
-          }),
+          (_params, _principal, _admitted, self) => {
+            if (chatReady)
+              self.open(
+                () => chatReady,
+                () => undefined
+              );
+            return {
+              document: () => documentOf(sessionId).member(self),
+              ...current(chat),
+              abort: unserved,
+              forkSeed: unserved,
+              seed: unserved,
+              reload: unserved,
+            };
+          },
           ownerTick
         );
       }),
@@ -195,8 +202,8 @@ describe("session commands and views", () => {
     useSessionOptimismStore.setState({optimism: {}});
   });
 
-  function setup() {
-    const services = fakeServices();
+  function setup(chatReady?: Promise<void>) {
+    const services = fakeServices(chatReady);
     client = services.client;
     const chats = new Map<string, OwnerOf<typeof ChatService>>();
     const chatOf = (sessionId: string) => {
@@ -540,6 +547,47 @@ describe("session commands and views", () => {
 
     expect(services.chat.sendMessage).not.toHaveBeenCalled();
     expect(services.chat.compact).not.toHaveBeenCalled();
+  });
+
+  it.each(["send", "compact"])("Stop withdraws a pending %s without waiting for or closing the session", async (command) => {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => (release = resolve));
+    const {actions, chatOf, document, open, services} = setup(ready);
+    const sessionId = "loading";
+    open(sessionId);
+    const toast = vi.spyOn(sessionToastManager(sessionId), "add");
+    try {
+      if (command === "send") actions.sendMessage({sessionId, contentParts, modelReference: model});
+      else actions.compactSession({sessionId, modelReference: model});
+      await waitUntil(() => expect(services.held).toContain(sessionId));
+      sessionActions(services.client, chatOf).abortSession(sessionId);
+      await waitUntil(() => expect(live(sessionId).status).toBe("idle"));
+      if (command === "send") expect(useComposerDraftsStore.getState().drafts[sessionId]?.editableContentParts).toEqual(contentParts);
+      expect(services.sessions.abort).not.toHaveBeenCalled();
+      release();
+      await waitUntil(() => expect(document(sessionId)).toBeDefined());
+      expect(services.chat.sendMessage).not.toHaveBeenCalled();
+      expect(services.chat.compact).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+      expect(live(sessionId).error).toBeNull();
+    } finally {
+      release();
+      toast.mockRestore();
+    }
+  });
+
+  it("Stop after dispatch keeps the send acknowledgement instead of restoring an accepted message", async () => {
+    const {actions, services} = setup();
+    const sessionId = "ack-pending";
+    let accept!: () => void;
+    services.chat.sendMessage = () => new Promise<null>((resolve) => (accept = () => resolve(null)));
+    actions.sendMessage({sessionId, contentParts, modelReference: model});
+    await waitUntil(() => expect(accept).toBeDefined());
+    actions.abortSession(sessionId);
+    await waitUntil(() => expect(services.sessions.abort).toHaveBeenCalledOnce());
+    accept();
+    await waitUntil(() => expect(live(sessionId).status).toBe("idle"));
+    expect(useComposerDraftsStore.getState().drafts[sessionId]).toBeUndefined();
   });
 
   it("shows a stop until the server reports the session idle", async () => {

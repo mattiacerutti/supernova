@@ -1,4 +1,4 @@
-import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
+import {BACKGROUND_CONTEXT as context, withAbortSignal} from "@earendil-works/chord/context";
 import type {ModelReference, SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
@@ -14,7 +14,7 @@ import {showToast} from "@/lib/toast";
 import {failureOf} from "@supernova/contracts/lib/errors";
 import {ChatErrors, ChatService} from "@supernova/contracts/services/chat/services";
 import type {ChatOwner, RuntimeClient} from "@/runtime/client";
-import {currentValue, follow} from "@/runtime/references";
+import {asOwner, currentValue, follow} from "@/runtime/references";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
 
 interface SendMessageInput {
@@ -113,6 +113,19 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
 
   const fail = (sessionId: string, cause: unknown, fallback: string): void => patch(sessionId, {error: errorMessage(cause, fallback)});
 
+  // Only the wait for a live chat is locally cancellable. Once dispatched, keep the reply even if Stop or a route change follows.
+  const dispatch = async (sessionId: string, waiting: AbortController, run: (held: ChatOwner) => Promise<unknown>) => {
+    const held = await runtime.host.get(ChatService, {sessionId}, withAbortSignal(waiting.signal, context));
+    try {
+      waiting.signal.throwIfAborted();
+      const result = run(asOwner(held));
+      patch(sessionId, {waitingForChat: undefined});
+      await result;
+    } finally {
+      held.release();
+    }
+  };
+
   const pendingMessage = (input: SendMessageInput) => ({id: `msg_${crypto.randomUUID()}`, contentParts: input.contentParts, timestamp: new Date().toISOString()});
 
   const outgoingMessage = (input: SendMessageInput) => ({
@@ -124,19 +137,16 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
     sendMessage(input: SendMessageInput): boolean {
       const {sessionId} = input;
       if (status(sessionId) !== "idle") return false;
-      begin(sessionId, {message: pendingMessage(input)});
-      // Leaving the page releases its reference, not the send waiting for placement.
-      const held = runtime.host.hold(ChatService, {sessionId}, context);
-      void held
-        .sendMessage(outgoingMessage(input), context)
+      const waiting = new AbortController();
+      begin(sessionId, {message: pendingMessage(input), waitingForChat: waiting});
+      void dispatch(sessionId, waiting, (held) => held.sendMessage(outgoingMessage(input), context))
         .catch((cause: unknown) => {
           useComposerDraftsStore.getState().returnUnsent(sessionId, input.contentParts);
-          if (!failureOf(cause, ChatErrors.sendMessage)) showToast("Unable to send message", errorMessage(cause, "Failed to send message."), {sessionId, type: "error"});
+          if (!waiting.signal.aborted && !failureOf(cause, ChatErrors.sendMessage)) {
+            showToast("Unable to send message", errorMessage(cause, "Failed to send message."), {sessionId, type: "error"});
+          }
         })
-        .finally(() => {
-          held.release();
-          patch(sessionId, {message: undefined});
-        });
+        .finally(() => patch(sessionId, {message: undefined, waitingForChat: undefined}));
       return true;
     },
 
@@ -161,6 +171,8 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
     abortSession(sessionId: string): void {
       const current = status(sessionId);
       if (current !== "streaming" && current !== "compacting") return;
+      const waiting = useSessionOptimismStore.getState().optimism[sessionId]?.waitingForChat;
+      if (waiting) return waiting.abort();
       patch(sessionId, {stopping: true});
       const settle = () => patch(sessionId, {stopping: undefined});
       void runtime.sessions.abort({sessionId}, context).then(() => whenNotRunning(runtime, sessionId, settle), settle);
@@ -169,11 +181,13 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
     compactSession(input: {readonly sessionId: string; readonly modelReference: ModelReference}): void {
       const {modelReference, sessionId} = input;
       if (status(sessionId) !== "idle") return;
-      begin(sessionId, {compacting: true});
-      void chat(sessionId)
-        .compact({modelReference}, context)
-        .catch((cause: unknown) => fail(sessionId, cause, "Failed to compact session."))
-        .finally(() => patch(sessionId, {compacting: undefined}));
+      const waiting = new AbortController();
+      begin(sessionId, {compacting: true, waitingForChat: waiting});
+      void dispatch(sessionId, waiting, (held) => held.compact({modelReference}, context))
+        .catch((cause: unknown) => {
+          if (!waiting.signal.aborted) fail(sessionId, cause, "Failed to compact session.");
+        })
+        .finally(() => patch(sessionId, {compacting: undefined, waitingForChat: undefined}));
     },
 
     async navigate(input: TurnNavigation & {readonly sessionId: string}): Promise<void> {

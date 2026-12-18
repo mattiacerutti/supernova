@@ -44,6 +44,31 @@ describe("exclusive session commands", () => {
     await pi.settled(sessionId);
   });
 
+  it("an explicit Stop survives a slow reopen without the short host release deadline", async () => {
+    const {pi, sessionId} = await openSession();
+    await pi.chat.stop(sessionId);
+    const started = gate();
+    const resume = gate();
+    const load = pi.resources.load.bind(pi.resources);
+    vi.spyOn(pi.resources, "load").mockImplementationOnce(async (project) => {
+      started.release();
+      await resume.wait;
+      return load(project);
+    });
+    const opening = pi.chat.current(sessionId);
+    await started.wait;
+    vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+    try {
+      const stopped = expect(pi.sessions.abort({sessionId})).resolves.toBeNull();
+      await vi.advanceTimersByTimeAsync(2_000);
+      resume.release();
+      await Promise.all([opening, stopped]);
+    } finally {
+      vi.useRealTimers();
+      resume.release();
+    }
+  });
+
   it("rejects other commands while a message is prepared, and Stop then leaves the undone turn to redo", async () => {
     const {pi, sessionId, send, compact} = await openSession();
     await pi.appendConversation(sessionId);
@@ -108,6 +133,36 @@ describe("exclusive session commands", () => {
     await pi.settled(sessionId);
     await pi.chat.undo({sessionId});
     expect(undoneContents(await pi.chat.current(sessionId))).toHaveLength(1);
+  });
+
+  it("a single Stop reaches a manual compaction still waiting for its admission commit", async () => {
+    const {pi, sessionId, harness, compact} = await openSession();
+    await pi.appendConversation(sessionId);
+    const entered = gate();
+    const resume = gate();
+    const holding = harness.commit(async () => {
+      entered.release();
+      await resume.wait;
+    }, ctx);
+    await entered.wait;
+    try {
+      const admission = vi.spyOn(harness, "commit");
+      const compacting = compact();
+      await waitUntil(() => expect(admission).toHaveBeenCalled());
+      const reading = vi.spyOn(harness, "snapshot");
+      const stopping = pi.sessions.abort({sessionId});
+      await waitUntil(() => expect(reading).toHaveBeenCalled());
+      resume.release();
+      await Promise.all([holding, compacting, stopping]);
+      const {items} = await harness.commit((tx) => tx.scanTasks({kind: "pi.compaction"}, 1), ctx);
+      expect(items[0]?.state).toMatchObject({status: "terminal", outcome: {status: "aborted"}});
+      const doc = await pi.chat.current(sessionId);
+      expect(doc.live.compactions).toBeUndefined();
+      expect(doc.entries.items.some((entry) => entry.kind === "pi.compaction")).toBe(false);
+      expect(pi.lastError(sessionId)).toBeNull();
+    } finally {
+      resume.release();
+    }
   });
 
   it.each(["success", "error", "stop", "restart"])("rejects other commands during a manual compaction until its %s", async (action) => {
