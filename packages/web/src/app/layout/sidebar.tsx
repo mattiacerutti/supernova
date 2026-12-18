@@ -1,4 +1,4 @@
-import {Link, useLocation} from "@tanstack/react-router";
+import {useLocation} from "@tanstack/react-router";
 import type {ReactNode} from "react";
 import Button from "@/components/ui/button";
 import type {ButtonProps} from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {useProjectsStore} from "@/features/projects/stores/projects-store";
 import {cn} from "@/lib/cn";
 import {COMMAND_PALETTE_HOTKEY, useCommandPaletteStore} from "@/features/command-palette/stores/command-palette-store";
 import type {CommandPalettePage} from "@/features/command-palette/types/command-palette";
+import {SETTINGS_HOTKEY, useSettingsDialogStore} from "@/features/settings/stores/settings-dialog-store";
 import {useSidebarStore} from "@/stores/sidebar-store";
 
 interface SidebarAction {
@@ -73,6 +74,7 @@ export default function Sidebar() {
   const activeSessionId = location.pathname.startsWith("/session/") && location.pathname !== "/session/new" ? location.pathname.slice("/session/".length) : "";
 
   const openPalette = useCommandPaletteStore((state) => state.openPalette);
+  const openSettings = useSettingsDialogStore((state) => state.openSettings);
 
   const handleProjectsActionClick = (event: MouseEvent<HTMLDivElement>): void => {
     event.stopPropagation();
@@ -158,14 +160,12 @@ export default function Sidebar() {
       </div>
 
       <div className="flex items-center gap-2.5 px-2.5 pb-2.5 pt-2.5">
-        <Link
-          className="flex flex-1 items-center gap-2 rounded-xl corner-superellipse/1.3 px-2 py-1.5 text-left text-sm text-ink transition-colors hover:bg-overlay-hover hover:text-ink-strong"
-          to="/settings"
-        >
+        <Button className="group min-w-0 flex-1 gap-2" onClick={openSettings} size="sm" variant="primary">
           <Icon name="settings" size="sm" />
           <span>Settings</span>
           {window.desktopApi?.nightly && <span className="text-xs text-ink-faint">Nightly</span>}
-        </Link>
+          <Kbd className="ml-auto opacity-0 transition-opacity group-hover:opacity-100" hotkeys={[SETTINGS_HOTKEY]} />
+        </Button>
         <UpdateButton className="ml-auto shrink-0" />
       </div>
     </aside>

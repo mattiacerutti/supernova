@@ -4,6 +4,7 @@ import Icon from "@/components/ui/icon";
 import {cn} from "@/lib/cn";
 
 interface DialogProps {
+  readonly bodyClassName?: string;
   readonly children: ReactNode;
   readonly className?: string;
   readonly containerClassName?: string;
@@ -18,7 +19,7 @@ interface DialogProps {
 }
 
 export default function Dialog(props: DialogProps) {
-  const {children, className, containerClassName, hideHeader = false, initialFocus, finalFocus, onOpenChange, onOpenChangeComplete, open, title} = props;
+  const {bodyClassName, children, className, containerClassName, hideHeader = false, initialFocus, finalFocus, onOpenChange, onOpenChangeComplete, open, title} = props;
 
   // React events bubble through the portal; a dialog opened from a clickable row must not activate the row.
   const stopPropagation = (event: MouseEvent): void => {
@@ -60,7 +61,7 @@ export default function Dialog(props: DialogProps) {
                 </div>
               )}
 
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5" data-slot="dialog-body">
+              <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden px-5", bodyClassName)} data-slot="dialog-body">
                 {children}
               </div>
             </BaseDialog.Popup>

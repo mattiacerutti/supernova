@@ -2,8 +2,13 @@ import type {Page} from "@playwright/test";
 import {expect, test} from "@tests/e2e/harness/fixtures";
 
 // Anthropic's API key login is one question and needs no network.
+async function openProviders(page: Page) {
+  await page.getByRole("button", {name: "Settings"}).click();
+  await page.getByRole("dialog", {name: "Settings"}).getByRole("button", {name: "Providers"}).click();
+}
+
 async function connectAnthropic(page: Page) {
-  await page.goto("/settings/providers");
+  await openProviders(page);
   await page.getByPlaceholder("Search providers").fill("Anthropic");
   const row = page.getByRole("group", {name: "Anthropic", exact: true});
   // The specs share their worker's server, so each one starts from a disconnected Anthropic.
@@ -17,7 +22,7 @@ async function connectAnthropic(page: Page) {
 test.describe("providers", () => {
   test("walks a login that asks a choice, shows its instructions, then a question", async ({app}) => {
     const {page} = app;
-    await page.goto("/settings/providers");
+    await openProviders(page);
     await page.getByPlaceholder("Search providers").fill("Amazon Bedrock");
     const row = page.getByRole("group", {name: "Amazon Bedrock", exact: true});
     await row.getByRole("button", {name: "Connect"}).click();
