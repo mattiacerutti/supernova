@@ -6,6 +6,18 @@ All notable changes to Supernova are documented in this file.
 
 ### Breaking Changes
 
+### Added
+
+### Changed
+
+### Fixed
+
+### Removed
+
+## [0.9.0]
+
+### Breaking Changes
+
 - Moved Supernova's data from `~/.supernova/userdata/agent` to `~/.supernova`, and sign-ins from `auth.json` into Supernova's own store. The first start copies your settings, `models.json`, sign-ins and sessions, checks each copy, and moves installed Pi packages. Existing worktrees stay in `~/.supernova/userdata`; once you have no worktrees left there, you can delete it. Earlier versions cannot read the new layout.
 - Instructions and skills now come only from `~/.agents/` and the project's `AGENTS.md` (or `CLAUDE.md`) and `.agents/skills/`. Supernova's data folder, a project's `.supernova/skills/`, and the `skills` setting are no longer read; move those files to `~/.agents/`.
 - Sessions from Supernova versions before 0.7.0 are no longer imported. To keep them, start any version from 0.7.0 up to this one once before upgrading.
@@ -29,8 +41,6 @@ All notable changes to Supernova are documented in this file.
 - Fixed the timeline scrollbar fading along with messages near the top and bottom of the conversation.
 - Fixed tool calls that arrived together appearing one at a time after the timeline had already scrolled to make room for them.
 - Fixed the composer losing your draft when a message couldn't be sent.
-
-### Removed
 
 ## [0.8.0]
 
