@@ -20,10 +20,12 @@ All notable changes to Supernova are documented in this file.
 - Changed settings to open as a dialog over the app, so closing it leaves you on the conversation you were on, as you left it. Settings no longer has its own address.
 - Changed `settings.json` and `models.json` edits to apply without reopening sessions. An edit that breaks either file keeps the last working version in use and reports the error.
 - Changed Supernova to run on Pi 1.9.1.
+- Changed tool arguments to roll into place only when their text changes, not when the tool first appears.
 
 ### Fixed
 
 - Fixed the timeline scrollbar fading along with messages near the top and bottom of the conversation.
+- Fixed tool calls that arrived together appearing one at a time after the timeline had already scrolled to make room for them.
 
 ### Removed
 

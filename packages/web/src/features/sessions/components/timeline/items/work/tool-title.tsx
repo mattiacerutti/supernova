@@ -1,4 +1,3 @@
-import {createContext, useContext} from "react";
 import type {ReactNode} from "react";
 import RollingText from "@/components/ui/rolling-text";
 import FileIcon from "@/features/workspace/components/file-tree/file-icon";
@@ -8,8 +7,6 @@ import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 import {cn} from "@/lib/cn";
 
 type ViewOf<Kind extends ToolView["kind"]> = Extract<ToolView, {kind: Kind}>;
-
-const TitleAnimationContext = createContext(false);
 
 function verb(pending: boolean, running: string, done: string): string {
   return pending ? running : done;
@@ -28,15 +25,6 @@ function diffStats(patch: string): {readonly additions: number; readonly deletio
     else if (line.startsWith("-")) deletions += 1;
   }
   return {additions, deletions};
-}
-
-interface TitleTextProps {
-  readonly children: string;
-}
-
-function TitleText(props: TitleTextProps) {
-  const animateOnMount = useContext(TitleAnimationContext);
-  return <RollingText animateOnMount={animateOnMount}>{props.children}</RollingText>;
 }
 
 interface LabelProps {
@@ -69,7 +57,7 @@ function FileArgument(props: FileArgumentProps) {
   return (
     <Argument>
       <FileIcon className="size-3.5 translate-y-0.5 opacity-80" path={path} />
-      <TitleText>{fileName(path)}</TitleText>
+      <RollingText>{fileName(path)}</RollingText>
       {children}
     </Argument>
   );
@@ -87,7 +75,7 @@ function TextArgument(props: TextArgumentProps) {
   return (
     // eslint-disable-next-line supernova/tailwind-scale -- predates the rule; mono arguments have no scale size or theme token yet.
     <Argument className={cn(mono && "font-mono text-[0.8125rem]")}>
-      <TitleText>{children}</TitleText>
+      <RollingText>{children}</RollingText>
     </Argument>
   );
 }
@@ -219,11 +207,11 @@ function CustomTitle(props: CustomTitleProps) {
   );
 }
 
-interface ToolTitleContentProps {
+interface ToolTitleProps {
   readonly tool: SessionToolCall;
 }
 
-function ToolTitleContent(props: ToolTitleContentProps) {
+export default function ToolTitle(props: ToolTitleProps) {
   const {tool} = props;
   const view = toolView(tool);
   const pending = tool.status === "pending";
@@ -245,18 +233,4 @@ function ToolTitleContent(props: ToolTitleContentProps) {
     case "custom":
       return <CustomTitle pending={pending} view={view} />;
   }
-}
-
-interface ToolTitleProps {
-  readonly animateOnMount: boolean;
-  readonly tool: SessionToolCall;
-}
-
-export default function ToolTitle(props: ToolTitleProps) {
-  const {animateOnMount, tool} = props;
-  return (
-    <TitleAnimationContext value={animateOnMount}>
-      <ToolTitleContent tool={tool} />
-    </TitleAnimationContext>
-  );
 }
