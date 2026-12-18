@@ -143,10 +143,10 @@ class TimelineServer {
               compact: async () => ok,
               // Only the paged session has history beyond its first page; paging itself is the server's and covered by its tests.
               loadHistory: async ({edge, side}) => this.historyPage(sessionId, side, edge),
-              redoCheckpoint: async () => (this.redoCheckpoint(sessionId), ok),
+              redo: async () => (this.redo(sessionId), ok),
               revertToMessage: async ({turnId}) => (this.revertToMessage(sessionId, turnId), ok),
               sendMessage: async ({contentParts}) => (this.startStream(sessionId, contentParts), ok),
-              undoCheckpoint: async () => (this.undoCheckpoint(sessionId), ok),
+              undo: async () => (this.undo(sessionId), ok),
               forkSeed: unserved,
               seed: unserved,
               reload: unserved,
@@ -277,12 +277,12 @@ class TimelineServer {
     return this.turnStarts(session.entries.items).length;
   }
 
-  private undoCheckpoint(sessionId: string): void {
+  private undo(sessionId: string): void {
     const count = this.visibleTurnCount(this.session(sessionId));
     if (count > 0) this.showTurns(sessionId, count - 1);
   }
 
-  private redoCheckpoint(sessionId: string): void {
+  private redo(sessionId: string): void {
     const session = this.session(sessionId);
     if (this.turnStarts(session.undone.items).length > 0) this.showTurns(sessionId, this.visibleTurnCount(session) + 1);
   }

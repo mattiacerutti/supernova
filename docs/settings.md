@@ -1,6 +1,6 @@
 # Settings
 
-`settings.json` sets the default model, compaction, retries, the network, and the shell. Preferences in the app's **Settings** screen, such as appearance and checkpoints, belong to each browser or desktop app, not to this file.
+`settings.json` sets the default model, compaction, retries, the network, and the shell. Preferences in the app's **Settings** screen, such as appearance and font sizes, belong to each browser or desktop app, not to this file.
 
 ## Where the files are
 

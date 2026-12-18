@@ -62,7 +62,7 @@ async function waitForPrimaryFrames(input: {readonly count?: number; readonly ti
   return await timeline.visualSamples();
 }
 
-async function waitForCheckpointFrames(input: {
+async function waitForNavigationFrames(input: {
   readonly beforeScrollHeight: number;
   readonly direction: "grow" | "shrink";
   readonly timeline: TimelineDriver;
@@ -362,7 +362,7 @@ test.describe("session timeline visual stability", () => {
     await timeline.resetVisualProbe();
 
     await timeline.undoLatestWithSlashCommand();
-    const samples = await waitForCheckpointFrames({beforeScrollHeight, direction: "shrink", timeline});
+    const samples = await waitForNavigationFrames({beforeScrollHeight, direction: "shrink", timeline});
 
     assertBottomLocked({samples});
   });
@@ -386,7 +386,7 @@ test.describe("session timeline visual stability", () => {
     await timeline.resetVisualProbe();
 
     await timeline.undoLatestWithSlashCommand();
-    const samples = await waitForCheckpointFrames({beforeScrollHeight, direction: "shrink", timeline});
+    const samples = await waitForNavigationFrames({beforeScrollHeight, direction: "shrink", timeline});
     const after = await timeline.measureVisibleTextAnchor(before);
 
     assertAnchorUnmoved(before, after, samples);
@@ -398,7 +398,7 @@ test.describe("session timeline visual stability", () => {
     await timeline.resetVisualProbe();
 
     await timeline.revertLatestMessage();
-    const samples = await waitForCheckpointFrames({beforeScrollHeight, direction: "shrink", timeline});
+    const samples = await waitForNavigationFrames({beforeScrollHeight, direction: "shrink", timeline});
 
     assertBottomLocked({samples});
   });
@@ -431,7 +431,7 @@ test.describe("session timeline visual stability", () => {
     await timeline.resetVisualProbe();
 
     await timeline.redoLatestWithSlashCommand();
-    const samples = await waitForCheckpointFrames({beforeScrollHeight, direction: "grow", timeline});
+    const samples = await waitForNavigationFrames({beforeScrollHeight, direction: "grow", timeline});
 
     assertBottomLocked({samples});
   });
@@ -445,7 +445,7 @@ test.describe("session timeline visual stability", () => {
     await timeline.resetVisualProbe();
 
     await timeline.restoreLatestMessage();
-    const samples = await waitForCheckpointFrames({beforeScrollHeight, direction: "grow", timeline});
+    const samples = await waitForNavigationFrames({beforeScrollHeight, direction: "grow", timeline});
     const after = await timeline.measureVisibleTextAnchor(before);
 
     assertAnchorUnmoved(before, after, samples);

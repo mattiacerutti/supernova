@@ -346,9 +346,7 @@ describe("the server host over the wire", () => {
     await pi.settled("errors");
     const chat = await get(ChatService, {sessionId: "errors"});
 
-    // A plain error thrown by a checkpoint method is undeclared, so it is internal, never a declared one such as
-    // CheckpointConflictError (which would offer to discard changes).
-    await expect(chat.redoCheckpoint({}, context)).rejects.toMatchObject({code: "internal", message: "No checkpoint is available to redo."});
+    await expect(chat.redo(context)).rejects.toMatchObject({code: "internal", message: "No turn is available to redo."});
     await expect(chat.sendMessage({contentParts: [{text: "x", type: "text"}], modelReference: {...selectedModelReference, id: "missing-model"}}, context)).rejects.toMatchObject({
       code: "internal",
       message: "Selected model is not available.",

@@ -2,7 +2,7 @@
 
 ## Design and goals
 
-pi-durable owns execution and persisted session state. Supernova adds turn entries, workspace checkpoints, project/session metadata, and product recovery policy. The browser receives the server's chat document (`ChatDocument`) and builds the timeline; it does not maintain a competing execution model.
+pi-durable owns execution and persisted session state. Supernova adds turn entries, conversation navigation, project/session metadata, and product recovery policy. The browser receives the server's chat document (`ChatDocument`) and builds the timeline; it does not maintain a competing execution model.
 
 The active run is part of the durable engine view, not a separate uncommitted browser stream. Published engine output has already been committed, so reopening a session can recover interrupted work rather than treating it as lost.
 
@@ -21,13 +21,13 @@ Client-owned execution, durable client replay of every stream event, and multi-c
 
 Start with [Chat](../../packages/agent-runtime/src/features/chat/natives/chat.ts) for product coordination and [SessionFile](../../packages/agent-runtime/src/features/chat/natives/session-file.ts) for the engine boundary: it is the only writer of the Durable harness and our turn records, and its [Transcript](../../packages/agent-runtime/src/features/chat/natives/transcript.ts) reads what the timeline shows. A session's host owns its store: the hosts open `sessions/<id>/store.sqlite` before the host and closes it after, `ChatState` opens `Chat` over it, and the host gets its catalog record once, when it starts. [Sessions](../../packages/agent-runtime/src/features/sessions/natives/sessions.ts) holds the catalog and the session folders, nothing open.
 
-| State                                 | Owner                                | Lifetime       |
-| ------------------------------------- | ------------------------------------ | -------------- |
-| Transcript, runs, tasks               | Durable, in the session's store      | Durable        |
-| Turn checkpoints and navigation       | Supernova document beside it         | Durable        |
-| Project/session metadata              | Catalog table, in the server's store | Durable        |
-| Published document, activity, notices | Server runtime                       | Server process |
-| Loaded history and optimistic intent  | Client `ChatHistory`, optimism       | Client process |
+| State                                  | Owner                                | Lifetime       |
+| -------------------------------------- | ------------------------------------ | -------------- |
+| Transcript, runs, tasks                | Durable, in the session's store      | Durable        |
+| Conversation position and redo history | Supernova document beside it         | Durable        |
+| Project/session metadata               | Catalog table, in the server's store | Durable        |
+| Published document, activity, notices  | Server runtime                       | Server process |
+| Loaded history and optimistic intent   | Client `ChatHistory`, optimism       | Client process |
 
 Each session has its own store. This isolates storage failures and commit contention and allows idle sessions to close. One host writes a store; a reader outside it (a test's check of what was committed) opens a second, read-only connection. The catalog is a separate table because Durable cannot list sessions by project: lookup, listings and search must not open every session.
 
@@ -45,7 +45,7 @@ These stores are user data across releases. Migrate in place; never require dele
 
 [`migrations/user-data/`](../../packages/agent-runtime/src/migrations/user-data) moves a root from the layout before stores (`<root>/userdata/agent/`) at first start, under the root lock and before any host, following p2's procedure (`.context/pi/apps/p2/scripts/migrate-*.ts`). Its guarantees:
 
-- **The old folder is the backup.** The migration only reads it, except for renaming `checkpoints/` and `npm/`, which are too large to copy and hold no paths into the data folder. Worktrees stay where they are, since their paths are recorded in users' repositories and checkpoints.
+- **The old folder is the backup.** The migration leaves original sessions in place and moves `npm/`. Worktrees stay where they are because Git records their paths. A [separate cleanup](../../packages/agent-runtime/src/migrations/remove-workspace-checkpoints/migrate.ts) removes retired workspace snapshots from both layouts, even if the layout migration already finished.
 - **Everything written is verified before it counts.** Tables are read back on a separate host and compared; each session is built in `sessions/.<id>.migrating/`, every Durable record read back and compared, and only then renamed into place.
 - **A crash redoes only the part it was in.** Each part is skipped by what it wrote. A session that fails is logged and retried at the next start; the others are unaffected. Completion is recorded in `supernova.data.migrations`, and later starts skip the scan.
 - A dry run builds and verifies everything in a temporary folder and changes nothing. Only production roots are migrated; a development root starts empty.
@@ -78,7 +78,7 @@ Publication must preserve coherence:
 
 ## History and presentation
 
-The document combines the history before and after the undo point, the agent state, and live state. The current conversation ends at the undo point, so Durable's view carries its agent state; the undone turns are on `redoConversation`. Workspace checkpoint records stay server-side.
+The document combines the history before and after the undo point, the agent state, and live state. The current conversation ends at the undo point, so Durable's view carries its agent state; the undone turns are on `redoConversation`. Undo, redo and revert move by `supernova.user` entries, including copied turns. A compaction belongs to the preceding turn.
 
 Keep the replicated history bounded around the undo point, preserving whole turns. Repeated undo/revert must not grow it without bound.
 
@@ -94,11 +94,11 @@ Keep server truth separate from pending client intent; apply optimism in one sha
 
 ## Admission, settlement, and engine capabilities
 
-Sending resolves when the engine has placed the input, not when the run finishes. Work and any later failures belong to the session after that point. Settlement must catch runs completed while nothing watched them, including missing after-turn checkpoints after a restart. Do not depend only on observing a running-to-idle transition.
+Sending resolves when the engine has placed the input, not when the run finishes. Work and any later failures belong to the session after that point. Settlement must catch runs completed while nothing watched them. Do not depend only on observing a running-to-idle transition.
 
-Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal, and checkpoint semantics: a queued turn's before-checkpoint must describe the workspace when the engine places it, not when the user submitted it.
+Queueing and steering are not exposed merely because the engine supports them. First define admission, withdrawal and turn boundaries.
 
-Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the pi-durable boundary (`chat/lib/engine-settings.ts`) rather than distributing provider-specific policy through features. Workspace coverage and navigation ordering live in [Checkpoint system](checkpoint-system.md).
+Similarly, background compaction needs a timeline design before enabling it. Keep settings adaptation at the pi-durable boundary (`chat/lib/engine-settings.ts`) rather than distributing provider-specific policy through features.
 
 ## Failure and recovery
 

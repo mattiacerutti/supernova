@@ -29,7 +29,7 @@ const model = {
 
 const contentParts = [{text: "Fix this", type: "text"}] satisfies readonly UserMessageContentPart[];
 const ok = null;
-const NAVIGATION_METHODS = {redo: "redoCheckpoint", revert: "revertToMessage", undo: "undoCheckpoint"} as const;
+const NAVIGATION_METHODS = {redo: "redo", revert: "revertToMessage", undo: "undo"} as const;
 
 let client: RuntimeClient | undefined;
 
@@ -119,10 +119,10 @@ function fakeServices(): FakeServices {
     abort: vi.fn(async () => ok),
     compact: vi.fn(async () => ok),
     loadHistory: vi.fn(async () => page([], null, 0)),
-    redoCheckpoint: vi.fn(async () => ok),
+    redo: vi.fn(async () => ok),
     revertToMessage: vi.fn(async () => ok),
     sendMessage: vi.fn(async () => ok),
-    undoCheckpoint: vi.fn(async () => ok),
+    undo: vi.fn(async () => ok),
   } as FakeServices["chat"];
   const unused = async () => ok;
   const unserved = async (): Promise<never> => {
@@ -323,7 +323,7 @@ describe("session commands and views", () => {
     actions.sendMessage({contentParts, modelReference: model, sessionId: "session-1"});
 
     expect(live()).toMatchObject({liveMessage: contentParts, status: "streaming"});
-    await waitUntil(() => expect(services.chat.sendMessage).toHaveBeenCalledWith({captureCheckpoints: true, contentParts, modelReference: model}, expect.anything()));
+    await waitUntil(() => expect(services.chat.sendMessage).toHaveBeenCalledWith({contentParts, modelReference: model}, expect.anything()));
     accept();
     await waitUntil(() => expect(live()).toMatchObject({liveMessage: undefined, status: "idle"}));
   });
@@ -402,42 +402,6 @@ describe("session commands and views", () => {
   });
 
   it.each([
-    {action: "undo", code: "CheckpointConflictError" as const, decision: "confirm", outcome: "conflict"},
-    {action: "redo", code: "CheckpointUncapturedError" as const, decision: "cancel", outcome: "uncaptured"},
-    {action: "revert", code: "CheckpointConflictError" as const, decision: "failed retry", outcome: "conflict"},
-  ] as const)("holds $action optimistically on $outcome until $decision", async ({outcome, code, decision, action}) => {
-    const {actions, services} = setup();
-    const forceFlags: boolean[] = [];
-    services.chat[NAVIGATION_METHODS[action]] = vi.fn(async (payload: {readonly force?: boolean}) => {
-      forceFlags.push(payload.force ?? false);
-      if (!payload.force) return failure(code, "Refused.");
-      return decision === "failed retry" ? failure("internal", "Restore failed") : ok;
-    });
-    const document = twoTurns();
-    // Undo and revert move the timeline back before turn 3; redo moves the undone turn 3 forward again.
-    const shown = action === "redo" ? undoneLast(document) : document;
-    // Undo and revert of turn 3 end with turn 1 last; redo ends with turn 3 last.
-    const navigation =
-      action === "revert"
-        ? ({action, lastTurnId: "1", sessionId: "session-1", turnId: "3"} as const)
-        : ({action, lastTurnId: action === "redo" ? "3" : "1", sessionId: "session-1"} as const);
-
-    expect(await actions.navigateCheckpoint(navigation)).toEqual({reason: outcome, status: "refused"});
-    expect(live("session-1", shown)).toMatchObject({status: "checkpoint-navigating", turnIds: action === "redo" ? ["1", "3"] : ["1"]});
-    // Nothing else starts while a refused restore waits for the user.
-    expect(await actions.navigateCheckpoint({action: "undo", lastTurnId: "1", sessionId: "session-1"})).toMatchObject({status: "failed"});
-
-    if (decision === "cancel") {
-      actions.cancelNavigation("session-1");
-      expect(forceFlags).toEqual([false]);
-    } else {
-      expect(await actions.navigateCheckpoint({...navigation, force: true})).toMatchObject({status: decision === "confirm" ? "applied" : "failed"});
-      expect(forceFlags).toEqual([false, true]);
-    }
-    expect(live("session-1", shown)).toMatchObject({status: "idle", turnIds: action === "redo" ? ["1"] : ["1", "3"]});
-  });
-
-  it.each([
     {action: "undo", before: twoTurns(), after: undoneLast(twoTurns()), navigation: {action: "undo", lastTurnId: "1"}, shown: ["1"]},
     {action: "redo", before: undoneLast(twoTurns()), after: twoTurns(), navigation: {action: "redo", lastTurnId: "3"}, shown: ["1", "3"]},
     {action: "revert", before: twoTurns(), after: undoneLast(twoTurns()), navigation: {action: "revert", lastTurnId: "1", turnId: "3"}, shown: ["1"]},
@@ -449,7 +413,7 @@ describe("session commands and views", () => {
     let reply!: () => void;
     services.chat[NAVIGATION_METHODS[navigation.action]] = vi.fn(() => new Promise<typeof ok>((resolve) => (reply = () => resolve(ok))));
 
-    const outcome = actions.navigateCheckpoint({...navigation, sessionId: "session-1"});
+    const outcome = actions.navigate({...navigation, sessionId: "session-1"});
     expect(live("session-1", document("session-1"))).toMatchObject({turnIds: shown});
 
     // The runtime publishes the navigated document first; the reply follows.
@@ -457,7 +421,7 @@ describe("session commands and views", () => {
     await publish(services, "session-1", after);
     expect(live("session-1", document("session-1"))).toMatchObject({turnIds: shown});
     reply();
-    await expect(outcome).resolves.toEqual({status: "applied"});
+    await outcome;
     expect(live("session-1", document("session-1"))).toMatchObject({status: "idle", turnIds: shown});
   });
 
@@ -470,24 +434,24 @@ describe("session commands and views", () => {
     open("session-1");
     await waitUntil(() => expect(document("session-1")).toEqual(twoTurns()));
 
-    await expect(actions.navigateCheckpoint({action: "undo", lastTurnId: "1", sessionId: "session-1"})).resolves.toEqual({status: "applied"});
-    expect(live("session-1", document("session-1"))).toMatchObject({status: "checkpoint-navigating", turnIds: ["1"]});
+    await actions.navigate({action: "undo", lastTurnId: "1", sessionId: "session-1"});
+    expect(live("session-1", document("session-1"))).toMatchObject({status: "navigating", turnIds: ["1"]});
 
     // A document that changes no turns, such as a new context usage, does not end the wait.
     await publish(services, "session-1", {...twoTurns(), context: {usedTokens: 10, contextWindow: 200_000}});
-    expect(live("session-1", document("session-1"))).toMatchObject({status: "checkpoint-navigating", turnIds: ["1"]});
+    expect(live("session-1", document("session-1"))).toMatchObject({status: "navigating", turnIds: ["1"]});
 
     await publish(services, "session-1", after);
     expect(live("session-1", document("session-1"))).toMatchObject({status: "idle", turnIds: shown});
   });
 
-  it("reports a navigation the server rejects outright by its code", async () => {
+  it("rolls back optimistic navigation and reports a rejected undo", async () => {
     const {actions, services} = setup();
-    services.chat.undoCheckpoint = vi.fn(async () => failure("CheckpointInheritedError", "Inherited."));
-
-    const outcome = await actions.navigateCheckpoint({action: "undo", lastTurnId: null, sessionId: "session-1"});
-
-    expect(outcome).toEqual({code: "CheckpointInheritedError", message: "Inherited.", status: "failed"});
+    const toast = vi.spyOn(sessionToastManager("session-1"), "add").mockReturnValue("undo-error");
+    services.chat.undo = async () => failure("internal", "The conversation changed.");
+    await actions.navigate({action: "undo", lastTurnId: null, sessionId: "session-1"});
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({description: "The conversation changed.", type: "error"}));
+    toast.mockRestore();
     expect(live("session-1", twoTurns())).toMatchObject({status: "idle", turnIds: ["1", "3"]});
   });
 

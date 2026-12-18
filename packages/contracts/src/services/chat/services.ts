@@ -1,19 +1,8 @@
 import {method, nul, remote, str} from "@earendil-works/chord";
-import type {Errors} from "@supernova/contracts/lib/errors";
 import {json, sessionHost} from "@supernova/contracts/lib/protocol";
 import type {Granted} from "@supernova/contracts/lib/ticks";
 import type {LoadHistoryResult} from "@supernova/contracts/services/chat/procedures";
-import {CheckpointNavigationError} from "@supernova/contracts/services/chat/procedures";
-import {
-  CompactSessionPayload,
-  ForkSeed,
-  ForkSeedPayload,
-  LoadHistoryPayload,
-  RedoCheckpointPayload,
-  RevertToMessagePayload,
-  SendMessagePayload,
-  UndoCheckpointPayload,
-} from "@supernova/contracts/services/chat/procedures";
+import {CompactSessionPayload, ForkSeed, ForkSeedPayload, LoadHistoryPayload, RevertToMessagePayload, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 
 export const ChatService = remote("supernova.service.chat", {
@@ -28,24 +17,18 @@ export const ChatService = remote("supernova.service.chat", {
     abort: method(undefined, nul()),
     loadHistory: method(LoadHistoryPayload, json<LoadHistoryResult>()),
     compact: method(CompactSessionPayload, nul()),
-    undoCheckpoint: method(UndoCheckpointPayload, nul()),
-    redoCheckpoint: method(RedoCheckpointPayload, nul()),
+    undo: method(undefined, nul()),
+    redo: method(undefined, nul()),
     revertToMessage: method(RevertToMessagePayload, nul()),
     forkSeed: method(ForkSeedPayload, json<ForkSeed>()),
     seed: method(ForkSeed, nul()),
     reload: method(undefined, nul()),
   },
   ticks: {
-    owner: {gives: ["document", "loadHistory", "compact", "undoCheckpoint", "redoCheckpoint", "revertToMessage"]},
+    owner: {gives: ["document", "loadHistory", "compact", "undo", "redo", "revertToMessage"]},
     server: {gives: ["forkSeed", "seed", "reload"]},
   },
 });
-
-export const ChatErrors = {
-  undoCheckpoint: CheckpointNavigationError,
-  redoCheckpoint: CheckpointNavigationError,
-  revertToMessage: CheckpointNavigationError,
-} satisfies Errors<typeof ChatService>;
 
 export type ChatOwner = Granted<typeof ChatService, "owner">;
 export type ChatServer = Granted<typeof ChatService, "server">;

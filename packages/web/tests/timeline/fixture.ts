@@ -129,16 +129,16 @@ export class TimelineDriver {
   /** Runs /undo and waits for the committed transcript to remove one turn. */
   public async undoLatestWithSlashCommand(): Promise<void> {
     const before = await this.mockState();
-    await this.runCheckpointSlashCommand("undo");
-    await this.waitForCheckpoint({turnCount: before.turnCount - 1, undoneTurnCount: before.undoneTurnCount + 1});
+    await this.runNavigationCommand("undo");
+    await this.waitForNavigation({turnCount: before.turnCount - 1, undoneTurnCount: before.undoneTurnCount + 1});
     await expect(this.page.getByRole("button", {name: "Expand rolled back messages"})).toBeVisible();
   }
 
   /** Runs /redo and waits for the committed transcript to restore one turn. */
   public async redoLatestWithSlashCommand(): Promise<void> {
     const before = await this.mockState();
-    await this.runCheckpointSlashCommand("redo");
-    await this.waitForCheckpoint({turnCount: before.turnCount + 1, undoneTurnCount: before.undoneTurnCount - 1});
+    await this.runNavigationCommand("redo");
+    await this.waitForNavigation({turnCount: before.turnCount + 1, undoneTurnCount: before.undoneTurnCount - 1});
     await expect(this.page.getByRole("button", {name: "Expand rolled back messages"})).toBeHidden();
   }
 
@@ -146,7 +146,7 @@ export class TimelineDriver {
   public async revertLatestMessage(): Promise<void> {
     const before = await this.mockState();
     await this.page.getByRole("button", {name: "Revert to this message"}).last().click();
-    await this.waitForCheckpoint({turnCount: before.turnCount - 1, undoneTurnCount: before.undoneTurnCount + 1});
+    await this.waitForNavigation({turnCount: before.turnCount - 1, undoneTurnCount: before.undoneTurnCount + 1});
     await expect(this.page.getByRole("button", {name: "Expand rolled back messages"})).toBeVisible();
   }
 
@@ -160,7 +160,7 @@ export class TimelineDriver {
   public async restoreLatestMessage(): Promise<void> {
     const before = await this.mockState();
     await this.page.getByRole("button", {name: "Restore rolled back message"}).first().click();
-    await this.waitForCheckpoint({turnCount: before.turnCount + 1, undoneTurnCount: before.undoneTurnCount - 1});
+    await this.waitForNavigation({turnCount: before.turnCount + 1, undoneTurnCount: before.undoneTurnCount - 1});
     await expect(this.page.getByRole("button", {name: "Expand rolled back messages"})).toBeHidden();
   }
 
@@ -504,14 +504,14 @@ export class TimelineDriver {
       .toBeGreaterThanOrEqual(3);
   }
 
-  private async runCheckpointSlashCommand(command: "redo" | "undo"): Promise<void> {
+  private async runNavigationCommand(command: "redo" | "undo"): Promise<void> {
     const editor = this.page.locator('[contenteditable="true"]').first();
     await editor.fill(`/${command}`);
     await expect(this.page.getByRole("button", {name: new RegExp(`^${command}`, "i")})).toBeVisible();
     await editor.press("Enter");
   }
 
-  private async waitForCheckpoint(expected: Pick<TimelineMockState, "turnCount" | "undoneTurnCount">): Promise<void> {
+  private async waitForNavigation(expected: Pick<TimelineMockState, "turnCount" | "undoneTurnCount">): Promise<void> {
     await expect.poll(() => this.mockState().then((state) => state.turnCount)).toBe(expected.turnCount);
     await expect.poll(() => this.mockState().then((state) => state.undoneTurnCount)).toBe(expected.undoneTurnCount);
   }

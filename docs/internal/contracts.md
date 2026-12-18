@@ -17,6 +17,6 @@ Conventions for `packages/contracts`, which holds environment-neutral schemas an
 
 ## Errors
 
-Define a boundary error with `TaggedError("Tag")` only when a client branches on it; everything else is a plain `Error`, which Chord sends as `internal` with its message. The cause never crosses: the facet edge logs it. List a service's errors beside its contract, by method name (`export const ChatErrors = {undoCheckpoint: CheckpointNavigationError} satisfies Errors<typeof ChatService>`); several are one `errorUnion(A, B)`. Use distinct errors for distinct procedures unless they share a deliberate failure domain, and keep tags stable and descriptive (`AgentSessionCreateError`).
+Define a boundary error with `TaggedError("Tag")` only when a client branches on it; everything else is a plain `Error`, which Chord sends as `internal` with its message. The cause never crosses: the facet edge logs it. List a service's errors beside its contract, by method name (`export const SessionsErrors = {rename: RenameSessionError} satisfies Errors<typeof SessionsService>`); several are one `errorUnion(A, B)`. Use distinct errors for distinct procedures unless they share a deliberate failure domain, and keep tags stable and descriptive (`AgentSessionCreateError`).
 
 Contracts own no runtime resources: no filesystem, subprocess, or provider logic.

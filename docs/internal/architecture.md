@@ -42,9 +42,9 @@ One server owns one data root: `SUPERNOVA_HOME`, else `~/.supernova` (`bun run d
   settings.json  models.json       the user's files
   server/store.sqlite              the server host's store: session catalog, credentials, model catalogs
   sessions/<id>/store.sqlite       one session host's store: its Durable records
-  checkpoints/  worktrees/         shadow repositories and Git worktrees
+  worktrees/                       Git worktrees
 ```
 
 Everything Supernova writes lives in Chord stores, one per host; everything the user edits is a file. A store is opened before its host and closed after it, by composition; nothing else opens it. Credentials share the server's store, so stores are created private (directories `0700`, files `0600`). The layout before stores, `<root>/userdata/agent/`, is migrated at first start ([Session runtime](session-runtime.md#the-move-to-stores)).
 
-Execution and recovery guarantees live in [Session runtime](session-runtime.md); workspace snapshot guarantees in [Checkpoint system](checkpoint-system.md).
+Execution and recovery guarantees live in [Session runtime](session-runtime.md).

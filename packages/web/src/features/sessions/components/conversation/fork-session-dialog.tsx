@@ -46,9 +46,7 @@ export default function ForkSessionDialog(props: ForkSessionDialogProps) {
       title="Fork session?"
     >
       <div className="flex flex-col gap-5 pb-5 pt-2">
-        <p className="text-sm text-ink-muted">
-          Starts a new session with the conversation up to this message. Files are not changed, and messages before the fork cannot be undone from the new session.
-        </p>
+        <p className="text-sm text-ink-muted">Starts a new session with the conversation up to this message. Changes to the new conversation won't affect the original.</p>
         {forkSession.error && (
           <p className="text-sm text-danger-ink" role="alert">
             {forkSession.error instanceof Error ? forkSession.error.message : "Unable to fork this session."}

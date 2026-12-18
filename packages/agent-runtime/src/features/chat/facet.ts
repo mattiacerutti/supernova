@@ -73,8 +73,8 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
       if (key !== contextKey(value)) context.set(await readContext(chat.value.transcript, value, ctx));
     });
 
-    self.on(frame, async ({value}, ctx) => {
-      await chat.value.updateActivity(value, ctx);
+    self.on(frame, async ({value}) => {
+      await chat.value.updateActivity(value);
     });
 
     return {document};
@@ -92,8 +92,8 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
         abort: action((ctx) => chat().abort(ctx)),
         loadHistory: method((input, ctx) => chat().loadHistory(input, ctx)),
         compact: method((input, ctx) => chat().compact(input, ctx)),
-        undoCheckpoint: method((input, ctx) => chat().undoCheckpoint(input, ctx)),
-        redoCheckpoint: method((input, ctx) => chat().redoCheckpoint(input, ctx)),
+        undo: action((ctx) => chat().undo(ctx)),
+        redo: action((ctx) => chat().redo(ctx)),
         revertToMessage: method((input, ctx) => chat().revertToMessage(input, ctx)),
         forkSeed: method(({turnId}, ctx) => chat().forkSeed(turnId, ctx)),
         seed: method((seed, ctx) => chat().seed(seed, ctx)),

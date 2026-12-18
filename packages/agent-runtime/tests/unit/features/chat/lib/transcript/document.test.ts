@@ -26,7 +26,7 @@ function buildSession(input: {
   // With undone turns, the current conversation (2) ends at the last shown entry, and they are on conversation 1.
   const undone = input.undone.length > 0;
   const view = {conversation: {id: undone ? 2 : 1}, entries: input.history, docs: {"pi.live": live}} as unknown as ConversationView;
-  const state: SessionState = {conversation: (undone ? 2 : 1) as ConversationId, ...(undone ? {redoConversation: 1 as ConversationId} : {}), forks: {}, checkpoints: {}};
+  const state: SessionState = {conversation: (undone ? 2 : 1) as ConversationId, ...(undone ? {redoConversation: 1 as ConversationId} : {}), forks: {}};
   return chatDocument({record: input.record, view, undone: input.undone, state, contextUsage: {contextWindow: 0, usedTokens: 0}});
 }
 
@@ -50,7 +50,7 @@ function assistantMessage(totalTokens: number, stopReason: AssistantMessage["sto
 const estimate = (message: Message) => estimateMessageTokens(message);
 
 describe("session entries", () => {
-  it("passes pi-durable's entries through as they are, without the session's checkpoints", () => {
+  it("passes pi-durable's entries through as they are", () => {
     const authored = turnEntry(1, 0, "Original input");
     // An extension's continuation is pi-durable's own user entry, so it belongs to the turn before it.
     const continuation = {id: 2, conversationId: 1, kind: "pi.user", model: [{role: "user", content: "Continue", timestamp: 0}]} as unknown as EntryRecord;
@@ -61,7 +61,6 @@ describe("session entries", () => {
     expect(session.entries.items[0]).toBe(authored);
     expect(session.undone.items).toEqual([undone]);
     expect(session.undone.precedingEntryId).toBe(continuation.id);
-    expect(session).not.toHaveProperty("checkpoints");
     expect(session).not.toHaveProperty("title");
     expect(compile(ChatDocument).errors(session)).toEqual([]);
   });

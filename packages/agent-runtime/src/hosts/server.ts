@@ -10,8 +10,6 @@ import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/sche
 import {chatFacet} from "@supernova/agent-runtime/features/chat/facet";
 import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
 import {createResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
-import type {CheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
-import {FileCheckpointStore} from "@supernova/agent-runtime/features/chat/natives/checkpoint-store";
 import {SupernovaTools} from "@supernova/agent-runtime/features/chat/tools/web-fetch/tool";
 import {extensionsFacet} from "@supernova/agent-runtime/features/extensions/facet";
 import {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
@@ -35,13 +33,13 @@ import {serverHostFacet, sessionHostFacet} from "@supernova/agent-runtime/hosts/
 import {SessionHosts} from "@supernova/agent-runtime/hosts/session";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {FileLockedError, lockFile} from "@supernova/agent-runtime/lib/file-lock";
+import {removeWorkspaceCheckpoints} from "@supernova/agent-runtime/migrations/remove-workspace-checkpoints/migrate";
 import {migrateUserData} from "@supernova/agent-runtime/migrations/user-data/migrate";
 
 export interface ServerHostOptions {
   readonly root: string;
   /** Tests only. */
   readonly providers?: () => Providers;
-  readonly checkpointStore?: CheckpointStore;
   readonly resources?: Resources;
   readonly home?: () => string;
 }
@@ -110,7 +108,8 @@ async function startLockedServerHost(options: ServerHostOptions, unlock: () => v
 
 async function startServer(options: ServerHostOptions, serverStore: ChordStore, unlock: () => void): Promise<ServerHostHandle> {
   const {root} = options;
-  // Before any host: the migration is the store's only writer while it runs.
+  // Run migrations serially before the server host opens the store.
+  await removeWorkspaceCheckpoints({root, serverStore});
   const migration = await migrateUserData({root, serverStore});
   if (migration) console.info(`[migration] ${JSON.stringify(migration)}`);
   for (const failed of migration?.sessions.failed ?? []) console.error(`[migration] Session ${failed.id} keeps its old file: ${failed.error}`);
@@ -131,7 +130,6 @@ async function startServer(options: ServerHostOptions, serverStore: ChordStore, 
     settings,
     chat: {
       resources: options.resources ?? createResources({home}),
-      checkpointStore: options.checkpointStore ?? new FileCheckpointStore(join(root, "checkpoints")),
       extensions: [SupernovaTools],
       images: await images(),
     },

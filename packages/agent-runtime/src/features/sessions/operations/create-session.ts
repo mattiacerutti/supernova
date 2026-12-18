@@ -31,7 +31,7 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
 
     await deps.sessions().create({id, projectPath, ...(worktree ? {worktree} : {})});
     undos.push(() => deps.sessions().delete({sessionId: id}));
-    undos.push(() => releaseSession({sessionId: id, projectRoot: worktree?.path ?? projectPath}, deps));
+    undos.push(() => releaseSession(id, deps));
 
     try {
       const chat = expectGranted(await ctx.get(ChatService, {sessionId: id}), "server");

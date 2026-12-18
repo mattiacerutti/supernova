@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {afterEach, describe, expect, it} from "vitest";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {createPiTestRuntime, waitUntil} from "@tests/support/test-runtime";
@@ -29,12 +29,7 @@ describe("archiving a session", () => {
     expect(await pi.store.find(session.id)).toMatchObject({id: session.id, archivedAt: expect.any(String)});
   });
 
-  it.each([
-    {running: true, fails: false},
-    {running: false, fails: false},
-    {running: true, fails: true},
-    {running: false, fails: true},
-  ])("blocks reopening throughout checkpoint cleanup (running=$running, fails=$fails)", async ({running, fails}) => {
+  it.each([true, false])("blocks reopening after archive (running=%s)", async (running) => {
     const pi = await createPiTestRuntime();
     cleanups.push(() => pi.unregister());
 
@@ -49,50 +44,8 @@ describe("archiving a session", () => {
     const held = running ? await pi.server.client.get(ChatService, {sessionId}, BACKGROUND_CONTEXT) : undefined;
     if (held) cleanups.push(async () => held.release());
 
-    let entered!: () => void;
-    let resume!: () => void;
-    const deleting = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const paused = new Promise<void>((resolve) => {
-      resume = resolve;
-    });
-    const deleteSession = pi.checkpointStore.deleteSession.bind(pi.checkpointStore);
-    const gate = vi.spyOn(pi.checkpointStore, "deleteSession").mockImplementation(async (input) => {
-      entered();
-      await paused;
-
-      if (fails) throw new Error("Checkpoint cleanup failed.");
-      await deleteSession(input);
-    });
-
-    const archiving = operations.archive({sessionId, projectPath});
-    const completed = fails ? expect(archiving).rejects.toThrow("Checkpoint cleanup failed.") : expect(archiving).resolves.toEqual({sessionId, projectPath});
-
-    try {
-      await deleting;
-      expect(await pi.store.record(sessionId)).toBeNull();
-      await expect(operations.archive({sessionId, projectPath})).rejects.toThrow("Session is already archived.");
-
-      if (held) {
-        await waitUntil(() =>
-          expect(held.state.value).toMatchObject({
-            kind: "failed",
-            cause: {error: {code: "unavailable"}},
-          })
-        );
-      }
-
-      await operations.create({id: "other", projectPath});
-      expect(await pi.store.find("other")).toBeDefined();
-
-      const browser = await pi.server.connectClient();
-      await expect(browser.host.get(ChatService, {sessionId}, BACKGROUND_CONTEXT, {readyTimeout: 500})).rejects.toMatchObject({code: "unavailable"});
-    } finally {
-      resume();
-      await completed;
-      gate.mockRestore();
-    }
+    await operations.archive({sessionId, projectPath});
+    await expect(operations.archive({sessionId, projectPath})).rejects.toThrow("Session is already archived.");
 
     const returning = await pi.server.connectClient();
 

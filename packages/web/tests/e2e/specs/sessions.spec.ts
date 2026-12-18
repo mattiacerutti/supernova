@@ -54,6 +54,13 @@ test.describe("managing sessions", () => {
     const forked = app.sidebar.forkOf("Original");
     await expect(forked).toHaveCount(1);
 
+    await app.composer.command("undo");
+    await expect(app.timeline.text("First question")).toHaveCount(0);
+    await expect(app.timeline.forkDivider()).toHaveCount(0);
+    await app.composer.command("redo");
+    await expect(app.timeline.forkDivider()).toBeVisible();
+    await app.timeline.expectExchange("First question", "First answer.");
+
     await app.page.goto(original);
     await app.timeline.expectExchange("First question", "First answer.", "Second question", "Second answer.");
   });

@@ -13,7 +13,7 @@ export async function archiveSession(input: ArchiveSessionPayload, deps: Operati
 
   // Shells must close before their cwd can be removed.
   await (await ctx.get(TerminalsState, {})).closeSession({sessionId: input.sessionId}, ctx);
-  await releaseSession({sessionId: input.sessionId, projectRoot: worktree?.path ?? input.projectPath}, deps);
+  await releaseSession(input.sessionId, deps);
 
   if (worktree && input.removeWorktree) {
     await removeWorktree({projectPath: input.projectPath, worktree});

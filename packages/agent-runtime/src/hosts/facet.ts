@@ -16,7 +16,7 @@ import {InstallationData, InstallationDoc, RuntimeConfig, SessionHostsNative} fr
 import {serveNative} from "@supernova/agent-runtime/lib/chord/natives";
 import {constantState, derivedState} from "@supernova/agent-runtime/lib/chord/state";
 
-/** One per process: every host shares the providers, and the checkpoint store's locks hold only when shared. */
+/** Shared across hosts so provider changes reach open sessions. */
 export interface ProcessInstances {
   readonly providers: Providers;
   readonly settings: SettingsFiles;

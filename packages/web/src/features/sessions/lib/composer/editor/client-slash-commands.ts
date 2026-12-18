@@ -22,13 +22,13 @@ const CLIENT_SLASH_COMMANDS: readonly ClientSlashCommandDefinition[] = [
   {
     icon: "undo",
     id: "undo",
-    subtitle: "Roll back to the previous checkpoint",
+    subtitle: "Undo the last turn",
     title: "Undo",
   },
   {
     icon: "redo",
     id: "redo",
-    subtitle: "Restore the next undone checkpoint",
+    subtitle: "Restore the next undone turn",
     title: "Redo",
   },
 ];

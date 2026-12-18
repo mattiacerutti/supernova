@@ -1,10 +1,9 @@
-import {arr, map, obj, opt, type Static, str, unknown} from "@earendil-works/chord";
+import {arr, obj, opt, type Static, str} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
 import type {EntryRecord} from "@supernova/contracts/services/chat/schemas";
 
 export const ForkSeed = obj({
   entries: arr(json<EntryRecord>()),
-  checkpoints: map(unknown()),
   model: opt(obj({provider: str(), modelId: str(), thinkingLevel: str()})),
 });
 

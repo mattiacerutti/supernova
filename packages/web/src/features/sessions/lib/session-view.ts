@@ -6,7 +6,7 @@ import {buildSessionTurns} from "@/features/sessions/lib/timeline/turns/build-tu
 import type {PendingMessage, SessionOptimism} from "@/features/sessions/stores/session-optimism-store";
 import type {SessionTurn} from "@/features/sessions/types/session-turn";
 
-export type SessionStatusKind = "checkpoint-navigating" | "compacting" | "idle" | "stopping" | "streaming";
+export type SessionStatusKind = "navigating" | "compacting" | "idle" | "stopping" | "streaming";
 
 export interface SessionStatus {
   readonly status: SessionStatusKind;
@@ -25,7 +25,7 @@ export interface SessionView extends SessionStatus {
 }
 
 function statusOf(activity: SessionStatusEntry["activity"], optimism: SessionOptimism): SessionStatusKind {
-  if (optimism.navigation) return "checkpoint-navigating";
+  if (optimism.navigation) return "navigating";
   if (optimism.stopping) return "stopping";
   if (optimism.compacting || activity === "compacting") return "compacting";
   if (optimism.message || activity === "running") return "streaming";

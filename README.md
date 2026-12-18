@@ -23,7 +23,7 @@ Supernova is built for developers who want to move quickly without giving up con
 - **Performance first** — A virtualized timeline and streaming UI stay responsive, even in long sessions.
 - **Sleek by design** — A calm, focused interface without the feature sprawl of a general-purpose agent environment.
 - **Built on Pi** — Pi's libraries run the agent: its engine, tools, providers, and models.
-- **Git-backed navigation** — Move across conversation checkpoints and restore turn-level workspace changes without moving `HEAD` or resetting staged work.
+- **Conversation navigation** — Undo and redo turns or return to an earlier message.
 - **Remote-first** — Supernova is designed to run agents where the code lives and control them from anywhere. Remote access is coming soon.
 
 ## Install

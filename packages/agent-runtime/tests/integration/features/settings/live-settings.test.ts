@@ -19,7 +19,7 @@ describe("live settings", () => {
         fauxAssistantMessage({type: "toolCall", id: `call-${marker}`, name: "bash", arguments: {command: "echo $GREETING"}}, {stopReason: "toolUse"}),
         (context) => fauxAssistantMessage(JSON.stringify(context.messages.at(-1))),
       ]);
-      return pi.sendMessage({message: marker, modelReference: selectedModelReference, sessionId: info.id, captureCheckpoints: false});
+      return pi.sendMessage({message: marker, modelReference: selectedModelReference, sessionId: info.id});
     };
 
     const first = await run("one");

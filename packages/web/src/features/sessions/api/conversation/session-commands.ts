@@ -1,5 +1,4 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
-import {useRef, useState} from "react";
 import type {ModelReference, SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
@@ -10,12 +9,7 @@ import {readSessionView} from "@/features/sessions/hooks/use-session";
 import {sessionStatus, sessionView} from "@/features/sessions/lib/session-view";
 import type {SessionOptimism} from "@/features/sessions/stores/session-optimism-store";
 import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
-import {useMountEffect} from "@/hooks/use-mount-effect";
 import {showToast} from "@/lib/toast";
-import {useSettingsStore} from "@/stores/settings-store";
-import type {CodeOf} from "@supernova/contracts/lib/errors";
-import {failureOf} from "@supernova/contracts/lib/errors";
-import {ChatErrors} from "@supernova/contracts/services/chat/services";
 import type {ChatOwner, RuntimeClient} from "@/runtime/client";
 import {currentValue, follow} from "@/runtime/references";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
@@ -33,12 +27,7 @@ interface StartSessionInput extends SendMessageInput {
 
 type StartSessionOutcome = {readonly status: "started"} | {readonly status: "failed"; readonly message: string};
 
-type CheckpointNavigation = ({readonly action: "redo" | "undo"} | {readonly action: "revert"; readonly turnId: string}) & {readonly lastTurnId: string | null};
-
-type CheckpointNavigationOutcome =
-  | {readonly status: "applied"}
-  | {readonly status: "refused"; readonly reason: "conflict" | "uncaptured"}
-  | {readonly status: "failed"; readonly code: CodeOf<typeof ChatErrors.undoCheckpoint> | undefined; readonly message: string};
+type TurnNavigation = ({readonly action: "redo" | "undo"} | {readonly action: "revert"; readonly turnId: string}) & {readonly lastTurnId: string | null};
 
 const {patchOptimism: patch} = useSessionOptimismStore.getState();
 
@@ -111,12 +100,6 @@ function whenNavigated(runtime: RuntimeClient, sessionId: string, lastTurnId: st
   });
 }
 
-function navigate(chat: ChatOwner, navigation: CheckpointNavigation, force: boolean) {
-  if (navigation.action === "revert") return chat.revertToMessage({force, turnId: navigation.turnId}, context);
-  if (navigation.action === "redo") return chat.redoCheckpoint({force}, context);
-  return chat.undoCheckpoint({force}, context);
-}
-
 export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string) => ChatOwner) {
   const status = (sessionId: string) =>
     sessionStatus(currentValue(runtime.status.statuses)?.sessions[sessionId], useSessionOptimismStore.getState().optimism[sessionId], historyOf(runtime, sessionId).read().document)
@@ -129,7 +112,6 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
   const pendingMessage = (input: SendMessageInput) => ({id: `msg_${crypto.randomUUID()}`, contentParts: input.contentParts, timestamp: new Date().toISOString()});
 
   const outgoingMessage = (input: SendMessageInput) => ({
-    captureCheckpoints: useSettingsStore.getState().captureCheckpoints,
     contentParts: [...input.contentParts],
     modelReference: input.modelReference,
   });
@@ -181,35 +163,28 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
         .finally(() => patch(sessionId, {compacting: undefined}));
     },
 
-    async navigateCheckpoint(input: CheckpointNavigation & {readonly sessionId: string; readonly force?: boolean}): Promise<CheckpointNavigationOutcome> {
-      const {force = false, sessionId} = input;
-      const current = status(sessionId);
-      // A refused restore holds the timeline until its forced retry.
-      if (current !== "idle" && !(force && current === "checkpoint-navigating")) return {status: "failed", code: undefined, message: "The session is busy."};
-      begin(sessionId, {navigation: {lastTurnId: input.lastTurnId}});
+    async navigate(input: TurnNavigation & {readonly sessionId: string}): Promise<void> {
+      const {sessionId, action, lastTurnId} = input;
+      if (status(sessionId) !== "idle") return;
+      begin(sessionId, {navigation: {lastTurnId}});
+      const settle = () => patch(sessionId, {navigation: undefined});
       try {
-        await navigate(chat(sessionId), input, force);
-        whenNavigated(runtime, sessionId, input.lastTurnId, () => patch(sessionId, {navigation: undefined}));
-        return {status: "applied"};
+        const target = chat(sessionId);
+        if (input.action === "revert") await target.revertToMessage({turnId: input.turnId}, context);
+        else await target[input.action](context);
+        whenNavigated(runtime, sessionId, lastTurnId, settle);
       } catch (cause) {
-        const code = failureOf(cause, ChatErrors.undoCheckpoint);
-        if (!force && code === "CheckpointConflictError") return {status: "refused", reason: "conflict"};
-        if (!force && code === "CheckpointUncapturedError") return {status: "refused", reason: "uncaptured"};
-        patch(sessionId, {navigation: undefined});
-        return {status: "failed", code, message: errorMessage(cause, "The session checkpoint could not be changed.")};
+        settle();
+        showToast(NAVIGATION_FAILURE_TITLES[action], errorMessage(cause, "The conversation could not be changed."), {sessionId, type: "error"});
       }
-    },
-
-    cancelNavigation(sessionId: string): void {
-      patch(sessionId, {navigation: undefined});
     },
   };
 }
 
-const NAVIGATION_FAILURE_TITLES: Readonly<Record<CheckpointNavigation["action"], string>> = {
-  redo: "Unable to redo checkpoint",
+const NAVIGATION_FAILURE_TITLES: Readonly<Record<TurnNavigation["action"], string>> = {
+  redo: "Unable to redo turn",
   revert: "Unable to revert message",
-  undo: "Unable to undo checkpoint",
+  undo: "Unable to undo turn",
 };
 
 interface UseSessionCommandsOptions {
@@ -225,46 +200,7 @@ export function useSessionCommands(options: UseSessionCommandsOptions) {
     if (!chat) throw new Error("The session is not open.");
     return chat;
   });
-  const [confirmation, setConfirmation] = useState<{readonly open: boolean; readonly reason: "conflict" | "uncaptured"}>({open: false, reason: "conflict"});
-  const refused = useRef<CheckpointNavigation | null>(null);
-  const mounted = useRef(true);
-
-  const release = (): void => {
-    if (!refused.current) return;
-    refused.current = null;
-    actions.cancelNavigation(sessionId);
-  };
-
-  useMountEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      release();
-    };
-  });
-
-  const navigate = async (navigation: CheckpointNavigation, force = false): Promise<void> => {
-    const outcome = await actions.navigateCheckpoint({...navigation, force, sessionId});
-    if (outcome.status === "applied") return;
-    if (outcome.status === "failed") {
-      if (outcome.code === "CheckpointInheritedError") {
-        showToast("Nothing to undo in this fork", "This message came from the session this one was forked from. Only messages sent in this session can be undone.", {sessionId});
-      } else showToast(NAVIGATION_FAILURE_TITLES[navigation.action], outcome.message, {sessionId, type: "error"});
-      return;
-    }
-    refused.current = navigation;
-    if (!mounted.current) release();
-    else if (useSettingsStore.getState().confirmCheckpointConflicts) setConfirmation({open: true, reason: outcome.reason});
-    else await retryRefused();
-  };
-
-  const retryRefused = async (): Promise<void> => {
-    const navigation = refused.current;
-    refused.current = null;
-    if (navigation) await navigate(navigation, true);
-  };
-
-  const closeConfirmation = (): void => setConfirmation((current) => ({...current, open: false}));
+  const navigate = (navigation: TurnNavigation) => actions.navigate({...navigation, sessionId});
 
   return {
     startSession: (input: Omit<StartSessionInput, "sessionId">): Promise<StartSessionOutcome> => actions.startSession({...input, sessionId}),
@@ -285,18 +221,6 @@ export function useSessionCommands(options: UseSessionCommandsOptions) {
       const shownIndex = turns.findIndex((turn) => turn.id === turnId);
       const lastTurnId = shownIndex >= 0 ? (turns[shownIndex - 1]?.id ?? null) : turnId;
       void navigate({action: "revert", lastTurnId, turnId});
-    },
-    checkpointConflict: {
-      open: confirmation.open,
-      reason: confirmation.reason,
-      confirm: (): void => {
-        void retryRefused();
-        closeConfirmation();
-      },
-      cancel: (): void => {
-        release();
-        closeConfirmation();
-      },
     },
   };
 }
