@@ -2,7 +2,7 @@ import type {Context} from "@earendil-works/chord/context";
 import type {ChordStore} from "@earendil-works/chord";
 import type {ImageContent, Models, TextContent} from "@earendil-works/pi-ai";
 import type {AgentState, CompactionResult, Conversation, ConversationId, EntryId, Harness, Registry} from "@earendil-works/pi-durable";
-import {AgentDoc, ConversationBusy, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
+import {AgentDoc, configure, ConversationBusy, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import type {ForkSeed} from "@supernova/contracts/services/chat/procedures";
@@ -37,6 +37,10 @@ export interface SessionModel {
 
 export interface SentMessage {
   readonly answered: () => Promise<{readonly status: string; readonly reason?: string; readonly detail?: unknown}>;
+}
+
+function agentChange(model: SessionModel) {
+  return {model: {provider: model.provider, modelId: model.modelId}, thinkingLevel: model.thinkingLevel as NonNullable<AgentState["thinkingLevel"]>};
 }
 
 function strictJson<T>(value: T): T {
@@ -208,6 +212,8 @@ export class SessionFile {
     const root = await getConversation(this.harness, ROOT_CONVERSATION_ID, context);
     const ids = new Map<number, number>();
     await root.commit(async (tx) => {
+      // Undo reads the agent as of the copied entry, so a later configuration would be lost.
+      if (seed.model) await configure(tx, root.id, agentChange(seed.model));
       let lastCopiedTurnId: EntryId | undefined;
       for (const entry of seed.entries) {
         const head = entry.head === undefined ? undefined : entry.head === entry.id ? "self" : ids.get(entry.head);
@@ -222,8 +228,6 @@ export class SessionFile {
       }
       if (lastCopiedTurnId !== undefined) (await tx.doc(SessionStateDoc)).lastCopiedTurnId = lastCopiedTurnId;
     }, context);
-
-    if (seed.model) await this.configure(root, seed.model, context);
   }
 
   public async close(context: Context): Promise<void> {
@@ -235,13 +239,6 @@ export class SessionFile {
     await this.harness.commit(async (tx) => {
       change((await tx.doc(SessionStateDoc)) as unknown as SessionState);
     }, context);
-  }
-
-  private async configure(conversation: Conversation, model: SessionModel, context: Context): Promise<void> {
-    await conversation.configure(
-      {model: {provider: model.provider, modelId: model.modelId}, thinkingLevel: model.thinkingLevel as NonNullable<AgentState["thinkingLevel"]>},
-      context
-    );
   }
 
   private async conversationFor(model: SessionModel, context: Context): Promise<Conversation> {
@@ -257,7 +254,7 @@ export class SessionFile {
     }
 
     const target = await getConversation(this.harness, conversation, context);
-    await this.configure(target, model, context);
+    await target.configure(agentChange(model), context);
     return target;
   }
 
@@ -282,6 +279,6 @@ export class SessionFile {
   private async copyAgent(from: ConversationId, to: Conversation, context: Context): Promise<void> {
     const first = await getFirstEntryId(this.harness, from, context);
     const agent = first === undefined ? undefined : await this.harness.snapshotAsOf(AgentDoc, from, first as EntryId, context);
-    if (agent?.model) await this.configure(to, {provider: agent.model.provider, modelId: agent.model.modelId, thinkingLevel: agent.thinkingLevel ?? "off"}, context);
+    if (agent?.model) await to.configure({model: agent.model, thinkingLevel: agent.thinkingLevel ?? "off"}, context);
   }
 }

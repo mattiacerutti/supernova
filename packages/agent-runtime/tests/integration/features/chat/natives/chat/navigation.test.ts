@@ -104,10 +104,13 @@ describe("turn navigation", () => {
     const copied = await pi.chat.current(fork.id);
     const [first, second] = turnIds(copied);
     expect(copied.lastCopiedTurnId).toBe(second);
+    const agent = {model: {provider: selectedModelReference.providerId, modelId: selectedModelReference.id}, thinkingLevel: selectedModelReference.thinkingLevel};
     await pi.chat.undo({sessionId: fork.id});
-    expect((await pi.chat.current(fork.id)).lastCopiedTurnId).toBe(first);
+    expect(await pi.chat.current(fork.id)).toMatchObject({lastCopiedTurnId: first, agent});
     await pi.chat.undo({sessionId: fork.id});
-    expect((await pi.chat.current(fork.id)).lastCopiedTurnId).toBeUndefined();
+    const empty = await pi.chat.current(fork.id);
+    expect(empty.lastCopiedTurnId).toBeUndefined();
+    expect(empty.agent).toMatchObject(agent);
     await pi.chat.redo({sessionId: fork.id});
     await pi.appendConversation(fork.id, {requestText: "replacement"});
     await pi.chat.stop(fork.id);
