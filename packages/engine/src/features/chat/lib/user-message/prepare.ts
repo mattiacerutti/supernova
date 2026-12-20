@@ -4,10 +4,9 @@ import {copyJson} from "@earendil-works/chord/json";
 import type {ImageContent, Models} from "@earendil-works/pi-ai";
 import type {UserInput} from "@earendil-works/pi-durable";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
-import type {SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
-import type {UserEntryData, UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
+import type {OutgoingMessage, UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {Prompt} from "@supernova/engine/features/workspace/contract";
-import {agentFor, selectedModel} from "@supernova/engine/features/chat/lib/model-selection";
+import {authorizedModel} from "@supernova/engine/features/chat/lib/model-selection";
 import {prepareImages} from "@supernova/engine/features/chat/lib/user-message/images";
 import {messageText} from "@supernova/engine/features/chat/lib/user-message/text";
 
@@ -24,9 +23,10 @@ function imagesOf(contentParts: readonly UserMessageContentPart[]): ImageContent
     .map((part) => ({data: part.contentBase64 ?? "", mimeType: part.mime, type: "image"}));
 }
 
-export async function prepareMessage(deps: MessagePreparation, input: SendMessagePayload, turnIndex: number, context: Context) {
-  const model = selectedModel(deps.models, input.modelReference);
-  if (!(await awaitWithContext(deps.models.checkAuth(model.provider), context))) throw new Error(`No API key for ${model.provider}/${model.id}`);
+export async function prepareMessage(deps: MessagePreparation, input: OutgoingMessage, context: Context) {
+  const model = await authorizedModel(deps.models, input.modelReference, context);
+  if (!model.input.includes("image") && input.contentParts.some((part) => part.type === "attachment" && part.kind === "image")) throw new Error("This model cannot accept images.");
+
   const prompt = await awaitWithContext(messageText(input.contentParts, deps.prompt), context);
   // Images are shown from the entry's content, other attachments are in the text.
   const contentParts = input.contentParts.map((part) => (part.type === "attachment" ? {...part, contentBase64: undefined} : part));
@@ -38,8 +38,9 @@ export async function prepareMessage(deps: MessagePreparation, input: SendMessag
     }),
     context
   );
+
   const text = hints.length > 0 ? `${prompt}\n\n${hints.join("\n")}` : prompt;
   const content: UserInput = images.length > 0 ? [{type: "text", text}, ...images] : text;
-  const data = copyJson({contentParts, turnIndex} satisfies UserEntryData, {omitUndefinedProperties: true});
-  return {model, agent: agentFor(model, input.modelReference.thinkingLevel), content, data};
+
+  return {model, content, data: {contentParts: copyJson(contentParts, {omitUndefinedProperties: true})}};
 }

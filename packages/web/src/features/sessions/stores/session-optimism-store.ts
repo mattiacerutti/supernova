@@ -14,6 +14,7 @@ export interface SessionOptimism {
   // The record of a session this client is creating, until the catalog has it.
   readonly created?: SessionSummary;
   readonly message?: PendingMessage;
+  readonly submitting?: boolean;
   readonly navigation?: {readonly lastTurnId: string | null};
   readonly waitingForChat?: AbortController;
   readonly stopping?: boolean;

@@ -3,7 +3,7 @@ import type {ModelDetails, ModelReference} from "@supernova/contracts/services/p
 import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {TextContent, ThinkingContent} from "@supernova/contracts/services/chat/schemas";
 import type {EntryDraft} from "@tests/support/session";
-import {assistantEntry, sessionDocument, transcript, userEntry} from "@tests/support/session";
+import {assistantEntry, runningLive, sessionDocument, transcript, userEntry} from "@tests/support/session";
 
 export const TIMELINE_PROJECT_PATH = "/tmp/supernova-timeline-e2e";
 export const TIMELINE_PROJECT_NAME = "supernova-timeline-e2e";
@@ -47,6 +47,12 @@ function historySession(input: {readonly historyTurnCount: number; readonly id: 
     userEntry(`User history ${index}. ${"Long prompt content. ".repeat(5)}`),
     assistantEntry(`Assistant history ${index}. ${"This deliberately makes the uncached transcript tall. ".repeat(6)}`),
   ]).flat();
+
+  if (input.id === OTHER_SESSION_ID) {
+    const byTaskId = runningLive().run!.taskId;
+    for (const prompt of ["Keep the old URLs", "Add a rollback step", "Make it a checklist"]) drafts.push({...userEntry(prompt), byTaskId});
+    drafts.push(assistantEntry("Here is the revised plan."));
+  }
 
   const updatedAt = timestamp(input.historyTurnCount * 1_000);
   return {

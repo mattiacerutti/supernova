@@ -146,6 +146,7 @@ class TimelineServer {
               view: () => this.document(sessionId).member(self),
               abort: unserved,
               compact: async () => ok,
+              selectModel: unserved,
               // Only the paged session has history beyond its first page; paging itself is the server's and covered by its tests.
               history: async ({edge, side}) => this.historyPage(sessionId, side, edge),
               redo: async () => (this.redo(sessionId), ok),
@@ -272,8 +273,11 @@ class TimelineServer {
   /** The drawer on its own, as a queued or steered message shows it: the conversation itself stays the same. */
   private showDrawer(shown: boolean): void {
     const session = this.session(TIMELINE_SESSION_ID);
-    const waiting = transcript([userEntry("Waiting to be sent")], {firstId: this.nextEntryId(session) + 1000});
-    const next = {...session, undone: page(shown ? waiting : [])};
+    const next: ChatView = {...session};
+
+    if (shown) next.pending = [{id: 1, mode: "followUp", revision: 0, preview: "Waiting to be sent"}];
+    else delete next.pending;
+
     this.sessions.set(TIMELINE_SESSION_ID, next);
     this.document(TIMELINE_SESSION_ID).set(next);
   }

@@ -16,6 +16,7 @@ export interface ScriptCall extends SessionToolCall {
 }
 
 export interface SessionUserMessage {
+  readonly placement?: string;
   readonly id: string;
   readonly contentParts: readonly UserMessageContentPart[];
   readonly timestamp: string;
@@ -50,12 +51,19 @@ export interface SessionCompactionEvent extends SessionTurnEventBase {
   readonly summary?: string;
 }
 
-export type SessionTurnEvent = SessionAssistantEvent | SessionCompactionEvent | SessionReasoningEvent | SessionWorkEvent;
+export interface SessionSteerEvent extends SessionTurnEventBase {
+  readonly type: "steer";
+  readonly message: SessionUserMessage;
+}
+
+export type SessionTurnEvent = SessionSteerEvent | SessionAssistantEvent | SessionCompactionEvent | SessionReasoningEvent | SessionWorkEvent;
 
 export interface SessionTurn {
   readonly id: string;
   readonly status: "completed" | "error" | "streaming";
   readonly userMessage: SessionUserMessage;
+  /** Earlier prompts sharing the live answer. Once settled each is an independent turn. */
+  readonly earlierPrompts?: readonly SessionUserMessage[];
   readonly events: readonly SessionTurnEvent[];
   readonly startedAt: string;
   readonly completedAt: string | undefined;

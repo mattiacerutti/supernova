@@ -38,7 +38,7 @@ import type {
   SearchSessionsPayload,
 } from "@supernova/contracts/services/catalog/procedures";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
-import type {ChatView} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView, OutgoingMessage} from "@supernova/contracts/services/chat/schemas";
 import type {AssistantMessage} from "@supernova/contracts/services/chat/schemas";
 import {waitUntil} from "@tests/support/async";
 import {startTestServerHost} from "@tests/support/server-host";
@@ -369,7 +369,7 @@ export async function createPiTestRuntime(input?: {
   const lastError = (sessionId: string) => sessionsOwner.statuses.value.sessions[sessionId]?.notices.findLast((notice) => notice.level === "error")?.message ?? null;
 
   const sendMessage = async (
-    messageInput: Omit<SendMessagePayload, "contentParts"> & {readonly sessionId: string; readonly contentParts?: SendMessagePayload["contentParts"]; readonly message?: string}
+    messageInput: Omit<OutgoingMessage, "contentParts"> & {readonly sessionId: string; readonly contentParts?: SendMessagePayload["contentParts"]; readonly message?: string}
   ) => {
     const {message, ...payload} = messageInput;
     const observation = await observeWhile(

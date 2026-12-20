@@ -22,7 +22,8 @@ export interface ReasoningSessionTimelineItem extends SessionTimelineItemBase {
 
 export interface UserSessionTimelineItem extends SessionTimelineItemBase {
   readonly message: SessionUserMessage;
-  readonly type: "user";
+  readonly earlier?: readonly SessionUserMessage[];
+  readonly type: "user" | "steer";
 }
 
 export interface WorkSessionTimelineItem extends SessionTimelineItemBase {

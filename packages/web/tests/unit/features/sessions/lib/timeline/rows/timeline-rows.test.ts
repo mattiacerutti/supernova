@@ -20,6 +20,27 @@ function timeline(live: boolean) {
 }
 
 describe("timeline row keys", () => {
+  it("keeps a shared answer and the next turn keyed when the rest of a batch loads", () => {
+    const group = Array.from({length: 23}, (_, index) => transcript([userEntry(`Correction ${index}`)], {firstId: index + 1})[0]!);
+    const ends = transcript([assistantEntry("Together"), userEntry("Next"), assistantEntry("Done")], {firstId: 24});
+
+    const keys = (skip: number, streaming: boolean) => {
+      const entries = group.slice(skip);
+      const session = streaming ? sessionDocument({entries, live: runningLive({first: 1})}) : sessionDocument({entries: [...entries, ...ends]});
+      const {turns, liveTurn} = sessionView({entry: undefined, record: undefined, session});
+      const rows = [...buildCommittedTimelineItems(turns), ...buildLiveTimelineItems({live: streaming, liveTurn: liveTurn ?? null})];
+
+      expect(rows[0]).toMatchObject({type: "user", turnId: "23"});
+      expect(rows[0]?.type === "user" && rows[0].earlier).toHaveLength(22 - skip);
+
+      return buildTimelineRowKeys(rows, skip);
+    };
+
+    expect(keys(3, true)).toEqual(["turn:22:user"]);
+    expect(keys(3, false)).toEqual(keys(0, false));
+    expect(keys(0, false)[2]).toBe("turn:23:user");
+  });
+
   // The timeline keys loaded history once and the rows after it on every render, continuing from the history's turns.
   it.each([
     {name: "a streaming turn", live: true, streamError: null},

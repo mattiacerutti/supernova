@@ -8,6 +8,7 @@ interface ChatMessage {
 }
 
 export interface ModelRequest {
+  readonly model: string;
   readonly messages: readonly ChatMessage[];
   /** The latest user message: what the user sent, as the runtime built it. */
   readonly prompt: string;
@@ -110,7 +111,8 @@ export class ScriptedModel {
   private async handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
     let body = "";
     for await (const chunk of incoming) body += chunk;
-    const messages: readonly ChatMessage[] = JSON.parse(body).messages ?? [];
+    const {model, messages = []}: {model: string; messages?: readonly ChatMessage[]} = JSON.parse(body);
+
     if (messages.some((message) => message.role !== "user" && text(message.content).startsWith(TITLE_SYSTEM_PROMPT))) {
       stream(response, [{text: ScriptedModel.title}]);
       return finish(response, false);
@@ -118,6 +120,7 @@ export class ScriptedModel {
 
     const lastUser = messages.findLastIndex((message) => message.role === "user");
     const request = {
+      model,
       messages,
       prompt: text(messages[lastUser]?.content ?? ""),
       toolResults: messages.slice(lastUser + 1).flatMap((message) => (message.role === "tool" ? [text(message.content)] : [])),

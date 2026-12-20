@@ -6,7 +6,6 @@ import type {Static} from "@earendil-works/pi-schema";
 import {bool, compile, int, map, num, obj, opt, str, union} from "@earendil-works/pi-schema";
 import {stripBom, stripJsonComments} from "@supernova/engine/lib/json-text";
 
-const QUEUE_MODES = ["all", "one-at-a-time"] as const;
 const TRANSPORTS = ["sse", "websocket", "websocket-cached", "auto"] as const;
 const count = (minimum: number) => opt(int({minimum}));
 /** A string ("disabled", or a number) is checked when read. */
@@ -21,8 +20,6 @@ const SettingsSchema = obj(
     modelThinkingLevels: opt(map(ModelThinkingLevelSchema)),
     thinkingBudgets: group({minimal: count(0), low: count(0), medium: count(0), high: count(0)}),
     transport: opt(StringEnum(TRANSPORTS)),
-    steeringMode: opt(StringEnum(QUEUE_MODES)),
-    followUpMode: opt(StringEnum(QUEUE_MODES)),
     compaction: group({enabled: opt(bool()), reserveTokens: count(1), keepRecentTokens: count(1)}),
     retry: group({
       enabled: opt(bool()),

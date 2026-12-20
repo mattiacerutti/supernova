@@ -15,7 +15,7 @@ interface ComposerEditorProps {
   readonly suggestionMatch: ComposerSuggestionMatch | null;
   readonly onSuggestionMatchChange: (match: ComposerSuggestionMatch | null) => void;
   readonly onPaste: (event: ClipboardEvent<HTMLElement> | globalThis.ClipboardEvent) => void;
-  readonly onSubmit: () => void;
+  readonly onSubmit: (queue: boolean) => void;
   readonly placeholder: string;
   readonly slashCommandActions?: ClientSlashCommandActions;
   readonly value: string;

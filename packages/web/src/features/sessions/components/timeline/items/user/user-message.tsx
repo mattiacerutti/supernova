@@ -79,22 +79,43 @@ function UserMessageStructuredContent(props: UserMessageStructuredContentProps) 
 interface UserMessageProps {
   readonly message: SessionUserMessage;
   readonly onRevertToMessage?: (turnId: string) => void;
-  readonly turnId: string;
+  readonly steered?: boolean;
+  /** Number of messages behind this bubble. Expanded stacks keep inline actions at depth zero. */
+  readonly stackDepth?: number;
 }
 
 export default function UserMessage(props: UserMessageProps) {
-  const {message, onRevertToMessage, turnId} = props;
+  const {message, onRevertToMessage, steered, stackDepth} = props;
+  const inline = stackDepth !== undefined;
+  const depth = stackDepth ?? 0;
   const attachments = message.contentParts.filter((part) => part.type === "attachment");
   const hasContent = message.contentParts.some((part) => part.type !== "attachment" && (part.type === "reference" || part.text.trim().length > 0));
   const copyText = textFromComposerContentParts(message.contentParts);
 
   const handleRevert = (): void => {
-    onRevertToMessage?.(turnId);
+    onRevertToMessage?.(message.id);
   };
 
+  const actions = <MessageActions align="end" inline={inline} copyText={copyText} onRevert={onRevertToMessage ? handleRevert : undefined} timestamp={message.timestamp} />;
+
   return (
-    <article className="group/message flex justify-end">
+    <article
+      className={cn(
+        "group/message flex items-center justify-end gap-2",
+        inline && "motion-safe:transition-[padding-top] motion-safe:duration-200 motion-safe:ease-out",
+        depth === 1 && "pt-1.5",
+        depth > 1 && "pt-3"
+      )}
+    >
+      {inline && actions}
       <div className="flex max-w-lg min-w-0 flex-col items-end gap-2">
+        {steered && (
+          <span className="flex items-center gap-1 px-1 text-xs text-ink-muted">
+            <Icon name="corner-left-up" size="xs" />
+            Steered
+          </span>
+        )}
+
         {attachments.length > 0 && (
           <div className="flex flex-wrap items-end justify-end gap-2">
             {attachments.map((attachment) => (
@@ -103,15 +124,21 @@ export default function UserMessage(props: UserMessageProps) {
           </div>
         )}
 
-        <div
-          className={cn(
-            "max-w-full rounded-2xl corner-superellipse/1.3 bg-surface-raised px-3.5 py-2 text-sm leading-relaxed wrap-break-word text-ink",
-            !hasContent && "text-ink-muted"
-          )}
-        >
-          {hasContent ? <UserMessageStructuredContent message={message} /> : "(No content)"}
+        <div className="relative max-w-full">
+          {depth > 1 && <div aria-hidden className="absolute inset-x-4 -top-3 h-8 rounded-2xl corner-superellipse/1.3 bg-surface-recessed" />}
+          {depth > 0 && <div aria-hidden className="absolute inset-x-2 -top-1.5 h-8 rounded-2xl corner-superellipse/1.3 bg-surface-drawer ring-2 ring-surface" />}
+          <div
+            className={cn(
+              "relative rounded-2xl corner-superellipse/1.3 px-3.5 py-2 text-sm leading-relaxed wrap-break-word text-ink",
+              depth > 0 ? "bg-surface-recessed ring-2 ring-surface" : "bg-surface-raised",
+              !hasContent && "text-ink-muted"
+            )}
+          >
+            {hasContent ? <UserMessageStructuredContent message={message} /> : "(No content)"}
+          </div>
         </div>
-        <MessageActions align="end" copyText={copyText} onRevert={onRevertToMessage ? handleRevert : undefined} timestamp={message.timestamp} />
+
+        {!inline && actions}
       </div>
     </article>
   );

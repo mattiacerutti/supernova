@@ -194,7 +194,7 @@ export class TimelineDriver {
       if (!window.__supernovaTimelineMock) throw new Error("Timeline runtime mock is not installed");
       window.__supernovaTimelineMock.showDrawer(value);
     }, shown);
-    const toggle = this.page.getByRole("button", {name: "Expand rolled back messages"});
+    const toggle = this.page.getByRole("button", {name: "Expand pending messages"});
     await (shown ? expect(toggle).toBeVisible() : expect(toggle).toBeHidden());
     await this.waitForScrollToSettle();
   }

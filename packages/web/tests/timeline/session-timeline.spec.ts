@@ -379,6 +379,25 @@ test.describe("session timeline visual stability", () => {
     await expect(script).toHaveAttribute("aria-expanded", "false");
   });
 
+  test("a shared reply animates open and closed without moving its toggle", async ({page, timeline}) => {
+    await timeline.switchToOtherSession();
+    const toggle = page.getByRole("button", {name: "3 messages", exact: true});
+    const first = page.getByText("Keep the old URLs", {exact: true});
+    const top = await toggle.evaluate((button) => button.getBoundingClientRect().top);
+
+    for (const expanded of [true, false]) {
+      await timeline.resetVisualProbe();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", String(expanded));
+      await expect(first).toHaveCount(expanded ? 1 : 0);
+      await timeline.waitForScrollToSettle();
+
+      const frames = visibleSamples(await timeline.visualSamples(), OTHER_SESSION_ID);
+      expect(new Set(frames.map((frame) => frame.scrollHeight)).size).toBeGreaterThan(2);
+      expect(await toggle.evaluate((button) => button.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+    }
+  });
+
   test("script calls reveal once and expanding source holds the reading position", async ({page, timeline}) => {
     await timeline.sendMessage();
     await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(["first.ts"]));

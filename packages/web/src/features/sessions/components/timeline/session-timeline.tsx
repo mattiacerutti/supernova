@@ -138,7 +138,7 @@ export default function SessionTimeline(props: SessionTimelineProps) {
   // timeline renders on every streamed frame and scroll range change. A stable `getItemKey` also spares TanStack
   // from re-measuring every row on each render.
   const committedRowKeys = useMemo(() => buildTimelineRowKeys(committedRows, earlierHistory.count), [committedRows, earlierHistory.count]);
-  const committedTurnStarts = useMemo(() => items.filter((item) => item.type === "user").length, [items]);
+  const committedTurnStarts = useMemo(() => items.reduce((count, item) => (item.type === "user" ? count + 1 + (item.earlier?.length ?? 0) : count), 0), [items]);
   // Live rows open a new turn, so their keys continue from the history's turn count.
   const tailRowKeySignature = buildTimelineRowKeys(timelineRows.slice(committedRowKeys.length), earlierHistory.count + committedTurnStarts).join(" ");
   const tailRowKeys = useMemo(() => (tailRowKeySignature ? tailRowKeySignature.split(" ") : []), [tailRowKeySignature]);

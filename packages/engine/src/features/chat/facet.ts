@@ -4,7 +4,7 @@ import type {Context} from "@earendil-works/chord/context";
 import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {ConversationId, ConversationView} from "@earendil-works/pi-durable";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
+import {ChatService, InboxService, SessionService} from "@supernova/contracts/services/chat/services";
 import {SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
 import {PromptFilesNative} from "@supernova/engine/features/workspace/contract";
@@ -27,6 +27,7 @@ import {derivedState} from "@supernova/engine/lib/chord/state";
 
 interface ContextRead {
   readonly through: number | undefined;
+  readonly agent: unknown;
   readonly usage: ChatContextUsage;
 }
 
@@ -96,8 +97,9 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     const page = self.writable(0);
     const through = (view: ConversationView) => view.entries.at(-1)?.id ?? view.before;
     const readContext = async (view: ConversationView, ctx: Context) => {
-      context.set({through: through(view), usage: await transcript.value.contextUsage(view, ctx)});
+      context.set({through: through(view), agent: view.docs["pi.agent"], usage: await transcript.value.contextUsage(view, ctx)});
     };
+
     const raw = self.follow<number, ConversationView>(page, async (_, observer, ctx) => {
       const reading = await transcript.value.follow(observer, ctx);
       try {
@@ -115,7 +117,8 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
       // Rebase the Durable window once a page. Chord keeps the last value while the replacement attaches.
       const next = Math.floor(turnsThrough(value.entries) / PAGE_TURNS);
       if (next !== page.value) page.set(next);
-      if (context.value?.through !== through(value)) await readContext(value, ctx);
+
+      if (context.value?.through !== through(value) || context.value?.agent !== value.docs["pi.agent"]) await readContext(value, ctx);
     });
     self.on(sessionState, async ({value}, ctx) => {
       const target = value.conversation === conversationId ? value.redoConversation : undefined;
@@ -126,6 +129,21 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
       return chatDocument({view: current, state, ...(matching ? tail : {undone: []}), contextUsage: read!.usage});
     });
     return {view};
+  });
+
+  host.serve(InboxService, ({conversationId}, principal, self) => {
+    if (principal.kind !== "owner") throw forbidden("Only the owner may manage pending messages.");
+
+    self.get(SessionRuntime, {});
+    const session = nativeOf(self, SessionNative);
+    const id = conversationId as ConversationId;
+
+    return {
+      read: method((input, ctx) => session().file.inbox.read(id, input, ctx)),
+      edit: method((input, ctx) => session().file.inbox.edit(id, input, withoutAbortSignal(ctx))),
+      remove: method((input, ctx) => session().file.inbox.remove(id, input, withoutAbortSignal(ctx))),
+      reorder: method((input, ctx) => session().file.inbox.reorder(id, input, withoutAbortSignal(ctx))),
+    };
   });
 
   host.serve(
@@ -148,6 +166,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
         view: () => self.get(FollowedChat, {conversationId}).view,
         send: method((input, ctx) => session().file.send(id, input, withoutAbortSignal(ctx))),
         abort: action((ctx) => session().file.abort(id, ctx)),
+        selectModel: method((input, ctx) => session().file.selectModel(id, input, ctx)),
         history: method((input, ctx) => session().file.transcript(id).loadHistory(input, ctx)),
         compact: method((input, ctx) => session().compact(id, input, ctx)),
         undo: action((ctx) => navigate({kind: "undo"}, ctx)),

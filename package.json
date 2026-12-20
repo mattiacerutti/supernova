@@ -43,6 +43,9 @@
     "@tanstack/react-virtual": "^3.14.2",
     "turbo": "^2.9.7"
   },
+  "patchedDependencies": {
+    "@earendil-works/pi-durable@1.12.0": "patches/@earendil-works%2Fpi-durable@1.12.0.patch"
+  },
   "version": "1.0.0",
   "description": "<p align=\"center\">   <img src=\"packages/web/assets/icon.png\" alt=\"Supernova logo\" width=\"80\" /> </p>",
   "main": "index.js",
