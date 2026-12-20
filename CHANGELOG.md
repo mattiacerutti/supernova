@@ -10,6 +10,8 @@ All notable changes to Supernova are documented in this file.
 
 ### Changed
 
+- Changed agent replies and reasoning to format Markdown as it arrives instead of waiting for the next paragraph.
+
 ### Fixed
 
 - Fixed extra line breaks, incorrect list numbering, duplicate checklist markers, ignored table alignment and unstyled subheadings in agent replies.

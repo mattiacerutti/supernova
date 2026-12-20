@@ -37,18 +37,68 @@ test("formats completed reasoning and intermediate replies while the turn is sti
   await expect(app.timeline.text("The project is empty.")).toBeVisible();
 });
 
-test("shows all the code in one block as soon as the closing fence arrives", async ({app, model}) => {
-  const code = "const first = 1;\n\nconst last = 2;";
-  const held = model.hold({before: `\`\`\`ts\n${code}\n\`\`\``, after: "\n\nAll done."});
-  await app.composer.send("Show two declarations");
+test("formats the active paragraph and keeps raw HTML literal during streaming and after reload", async ({app, model}) => {
+  const held = model.hold({before: "**Inspecting the project** with `ls`<br>next", after: " step"});
+  await app.composer.send("Explain the next step");
   await held.started;
 
-  const block = app.timeline.root.locator("pre");
-  await expect(block).toHaveText(code);
-  await expect(app.timeline.root.getByRole("button", {name: "Copy", exact: true})).toHaveCount(1);
+  const reply = app.timeline.root;
+  await expect(reply.locator("strong")).toHaveText("Inspecting the project");
+  await expect(reply.locator("code")).toHaveText("ls");
+  await expect(reply).toContainText("<br>next");
   held.release();
-  await expect(app.timeline.text("All done.")).toBeVisible();
-  await expect(block).toHaveText(code);
+  await expect(reply).toContainText("<br>next step");
+  await app.reload();
+  await expect(reply.locator("strong")).toHaveText("Inspecting the project");
+  await expect(reply).toContainText("<br>next step");
+});
+
+for (const [kind, before, after] of [
+  ["a shorter marker", "````md\n```ts\nfirst\n```", "\nlast\n````"],
+  ["a nested fence", "- Example\n\n    ```ts\n    first", "\n    last\n    ```"],
+  ["a non-breaking space after the marker", "~~~ts\nfirst\n~~~\u00a0\nmore", "\nlast\n~~~"],
+] as const) {
+  test(`defers highlighting and Copy for an open code block with ${kind}`, async ({app, model}) => {
+    const held = model.hold({before, after});
+    await app.composer.send("Show a Markdown example");
+    await held.started;
+
+    const copy = app.timeline.root.getByRole("button", {name: "Copy", exact: true});
+    await expect(copy).toBeDisabled();
+    await expect(app.timeline.root.locator("pre.shiki")).toHaveCount(0);
+    held.release();
+    await expect(copy).toBeEnabled();
+    await expect(app.timeline.root.locator("pre.shiki")).toContainText("last");
+  });
+}
+
+test.describe("copying streamed code", () => {
+  test.use({permissions: ["clipboard-read", "clipboard-write"]});
+
+  const code = "const first = 1;\n\nconst last = 2;";
+  const glob = 'const pattern = "src/**/*";';
+  for (const [kind, markdown, expected] of [
+    ["fenced block", `\`\`\`ts\n${code}\n\`\`\``, code],
+    ["fence inside a list", "- Example\n\n    ~~~ts\n    const first = 1;\n\n    const last = 2;\n    ~~~\n\n  Next step", code],
+    ["indented block with a glob", `    ${glob}\n    \n    run();`, `${glob}\n\nrun();`],
+  ] as const) {
+    test(`preserves the exact contents: ${kind}`, async ({app, model, page}) => {
+      const held = model.hold({before: markdown, after: "\n\nAll done."});
+      await app.composer.send("Show an example");
+      await held.started;
+
+      const block = app.timeline.root.locator("pre");
+      if (kind === "fence inside a list") await expect(app.timeline.root.getByRole("listitem")).toContainText("Next step");
+      expect(await block.innerText()).toBe(expected);
+      await block.hover();
+      await app.timeline.root.getByRole("button", {name: "Copy", exact: true}).click();
+      await expect(app.timeline.text("Copied")).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+      held.release();
+      await expect(app.timeline.text("All done.")).toBeVisible();
+      expect(await block.innerText()).toBe(expected);
+    });
+  }
 });
 
 test("keeps list numbering and uses checkboxes instead of redundant bullets", async ({app, model}) => {
@@ -75,11 +125,16 @@ test("aligns table headings and values by column", async ({app, model}) => {
 });
 
 test("keeps deeper headings distinct from body text at the same scale as level three", async ({app, model}) => {
-  model.reply("### Overview\n#### Installation\n##### Requirements\n###### Versions\nBody text");
+  model.reply("Guide\n\n### Overview\n#### Installation\n##### Requirements\n###### Versions\nBody text");
   await app.composer.send("Outline the guide");
 
   const heading = (level: number) => app.timeline.root.getByRole("heading", {level});
-  const weight = await heading(3).evaluate((element) => getComputedStyle(element).fontWeight);
-  await expect(app.timeline.text("Body text")).not.toHaveCSS("font-weight", weight);
-  for (const level of [4, 5, 6]) await expect(heading(level)).toHaveCSS("font-weight", weight);
+  const style = (level: number) =>
+    heading(level).evaluate((element) => {
+      const {fontWeight, fontSize, marginTop, marginBottom} = getComputedStyle(element);
+      return {fontWeight, fontSize, marginTop, marginBottom};
+    });
+  const reference = await style(3);
+  await expect(app.timeline.text("Body text")).not.toHaveCSS("font-weight", reference.fontWeight);
+  for (const level of [4, 5, 6]) expect(await style(level)).toEqual(reference);
 });
