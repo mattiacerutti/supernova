@@ -13,6 +13,7 @@ function languageFromClassName(className: string | undefined): string | undefine
 }
 
 const remarkPlugins = [remarkGfm];
+const smallHeading = "mb-2 mt-4 text-sm font-medium text-ink first:mt-0";
 
 // Module-level, so every cached tree uses the same element types and reconciles against any other.
 const components: Components = {
@@ -32,11 +33,18 @@ const components: Components = {
   },
   h1: ({children}) => <h1 className="mb-3 mt-5 text-base font-semibold text-ink first:mt-0">{children}</h1>,
   h2: ({children}) => <h2 className="mb-3 mt-5 text-sm font-semibold text-ink first:mt-0">{children}</h2>,
-  h3: ({children}) => <h3 className="mb-2 mt-4 text-sm font-medium text-ink first:mt-0">{children}</h3>,
+  h3: ({children}) => <h3 className={smallHeading}>{children}</h3>,
+  h4: ({children}) => <h4 className={smallHeading}>{children}</h4>,
+  h5: ({children}) => <h5 className={smallHeading}>{children}</h5>,
+  h6: ({children}) => <h6 className={smallHeading}>{children}</h6>,
   hr: () => <hr className="my-6 border-border-muted" />,
-  li: ({children}) => <li className="my-1 pl-1 marker:text-ink-faint">{children}</li>,
-  ol: ({children}) => <ol className="my-3 list-decimal space-y-1 pl-6">{children}</ol>,
-  p: ({children}) => <p className="mb-3 whitespace-pre-wrap last:mb-0">{children}</p>,
+  li: ({children, className}) => <li className={cn("my-1 pl-1 marker:text-ink-faint", className === "task-list-item" && "list-none")}>{children}</li>,
+  ol: ({children, start}) => (
+    <ol className="my-3 list-decimal space-y-1 pl-6" start={start}>
+      {children}
+    </ol>
+  ),
+  p: ({children}) => <p className="mb-3 last:mb-0">{children}</p>,
   pre: ({children}) => {
     const codeElement = isValidElement<ComponentProps<"code">>(children) ? children : undefined;
     const code = String(codeElement?.props.children ?? "").replace(/\n$/, "");
@@ -50,13 +58,21 @@ const components: Components = {
       </div>
     </div>
   ),
-  td: ({children}) => <td className="border-t border-border-muted px-3 py-2 text-ink">{children}</td>,
-  th: ({children}) => <th className="px-3 py-2 font-medium text-ink">{children}</th>,
+  td: ({children, style}) => (
+    <td className="border-t border-border-muted px-3 py-2 text-ink" style={style}>
+      {children}
+    </td>
+  ),
+  th: ({children, style}) => (
+    <th className="px-3 py-2 font-medium text-ink" style={style}>
+      {children}
+    </th>
+  ),
   ul: ({children}) => <ul className="my-3 list-disc space-y-1 pl-6">{children}</ul>,
 };
 
 /**
- * Parsed trees by source. Messages are immutable once settled and a streaming head only changes at a paragraph
+ * Parsed trees by source. Messages are immutable once settled and a streaming head only changes at a block
  * boundary, so a hit skips parsing on remounts and returns the same element, which lets React skip the subtree.
  */
 const markdownCache = new LRUCache<string, ReactElement>({max: 1_000, maxSize: 1_500_000, sizeCalculation: (_tree, source) => Math.max(1, source.length)});
@@ -86,15 +102,17 @@ function StreamingFadeText(props: StreamingFadeTextProps) {
     chunks.push({index, text: children.slice(index, index + 8)});
   }
 
+  // Match settled prose wrapping without flattening hard breaks or unfinished blocks like lists and code.
+  const preserveLines = /(?: {2}|\\)\r?\n|^(?:[ \t>|]|`{3}|~{3}|#{1,6}\s|(?:[-+*]|\d+[.)])\s)/m.test(children);
   return (
-    <>
+    <div className={preserveLines ? "whitespace-pre-wrap" : undefined}>
       {children.slice(0, chunkStartIndex)}
       {chunks.map((chunk) => (
         <span className="animate-[session-stream-fade-in_300ms_ease-out_both] motion-reduce:animate-none" key={chunk.index}>
           {chunk.text}
         </span>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -126,7 +144,7 @@ export default function AssistantMessageContent(props: AssistantMessageContentPr
 
   return (
     <div className={cn("session-markdown min-w-0 max-w-full text-sm leading-7 wrap-break-word text-ink", className)}>
-      {mode === "text" && <div className="whitespace-pre-wrap">{fadeNewText ? <StreamingFadeText>{children}</StreamingFadeText> : children}</div>}
+      {mode === "text" && (fadeNewText ? <StreamingFadeText>{children}</StreamingFadeText> : <div className="whitespace-pre-wrap">{children}</div>)}
       {mode === "markdown" && renderMarkdown(children)}
     </div>
   );

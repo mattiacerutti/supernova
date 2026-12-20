@@ -16,6 +16,27 @@ describe("segmentStreamingMessage", () => {
     ]);
   });
 
+  it.each(["```", "~~~"])("keeps blank lines inside a %s block when the fence closes and prose resumes", (marker) => {
+    const block = `${marker}ts\nconst first = 1;\n\nconst last = 2;\n${marker}`;
+    expect(segmentStreamingMessage(block)).toEqual([{mode: "markdown", text: block}]);
+    expect(segmentStreamingMessage(`${block}\nMore`)).toEqual([
+      {mode: "markdown", text: `${block}\n`},
+      {mode: "text", text: "More"},
+    ]);
+  });
+
+  it("keeps fence-like lines with trailing text inside an open block", () => {
+    const block = "~~~md\n~~~ts\n\nconst value = 1;";
+    expect(segmentStreamingMessage(block)).toEqual([{mode: "text", text: block}]);
+  });
+
+  it("does not mistake an inline code span for an opening fence", () => {
+    expect(segmentStreamingMessage("```code``` here\n\nMore")).toEqual([
+      {mode: "markdown", text: "```code``` here\n\n"},
+      {mode: "text", text: "More"},
+    ]);
+  });
+
   it("does not close a longer fence with a shorter nested marker", () => {
     expect(segmentStreamingMessage("````markdown\n```ts\nconst value = 1;\n```\nstill inside the outer fence")).toEqual([
       {mode: "text", text: "````markdown\n```ts\nconst value = 1;\n```\nstill inside the outer fence"},

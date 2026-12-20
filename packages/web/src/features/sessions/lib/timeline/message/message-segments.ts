@@ -3,44 +3,35 @@ interface StreamingMessageSegment {
   text: string;
 }
 
-function findOpenFenceStart(text: string): number | undefined {
-  const lines = text.split("\n");
-  let offset = 0;
-  let open: {char: string; size: number; start: number} | undefined;
-
-  for (const line of lines) {
-    // Fences may be indented up to three spaces; a longer fence can contain a shorter one.
-    const match = line.match(/^[\t ]{0,3}(`{3,}|~{3,})/);
-    if (match?.[1]) {
-      const mark = match[1];
-      if (!open) {
-        open = {char: mark[0] ?? "`", size: mark.length, start: offset};
-      } else if (mark[0] === open.char && mark.length >= open.size) {
-        open = undefined;
-      }
-    }
-    offset += line.length + 1;
-  }
-
-  return open?.start;
-}
-
 export function segmentStreamingMessage(text: string): StreamingMessageSegment[] {
-  if (!text) return [];
+  let boundary = 0;
+  let offset = 0;
+  let fence: string | undefined;
 
-  // An open fence reparsed on every token churns layout and the highlighter; keep it and everything after as text.
-  const openFenceStart = findOpenFenceStart(text);
-  if (openFenceStart !== undefined) {
-    const head = text.slice(0, openFenceStart);
-    const tail = text.slice(openFenceStart);
-    return [...(head.trim().length > 0 ? [{mode: "markdown" as const, text: head}] : []), {mode: "text", text: tail}];
+  // Keep the changing paragraph or open fence as text. Splitting at a blank line inside
+  // a fence would give the highlighter and the Copy button only part of the code.
+  for (const line of text.split("\n")) {
+    const end = offset + line.length + 1;
+    const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const mark = match?.[1];
+    if (match && mark) {
+      const rest = line.slice(match[0].length);
+      if (fence) {
+        if (mark.startsWith(fence) && !rest.trim()) {
+          fence = undefined;
+          boundary = end;
+        }
+      } else if (mark[0] !== "`" || !rest.includes("`")) {
+        fence = mark;
+        boundary = offset;
+      }
+    } else if (!fence && !line.trim()) {
+      boundary = end;
+    }
+    offset = end;
   }
 
-  // The trailing paragraph changes token by token; it stays text until a blank line makes it stable.
-  const boundary = text.lastIndexOf("\n\n");
-  if (boundary === -1) return [{mode: "text", text}];
-
-  const head = text.slice(0, boundary + 2);
-  const tail = text.slice(boundary + 2);
+  const head = text.slice(0, boundary);
+  const tail = text.slice(boundary);
   return [...(head.trim().length > 0 ? [{mode: "markdown" as const, text: head}] : []), ...(tail.length > 0 ? [{mode: "text" as const, text: tail}] : [])];
 }
