@@ -47,10 +47,11 @@ function PlainCode(props: PlainCodeProps) {
 interface CodeBlockProps {
   readonly code: string;
   readonly language?: string;
+  readonly pendingTitle?: string;
 }
 
 export default function CodeBlock(props: CodeBlockProps) {
-  const {code, language} = props;
+  const {code, language, pendingTitle} = props;
   const [copied, setCopied] = useState(false);
 
   const handleCopy = (): void => {
@@ -66,16 +67,22 @@ export default function CodeBlock(props: CodeBlockProps) {
         <span>{language ?? "text"}</span>
         <Button
           className="inline-flex w-auto items-center gap-1.5 px-2 py-1 text-xs text-ink-muted opacity-0 hover:text-ink group-hover/code:opacity-100 focus-visible:opacity-100"
+          disabled={Boolean(pendingTitle)}
           onClick={handleCopy}
+          title={pendingTitle}
           variant="primary"
         >
           <Icon name={copied ? "check" : "copy"} size="xs" />
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <Suspense fallback={<PlainCode code={code} />}>
-        <HighlightedCode code={code} language={language} />
-      </Suspense>
+      {pendingTitle ? (
+        <PlainCode code={code} />
+      ) : (
+        <Suspense fallback={<PlainCode code={code} />}>
+          <HighlightedCode code={code} language={language} />
+        </Suspense>
+      )}
     </ContentPanel>
   );
 }

@@ -72,7 +72,8 @@ export function createTimelineSessions(): Map<string, TimelineSession> {
 }
 
 export function timelineStreamLine(index: number): string {
-  return `Stress stream line ${String(index).padStart(6, "0")} fills the viewport immediately.`;
+  // Soft breaks flow together, so each sample needs enough prose to fill a row at the test viewport width.
+  return `Stress stream line ${String(index).padStart(6, "0")} fills the viewport with enough text to keep the reader scrolling through the reply.`;
 }
 
 export function timelineStreamContent(input: {readonly lineCount: number; readonly reasoningBreaks?: readonly number[]}): (TextContent | ThinkingContent)[] {

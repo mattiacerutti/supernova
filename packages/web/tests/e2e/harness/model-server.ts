@@ -15,7 +15,7 @@ export interface ModelRequest {
 }
 
 type ToolCall = {readonly name: string; readonly arguments: Readonly<Record<string, unknown>>};
-type Step = {readonly text: string} | ToolCall;
+type Step = {readonly text: string} | {readonly thinking: string} | ToolCall;
 type Turn =
   | {readonly type: "answer"; readonly steps: readonly Step[]}
   | {readonly type: "error"; readonly status: number; readonly message: string}
@@ -35,7 +35,9 @@ function stream(response: ServerResponse, steps: readonly Step[]): void {
     const delta =
       "name" in step
         ? {tool_calls: [{index: calls.indexOf(step), id: `call_${calls.indexOf(step)}`, type: "function", function: {name: step.name, arguments: JSON.stringify(step.arguments)}}]}
-        : {content: step.text};
+        : "thinking" in step
+          ? {reasoning_content: step.thinking}
+          : {content: step.text};
     chunk({choices: [{index: 0, delta, finish_reason: null}]});
   }
 }
@@ -71,8 +73,8 @@ export class ScriptedModel {
     return this;
   }
 
-  public useTools(calls: readonly ToolCall[], answer?: string): this {
-    this.turns.push({type: "answer", steps: calls});
+  public useTools(steps: readonly Step[], answer?: string): this {
+    this.turns.push({type: "answer", steps});
     return answer === undefined ? this : this.reply(answer);
   }
 

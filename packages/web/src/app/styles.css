@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "shadcn/tailwind.css";
+@import "streamdown/styles.css";
 @plugin "@toolwind/corner-shape";
 
 /* Only panel visibility animates; its CSS-constrained width remains responsive. */
@@ -240,13 +241,10 @@
   }
 }
 
-@keyframes session-stream-fade-in {
-  0% {
-    opacity: 0.18;
-  }
-
-  100% {
-    opacity: 1;
+@media (prefers-reduced-motion: reduce) {
+  .session-markdown [data-sd-animate],
+  .session-markdown [data-sd-animate-marker]::marker {
+    animation: none;
   }
 }
 

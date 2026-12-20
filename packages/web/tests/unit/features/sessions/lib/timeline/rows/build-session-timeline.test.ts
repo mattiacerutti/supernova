@@ -107,7 +107,20 @@ describe("buildSessionTimeline", () => {
     expect(toolsOnly.committedItems).toMatchObject([{type: "user"}, {event: {id: "reasoning-1"}, final: false, type: "reasoning"}, {final: true, type: "work"}]);
   });
 
-  it("marks only the active stream output and trailing work as live", () => {
+  it("moves the live flag from reasoning to the next response without finishing the turn", () => {
+    const reasoning = reasoningEvent("reasoning-1", 1);
+    const liveTurn = turn({events: [reasoning], status: "streaming"});
+    expect(buildSessionTimeline({live: true, liveTurn, turns: []}).liveItems).toMatchObject([{type: "user"}, {type: "reasoning", live: true}]);
+
+    const response = {...liveTurn, events: [reasoning, assistantEvent("assistant-1", 2)]};
+    expect(buildSessionTimeline({live: true, liveTurn: response, turns: []}).liveItems).toMatchObject([
+      {type: "user"},
+      {type: "reasoning", live: false},
+      {type: "assistant", live: true, final: false},
+    ]);
+  });
+
+  it("stops streaming preceding text and reasoning when tools start", () => {
     const timeline = buildSessionTimeline({
       live: true,
       liveTurn: turn({
@@ -121,7 +134,7 @@ describe("buildSessionTimeline", () => {
     expect(timeline.committedItems).toEqual([]);
     expect(timeline.liveItems).toMatchObject([
       {type: "user"},
-      {event: {id: "assistant-1"}, final: false, live: true, type: "assistant"},
+      {event: {id: "assistant-1"}, final: false, live: false, type: "assistant"},
       {events: [{id: "tool-1"}], final: false, live: true, type: "work"},
     ]);
     const withReasoning = buildSessionTimeline({
@@ -132,7 +145,7 @@ describe("buildSessionTimeline", () => {
     expect(withReasoning.liveItems).toMatchObject([
       {type: "user"},
       {events: [{id: "tool-1"}], type: "work"},
-      {event: {id: "reasoning-1"}, live: true, type: "reasoning"},
+      {event: {id: "reasoning-1"}, live: false, type: "reasoning"},
       {events: [{id: "tool-2"}], live: true, type: "work"},
     ]);
   });
