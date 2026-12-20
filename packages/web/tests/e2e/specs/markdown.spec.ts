@@ -22,6 +22,21 @@ test("wraps streaming prose without waiting for the reply to finish", async ({ap
   expect(await prose.getByRole("paragraph").first().innerText()).toBe("Morning light fills the sky.");
 });
 
+test("formats completed reasoning and intermediate replies while the turn is still running", async ({app, model}) => {
+  const answer = model
+    .useTools([{thinking: "**Inspecting the project**"}, {name: "bash", arguments: {command: "ls"}}])
+    .useTools([{text: "Checking hidden files with `ls -a`."}, {name: "bash", arguments: {command: "ls -a"}}])
+    .hold({before: "The project", after: " is empty."});
+  await app.composer.send("Summarize the project");
+  await answer.started;
+
+  await expect(app.timeline.root).toContainText("The project");
+  await expect(app.timeline.root.locator("strong")).toHaveText("Inspecting the project");
+  await expect(app.timeline.root.locator("code").filter({hasText: "ls -a"})).toBeVisible();
+  answer.release();
+  await expect(app.timeline.text("The project is empty.")).toBeVisible();
+});
+
 test("shows all the code in one block as soon as the closing fence arrives", async ({app, model}) => {
   const code = "const first = 1;\n\nconst last = 2;";
   const held = model.hold({before: `\`\`\`ts\n${code}\n\`\`\``, after: "\n\nAll done."});

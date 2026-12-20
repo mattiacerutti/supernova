@@ -39,9 +39,10 @@ function turnToTimelineItems(turn: SessionTurn, live: boolean): SessionTimelineI
       continue;
     }
 
+    const streaming = live && eventIndex === turn.events.length - 1;
     if (event.type === "reasoning") {
       flushWork(false, event.timestamp);
-      items.push({event, final: false, id: `reasoning:${event.id}`, live, turnId: turn.id, type: "reasoning"});
+      items.push({event, final: false, id: `reasoning:${event.id}`, live: streaming, turnId: turn.id, type: "reasoning"});
       continue;
     }
 
@@ -62,7 +63,7 @@ function turnToTimelineItems(turn: SessionTurn, live: boolean): SessionTimelineI
     }
 
     flushWork(false, event.timestamp);
-    items.push({event, final: false, id: `assistant:${event.id}`, live, turnId: turn.id, type: "assistant"});
+    items.push({event, final: false, id: `assistant:${event.id}`, live: streaming, turnId: turn.id, type: "assistant"});
   }
 
   flushWork(turn.status === "streaming" && live, turn.completedAt);
