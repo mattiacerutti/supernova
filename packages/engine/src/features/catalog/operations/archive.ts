@@ -1,0 +1,23 @@
+import type {Ctx} from "@earendil-works/chord";
+import type {ArchiveSessionPayload, ArchiveSessionResult} from "@supernova/contracts/services/catalog/procedures";
+import type {OperationDeps} from "@supernova/engine/features/catalog/operations/deps";
+import {releaseSession} from "@supernova/engine/features/catalog/operations/release";
+import {TerminalsState} from "@supernova/engine/features/workspace/contract";
+import {removeWorktree} from "@supernova/engine/features/workspace/contract";
+
+export async function archiveSession(input: ArchiveSessionPayload, deps: OperationDeps, ctx: Ctx): Promise<ArchiveSessionResult> {
+  const worktree = deps.catalog().find(input.sessionId)?.worktree;
+
+  // First, so no new host starts, not even for a chat reference that retries.
+  const result = await deps.catalog().archive(input);
+
+  // Shells must close before their cwd can be removed.
+  await (await ctx.get(TerminalsState, {})).closeSession({sessionId: input.sessionId}, ctx);
+  await releaseSession(input.sessionId, deps);
+
+  if (worktree && input.removeWorktree) {
+    await removeWorktree({projectPath: input.projectPath, worktree});
+  }
+
+  return result;
+}

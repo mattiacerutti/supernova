@@ -1,6 +1,6 @@
 import {arr, int, nul, num, obj, opt, type Static, str, union} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
-import type {AgentState, EntryRecord, LiveState, UsageState} from "./engine";
+import type {AgentState, EntryRecord, LiveState, UsageState} from "./pi";
 import {UserMessageContentPart} from "./user-message";
 
 export const ChatContextUsage = obj({

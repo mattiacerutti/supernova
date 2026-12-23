@@ -47,7 +47,7 @@ Before editing, read each relevant guide below in full. Follow links across laye
 | When working on…                              | Read                                                               |
 | --------------------------------------------- | ------------------------------------------------------------------ |
 | Package ownership, hosting, data root         | [Architecture](docs/internal/architecture.md)                      |
-| Objects, natives, facets, Pi integration      | [Agent runtime](docs/internal/agent-runtime.md)                    |
+| Objects, natives, facets, Pi integration      | [Engine](docs/internal/engine.md)                                  |
 | Wire APIs, permissions, errors, compatibility | [Contracts](docs/internal/contracts.md)                            |
 | Sessions, streaming, persistence, recovery    | [Session runtime](docs/internal/session-runtime.md)                |
 | React, design, client state, server access    | [Web](docs/internal/web.md)                                        |

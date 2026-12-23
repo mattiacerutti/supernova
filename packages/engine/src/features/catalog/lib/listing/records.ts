@@ -1,0 +1,14 @@
+import type {ListedSession} from "@supernova/contracts/services/catalog/services";
+import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
+
+export function toListedSession(record: SessionRecord): ListedSession {
+  return {
+    id: record.id,
+    forked: record.forkedFrom !== undefined,
+    title: record.title ?? "Untitled session",
+    updatedAt: record.updatedAt,
+    ...(record.worktree ? {worktree: record.worktree} : {}),
+    pinned: record.pinned,
+    projectPath: record.projectPath,
+  };
+}

@@ -209,7 +209,7 @@ jobs:
             CHANGELOG.md \
             apps/desktop/package.json \
             apps/server/package.json \
-            packages/agent-runtime/package.json \
+            packages/engine/package.json \
             packages/contracts/package.json \
             packages/web/package.json \
             bun.lock; then
@@ -219,7 +219,7 @@ jobs:
               CHANGELOG.md \
               apps/desktop/package.json \
               apps/server/package.json \
-              packages/agent-runtime/package.json \
+              packages/engine/package.json \
               packages/contracts/package.json \
               packages/web/package.json \
               bun.lock

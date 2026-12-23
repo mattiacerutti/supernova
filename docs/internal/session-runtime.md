@@ -1,6 +1,6 @@
 # Session runtime
 
-A successful send means the message was placed. The run can still fail. Published engine output is already committed, including the active run. Reopening must recover from that state even if the browser missed every intermediate update.
+A successful send means the message was placed. The run can still fail. Published output from Pi Durable is already committed, including the active run. Reopening must recover from that state even if the browser missed every intermediate update.
 
 ## Ownership and storage
 
@@ -22,15 +22,15 @@ The catalog's live query refreshes before a write resolves. It includes archived
 
 A session can be busy before Durable has a run and after the answer looks finished. Navigation and manual compaction require an idle conversation. Reject a competing send.
 
-- **Preparation.** Prepare the message outside Durable. The process must guard this interval because the engine has no input yet. Otherwise Redo could change the conversation while a send is resolving a skill.
+- **Preparation.** Prepare the message outside Durable. The process must guard this interval because Durable has no input yet. Otherwise Redo could change the conversation while a send is resolving a skill.
 - **Commit.** Check active work in the transaction that admits a message, starts manual compaction, or switches conversations. Recheck the target after any work outside the transaction. Apply model changes and discard redo only as part of successful placement. A rejected send must preserve both.
-- **Settlement.** An answer can be visible while Pi is finishing `afterRun` tasks. Use engine activity to decide whether another command can proceed. Begin observing settlement before resuming the harness so failures in recovered work reach the user without a waiting caller.
+- **Settlement.** An answer can be visible while Pi is finishing `afterRun` tasks. Use harness activity to decide whether another command can proceed. Begin observing settlement before resuming the harness so failures in recovered work reach the user without a waiting caller.
 
 Accepted creation, forks, and archives belong to the server. They survive the initiating browser's cancellation. Creation with a first message waits for placement. Read the resulting conversation from the document. Bind issued commands to their original session even if the user changes routes.
 
 Hold preparation and post-run work open separately when testing exclusion. A test that waits for the model to start misses the first window. A test that waits for the whole run to settle misses the second.
 
-Before exposing busy-session inputs such as queueing or steering, define admission, withdrawal, and turn boundaries. Background compaction also needs a timeline design. Adapt settings at the engine boundary.
+Before exposing busy-session inputs such as queueing or steering, define admission, withdrawal, and turn boundaries. Background compaction also needs a timeline design. Translate Supernova settings when configuring the Durable harness.
 
 ## Failure and recovery
 
@@ -50,7 +50,7 @@ A deliberate Stop before placement restores the draft silently. For any rejected
 
 - **Run failure.** Preserve produced output and surface the error in the turn or a session notice. Keep startup failures across a new run and unseen notices across route changes. Distinguish session failures from extension compatibility warnings.
 - **Browser disconnect.** Release only that connection's holds. Reconnect from a fresh snapshot and refresh stale requests. Clients may miss transitions. A slow client can resynchronize without the server retaining unbounded output.
-- **Server shutdown or crash.** Never translate shutdown into user cancellation. Close storage in order on shutdown. On reopening, let the engine resume committed state and decide replay safety. Never blindly replay tools with side effects.
+- **Server shutdown or crash.** Never translate shutdown into user cancellation. Close storage in order on shutdown. On reopening, let Durable resume committed state and decide replay safety. Never blindly replay tools with side effects.
 - **Archive.** Mark the catalog record archived before cleanup. Refuse new hosts, including retries from existing references after release. Close shells before removing a worktree they use. Keep the archived record and history.
 - **Extension reload.** Replace future behavior in place. In-flight calls finish on the code they started with.
 
@@ -60,11 +60,11 @@ A tab needs three views with different costs. The catalog exposes listings and s
 
 - **Catalog.** Each tab follows a window for each visible project and the record of its open session, even outside those windows. Keep tabs independent. Refresh windows and the open record after catalog writes.
 - **Status.** Session hosts report activity, notices, entry commits, and generated titles to the server. Verify both session identity and start generation. A late report from an old host must never update its replacement.
-- **Conversation.** Build from the current engine view on commit. Reuse append-only history across updates. Context usage can settle after the commit. A delayed notification must never move conversation state backwards.
+- **Conversation.** Build from the current Durable view on commit. Reuse append-only history across updates. Context usage can settle after the commit. A delayed notification must never move conversation state backwards.
 
 Catalog time follows the latest reported entry commit or settlement. Streaming partials do not change it. A crash before a report arrives can leave the catalog behind. For sidebar windows, merge running rows at their durable user entry time with indexed idle rows **before** limiting results. Search and visit markers use catalog time directly.
 
-Use [Chord replication](agent-runtime.md#state-clients-follow) and the [shared client projection](web.md#state). Keep the optimistic message visible until its accepted replacement appears. Never pair newer final entries with older live partials or display incomplete tool arguments as a finished invocation.
+Use [Chord replication](engine.md#state-clients-follow) and the [shared client projection](web.md#state). Keep the optimistic message visible until its accepted replacement appears. Never pair newer final entries with older live partials or display incomplete tool arguments as a finished invocation.
 
 ## History and presentation
 

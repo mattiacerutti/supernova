@@ -47,4 +47,4 @@ Use the `Service` suffix and `supernova.service.<name>` namespace to avoid local
 
 ## Layout
 
-Keep wire definitions in `packages/contracts` and runtime resources in the runtime. Group services by domain, with reusable shapes in `schemas/` and operation-specific payloads, results, and errors in `procedures/`. Declare schemas and classes before derived types. Import across folders through the public package exports. Within a schema or procedure folder, import a sibling directly to avoid a cycle through its index.
+Keep wire definitions in `packages/contracts` and runtime resources in the engine. Group services by domain, with reusable shapes in `schemas/` and operation-specific payloads, results, and errors in `procedures/`. Declare schemas and classes before derived types. Import across folders through the public package exports. Within a schema or procedure folder, import a sibling directly to avoid a cycle through its index.

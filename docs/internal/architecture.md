@@ -4,19 +4,19 @@
 
 Design for the browser and server running on different machines. A path selected in the UI is interpreted on the server. Opening a folder, reading credentials, running Git, and starting a shell all happen there.
 
-| Boundary                 | Decisions it owns                                                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `apps/server`            | CLI, HTTP and WebSocket routing, and composition of the headless runtime. Never host or bundle the UI here.            |
-| `packages/agent-runtime` | [Domain behavior](agent-runtime.md), native resources, and integration with Pi's libraries on Node.                    |
-| `packages/contracts`     | [Environment-neutral wire definitions](contracts.md). No filesystem, provider, or subprocess access.                   |
-| `packages/web`           | [Presentation and client intent](web.md). Reach native capabilities through the server API.                            |
-| `apps/desktop`           | Bundled renderer, local API child, and OS integration. Keep execution and workspace behavior identical to the browser. |
+| Boundary             | Decisions it owns                                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `apps/server`        | CLI, HTTP and WebSocket routing, and composition of the engine. Never host or bundle the UI here.                      |
+| `packages/engine`    | [Domain behavior](engine.md), native resources, and integration with Pi's libraries on Node.                           |
+| `packages/contracts` | [Environment-neutral wire definitions](contracts.md). No filesystem, provider, or subprocess access.                   |
+| `packages/web`       | [Presentation and client intent](web.md). Reach native capabilities through the server API.                            |
+| `apps/desktop`       | Bundled renderer, local API child, and OS integration. Keep execution and workspace behavior identical to the browser. |
 
 If a feature seems to need a desktop-only path to a project file, try the same action from a browser connected to a remote server. Both clients must see and modify the same workspace.
 
 ## Hosting and connections
 
-The server composes the runtime once. Chord routes `/ws` calls to the server host and its in-process session hosts. A proxy must also carry `/terminal`. Each [terminal viewer](agent-runtime.md#terminals) gets a token through Chord for the separate byte stream.
+The server composes the engine once. Chord routes `/ws` calls to the server host and its in-process session hosts. A proxy must also carry `/terminal`. Each [terminal viewer](engine.md#terminals) gets a token through Chord for the separate byte stream.
 
 **The WebSocket has no authentication.** Every connected client acts as the owner. Restrict access to the owner even behind a proxy or on a LAN. A terminal token does nothing to secure a publicly reachable `/ws`.
 

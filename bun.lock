@@ -63,8 +63,8 @@
         "@lydell/node-pty-win32-arm64": "1.2.0-beta.15",
         "@lydell/node-pty-win32-x64": "1.2.0-beta.15",
         "@silvia-odwyer/photon": "0.3.3",
-        "@supernova/agent-runtime": "workspace:*",
         "@supernova/contracts": "workspace:*",
+        "@supernova/engine": "workspace:*",
         "commander": "^14.0.2",
         "ws": "8.20.0",
       },
@@ -79,8 +79,8 @@
         "typescript-eslint": "^8.59.1",
       },
     },
-    "packages/agent-runtime": {
-      "name": "@supernova/agent-runtime",
+    "packages/engine": {
+      "name": "@supernova/engine",
       "version": "0.9.0",
       "dependencies": {
         "@earendil-works/chord": "1.9.1",
@@ -765,7 +765,7 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@supernova/agent-runtime": ["@supernova/agent-runtime@workspace:packages/agent-runtime"],
+    "@supernova/engine": ["@supernova/engine@workspace:packages/engine"],
 
     "@supernova/contracts": ["@supernova/contracts@workspace:packages/contracts"],
 

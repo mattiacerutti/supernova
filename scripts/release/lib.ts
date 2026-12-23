@@ -4,13 +4,7 @@ export const changelogPath = "CHANGELOG.md";
 
 const desktopPackageJsonPath = "apps/desktop/package.json";
 
-const packageJsonPaths = [
-  desktopPackageJsonPath,
-  "apps/server/package.json",
-  "packages/agent-runtime/package.json",
-  "packages/contracts/package.json",
-  "packages/web/package.json",
-];
+const packageJsonPaths = [desktopPackageJsonPath, "apps/server/package.json", "packages/engine/package.json", "packages/contracts/package.json", "packages/web/package.json"];
 
 interface UnreleasedSection {
   readonly start: number;
