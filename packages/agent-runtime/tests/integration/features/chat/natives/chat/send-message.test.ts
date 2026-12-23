@@ -7,7 +7,7 @@ import {Transcript} from "@supernova/agent-runtime/features/chat/natives/transcr
 import {afterEach, describe, expect, it, vi} from "vitest";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
-import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
+import type {SessionStatuses} from "@supernova/contracts/services/catalog/services";
 import {
   assistantTexts,
   createPiTestRuntime,

@@ -4,13 +4,13 @@ import type {Models} from "@earendil-works/pi-ai";
 import type {AgentState, ConversationId, ConversationView, EntryId, EntryRecord, Observation, Observer} from "@earendil-works/pi-durable";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
 import type {ChatContextUsage, ChatEntries} from "@supernova/contracts/services/chat/schemas";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {userEntryData} from "@supernova/contracts/services/chat/schemas";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/persistence/state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/persistence/state";
 import type {HarnessReader} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import {getConversation, getEntries, getLastEntryId, getLastTurn, getState, readEntries} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
 import {contextUsage} from "@supernova/agent-runtime/features/chat/lib/transcript/context-usage";
 import {entriesSize, historyPage, isTurnStart, joinsPage, PAGE_TURNS, turnsThrough} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
-import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 
 export interface TranscriptFrame {
   readonly state: SessionState;

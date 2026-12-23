@@ -1,4 +1,4 @@
-import type {ListedSession} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession} from "@supernova/contracts/services/catalog/services";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {

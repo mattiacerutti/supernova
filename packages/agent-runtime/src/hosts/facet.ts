@@ -1,14 +1,15 @@
 import type {Facet, FacetHost, FacetSelf, ChordStore} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
+import {WorkspaceResourcesNative, type Resources} from "@supernova/agent-runtime/features/workspace/contract";
 import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
 import {ChatRuntimeNative, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import type {PiExtensions} from "@supernova/agent-runtime/features/extensions/natives/pi-extensions";
 import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
 import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
-import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
-import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
+import type {SessionRecord} from "@supernova/agent-runtime/features/catalog/contract";
+import {SessionInfo} from "@supernova/agent-runtime/features/catalog/contract";
 import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
 import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/natives/settings-files";
 import type {RuntimePaths, SessionHostsControl} from "@supernova/agent-runtime/hosts/contract";
@@ -21,6 +22,7 @@ export interface ProcessInstances {
   readonly providers: Providers;
   readonly settings: SettingsFiles;
   readonly chat: ChatRuntime;
+  readonly resources: Resources;
   readonly piExtensions: PiExtensions;
 }
 
@@ -33,6 +35,8 @@ function serveInstances(host: FacetHost<RuntimePrincipal>, self: FacetSelf, path
   serveNative(host, SettingsNative);
   self.contribute(SettingsNative, {value: instances.settings});
 
+  serveNative(host, WorkspaceResourcesNative);
+  self.contribute(WorkspaceResourcesNative, {value: instances.resources});
   serveNative(host, ChatRuntimeNative);
   self.contribute(ChatRuntimeNative, {value: instances.chat});
 

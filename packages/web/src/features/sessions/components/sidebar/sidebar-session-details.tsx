@@ -1,5 +1,5 @@
 import type {ReactNode} from "react";
-import type {SessionSummary} from "@supernova/contracts/services/sessions/schemas";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 import Icon from "@/components/ui/icon";
 import type {SessionStatusKind} from "@/features/sessions/lib/session-view";
 import {useRelativeTime} from "@/hooks/use-relative-time";

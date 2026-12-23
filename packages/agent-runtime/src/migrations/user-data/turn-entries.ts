@@ -5,8 +5,8 @@ import type {ConversationId, Cursor, EntryDraft, EntryId, EntryRecord, JsonObjec
 import {AgentDoc, createRegistry, Harness, ROOT_CONVERSATION_ID, UsageDoc} from "@earendil-works/pi-durable";
 import type {UserEntryData, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/persistence/state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/persistence/state";
 import {durableStorage} from "@supernova/agent-runtime/lib/chord/store";
 import type {OldSession} from "@supernova/agent-runtime/migrations/user-data/old-session";
 import {conversationEntries, documentValueAt, findOldDocument} from "@supernova/agent-runtime/migrations/user-data/old-session";

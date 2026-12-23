@@ -1,50 +1,40 @@
 # Architecture
 
-Supernova runs agents on Pi's libraries: `@earendil-works/pi-durable` for execution and coding tools, `@earendil-works/pi-ai` for providers, sign-in, and models. Settings, `models.json`, the pi.dev catalog, and skill discovery are Supernova's own, some borrowed from Pi's coding agent. Only Pi extensions still load through it.
-
 ## Ownership
 
-- `apps/server` owns native capabilities: runtime composition, workspace filesystem access, subprocesses, shell and Git, credentials, sessions, and API/WebSocket routing. It never hosts or bundles the UI.
-- `packages/agent-runtime` is the Node-only runtime, composed once by the server ([Agent runtime](agent-runtime.md)).
-- `packages/web` is an independently hosted client. It reaches the server only through its APIs and cannot assume local filesystem or native access ([Web](web.md)).
-- `packages/contracts` defines what crosses the wire and owns no runtime resources ([Contracts](contracts.md)).
-- `apps/desktop` is the Electron shell: bundled renderer, OS integration, and a local API child. It owns no runtime logic.
+Design for the browser and server running on different machines. A path selected in the UI is interpreted on the server. Opening a folder, reading credentials, running Git, and starting a shell all happen there.
 
-Clients talk to the runtime through Chord over WebSocket (`/ws`). Commands and reads are methods; changing state is a document that starts with a snapshot and continues with deltas. Holding a document observes work but does not own its lifetime. The server is one Chord host, and each session runs in its own in-process host reached through the server's route. Terminal bytes go over their own socket, `/terminal`, admitted only with a token from `/ws`; a proxy that carries `/ws` must carry `/terminal` too.
+| Boundary                 | Decisions it owns                                                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `apps/server`            | CLI, HTTP and WebSocket routing, and composition of the headless runtime. Never host or bundle the UI here.            |
+| `packages/agent-runtime` | [Domain behavior](agent-runtime.md), native resources, and integration with Pi's libraries on Node.                    |
+| `packages/contracts`     | [Environment-neutral wire definitions](contracts.md). No filesystem, provider, or subprocess access.                   |
+| `packages/web`           | [Presentation and client intent](web.md). Reach native capabilities through the server API.                            |
+| `apps/desktop`           | Bundled renderer, local API child, and OS integration. Keep execution and workspace behavior identical to the browser. |
 
-**The socket has no authentication.** Every client acts as the owner, so the server must be reachable only by its owner. Remote-capable does not mean safe to expose publicly or on an untrusted network.
+If a feature seems to need a desktop-only path to a project file, try the same action from a browser connected to a remote server. Both clients must see and modify the same workspace.
+
+## Hosting and connections
+
+The server composes the runtime once. Chord routes `/ws` calls to the server host and its in-process session hosts. A proxy must also carry `/terminal`. Each [terminal viewer](agent-runtime.md#terminals) gets a token through Chord for the separate byte stream.
+
+**The WebSocket has no authentication.** Every connected client acts as the owner. Restrict access to the owner even behind a proxy or on a LAN. A terminal token does nothing to secure a publicly reachable `/ws`.
 
 ## Runtime modes
 
-```text
-Standalone server:
-terminal → supernova-server → runtime/filesystem/workspaces (no UI)
+- The standalone server is headless.
+- In development the Vite UI defaults to `127.0.0.1:48371` and proxies browser connections to the API at `127.0.0.1:4317`. Electron connects directly to the API.
+- Packaged desktop loads `supernova://app`. Preload supplies the local API's OS-assigned endpoint.
 
-Development (turbo run dev):
-API on 127.0.0.1:4317 (tsx watch, on Node) + Vite UI host on 127.0.0.1:48371
-browser or Electron → Vite UI; WebSocket via the UI host's proxy (browser) or directly (Electron) → API
-
-Desktop:
-Electron → bundled API on an OS-assigned port
-BrowserWindow → supernova://app → API endpoint supplied by preload
-```
-
-Remote and LAN operations happen on the machine running `apps/server`, not the one running the browser. New features must preserve that even when developed locally.
-
-The server runs on Node everywhere (tsx in development, the bundle in production, Electron's Node in desktop). Bun is the package manager, script runner, and bundler only. Native dependencies such as the PTY module must be packaged for the target platform and architecture, not merely the build host.
+Node runs the server everywhere, including Electron's Node in desktop. Bun manages dependencies, scripts, and bundling. Package native modules such as the PTY for the target platform and architecture.
 
 ## Data root
 
-One server owns one data root: `SUPERNOVA_HOME`, else `~/.supernova` (`bun run dev:server` uses `~/.supernova-dev`). The server takes an exclusive lock on `<root>/supernova.lock` before opening anything, so a second server on the same root refuses to start; the OS releases the lock when a server dies.
+`SUPERNOVA_HOME` overrides the production default of `~/.supernova`. Development uses `~/.supernova-dev` unless explicitly overridden. Follow the [development safeguards](../../AGENTS.md#hazards).
 
-```text
-<root>/
-  settings.json  models.json       the user's files
-  server/store.sqlite              the server host's store: session catalog, credentials, model catalogs
-  sessions/<id>/store.sqlite       one session host's store: its Durable records
-  worktrees/                       Git worktrees
-```
+Acquire the exclusive `supernova.lock` before opening data. A second server on the same root must refuse to start. The OS releases the lock when the process dies.
 
-Everything Supernova writes lives in Chord stores, one per host; everything the user edits is a file. A store is opened before its host and closed after it, by composition; nothing else opens it. Credentials share the server's store, so stores are created private (directories `0700`, files `0600`). The layout before stores, `<root>/userdata/agent/`, is migrated at first start ([Session runtime](session-runtime.md#the-move-to-stores)).
-
-Execution and recovery guarantees live in [Session runtime](session-runtime.md).
+- Keep user-editable settings and models in `settings.json` and `models.json`.
+- `server/store.sqlite` holds credentials and catalogs. Each session has a separate `sessions/<id>/store.sqlite`. Create private directories (`0700`) and files (`0600`).
+- Host composition owns each store. Open it before the host and close it after the host stops. See [session runtime](session-runtime.md) for execution, recovery, and migrations.
+- New Git worktrees live under `worktrees/`. Git records their paths, so preserve existing worktrees at their original locations during layout changes.

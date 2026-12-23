@@ -1,110 +1,89 @@
 # Supernova
 
-Supernova is an opinionated development environment built on Pi's libraries. The server owns execution, credentials, sessions, and workspace access; the browser and Electron clients control it over Chord. Paths always refer to the server's machine. Desktop is a shell, not a second runtime.
+Supernova is a fast, minimal desktop app for coding agents, built on Pi Durable. We care about the details people encounter hundreds of times a day. Switching sessions, interrupting an agent, or scrolling back through a live response should feel immediate and predictable.
+
+The Node server owns execution, credentials, sessions, and workspace access. All paths refer to its machine. Browser and Electron clients control it over Chord. Desktop is a shell.
 
 ## What we care about
 
-- **Speed is a feature.** Long sessions, rapid streams, and dense timelines must stay responsive. Weigh rendering, network, and runtime cost, not only the empty screen.
-- **Correctness before convenience.** Behavior stays predictable through reconnects, restarts, and partial streams. A simpler implementation that loses work or hides a failure is not simpler.
-- **Polish is part of the work.** Loading and failure states, keyboard interaction, scrolling, spacing, and transitions belong to the feature, not a later pass.
-- **Minimal by choice.** A feature must improve a real agentic coding workflow enough to justify its complexity, interface weight, and maintenance. Supernova is for developers who review, test, and own what agents produce; it is not a no-code generator, an autonomous system that removes engineering judgment, or a configurable replacement for every tool. Minimal means fewer concepts and less chrome, never fewer safeguards: data-loss protection, failure states, and recovery stay first-class.
-- **Pi is the engine, not the product.** Supernova is not a front end for Pi's coding agent. Reuse Pi's libraries wherever they own the problem and keep provider-specific work out of Supernova's code; Supernova owns what an application decides (its data, settings, instructions and skills, system prompt).
-- **Small systems.** Stop at the first option that meets the requirement: no change, existing code, the platform, an installed dependency, then new code. No speculative options, wrappers, or single-use abstractions. Never simplify away validation at a trust boundary, data-loss protection, security, or accessibility.
+- **Minimal by choice.** A feature must improve a real agentic coding workflow enough to justify its concepts, interface weight, and maintenance. Keep engineering judgment with the developer. Resist adding a setting for every preference.
+- **Small systems.** Stop at the first option that meets the requirement. Consider no change, existing code, the platform, then an installed dependency before writing new code. Avoid speculative options, wrappers, and single-use abstractions.
+- **Correctness before convenience.** Preserve work and surface failures through partial streams, reconnects, and restarts. Never simplify away recovery, trust-boundary validation, security, or accessibility.
+- **Speed is a feature.** Judge rendering, network, and runtime costs on long sessions with dense timelines and rapid streams.
+- **Polish is part of the work.** Include keyboard interaction, scrolling, spacing, transitions, loading, and failure states in the feature.
+- **Build on Pi's libraries.** Leave provider specifics and execution to Pi. Supernova owns its data, settings, instructions, skills, system prompt, and product decisions.
+
+## Choosing an implementation
+
+Match the investigation to the consequences. Follow an established local pattern for a local change. For a new public method, a new owner of state, or an operation spanning features, trace a real caller through to the decision first.
+
+**Read the public interface as a whole.** You should be able to describe an object by the actions you can take on it. Before adding a method, look for the same action on this object and its neighbors. Try the proposed call in a real caller. A named option can express a small variation. Several methods about a second concept suggest it may deserve an interface of its own.
+
+**Keep business logic together.** A class can own a concept, its rules, and its lifetime. A function can transform or update the data it receives. State alone doesn't require a class. If extracting a function means passing it most of an object's fields and callbacks, try a private method first.
+
+**Keep decisions with their owner.** If the caller has to coordinate steps, remember which arguments go together, or keep two copies in sync, look for a better boundary. When two callers rely on the same fact, trace what each sees if it changes or becomes unavailable. Where is that policy decided? Before merging apparently duplicate checks, ask what each protects. A fact checked before an await can change before commit.
+
+Improve a small design flaw in the path you're changing when you can verify the fix locally. Leave unrelated issues alone. If a sound solution requires a wider redesign, explain the trade-off and propose the smallest coherent change before expanding scope. Don't quietly add a second implementation to get around the first.
 
 ## Structure is how the code is read
 
-The author navigates and reviews this codebase by its tree. A file's whole path, its parent folders and its name together, must say what the file does before anyone opens it. A badly placed or vaguely named file is a defect even when the code inside works; treat it with the same weight as a failing test.
+We navigate and review by the tree. A misplaced file or vague name is a defect even when the code works. Decide the path before writing the file.
 
-- **The path reads as a sentence.** `features/chat/lib/prompt/skills.ts` reads as "the chat feature's logic, for the prompt, about skills": an agent skill injected into a chat's prompt. Every segment adds meaning, and none repeats another.
-- **Names are short and intentional.** `instructions.ts`, `skills.ts`, `document.ts`. The folders carry the context, so the name doesn't restate it (`transcript/document.ts`, not `transcript/chat-transcript-document.ts`). No vague names (`utils`, `helpers`, `common`, `misc`, `data`).
-- **Subfolders, not file dumps.** Group files by subfeature, each subfeature in its own folder. A folder holding several files that are unrelated to each other is wrong, whatever their count. This is the model to copy:
-
-  ```text
-  features/chat/
-    lib/
-      prompt/         instructions.ts  resources.ts  skills.ts  system-prompt.ts
-      storage/        reads.ts  state.ts
-      transcript/     context-usage.ts  document.ts  history-pages.ts
-      user-message/   images.ts  text.ts
-    natives/
-    tools/web-fetch/
-  ```
-
-- **One recognizable shape.** Things of the same kind are laid out the same way. Every agent-runtime feature has `contract.ts`, `facet.ts`, `natives/`, `lib/`, `operations/`, `tools/`; every web feature has the same fixed folders. Once you know one feature, you know where everything is in all of them. Reuse the same subfolder names across `api/`, `components/`, `lib/`, and `stores/` for the same concern. Before creating a file, look at its siblings and match their pattern.
-
-Decide where a file lives and what it's called before writing it. If a new file would land next to files it has nothing to do with, create the subfolder for its concern. If the folder you're adding to is already a dump, put your file in the right subfolder and point the dump out in your report; don't reorganize code outside the task without asking.
+- **The path reads as a sentence.** In `features/chat/lib/prompt/skills.ts` every segment adds meaning. The folders carry the context. Keep names short and avoid repeated prefixes and catch-alls like `utils`, `helpers`, `common`, `misc`, or `data`.
+- **Group by concern.** A folder of unrelated files is wrong at any size. If you encounter one, put your file in the right subfolder and flag the existing problem. Ask before reorganizing unrelated code.
+- **One recognizable shape.** Check siblings before adding a file. Match the structure of other features and use the same subfolder name for a concern across `api/`, `components/`, `lib/`, and `stores/`.
 
 ## Hazards
 
-- `~/.supernova` is the user's real data. Development uses `~/.supernova-dev` (or `SUPERNOVA_HOME`); never point a server or test at the real root. One server runs per data root.
-- Don't restart or kill processes you didn't start, and don't use live sessions, credentials, or workspace state as test fixtures.
-- The WebSocket has no authentication. Never add a path that exposes the server beyond its owner.
-- Persisted Chord names (`supernova.data.*`, their tables and documents) are on users' disks. Renaming one needs a migration; `persisted-names.test.ts` fails if you forget.
-
-## Where code lives
-
-| Path                     | Owns                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------- |
-| `apps/server`            | Headless Node API, CLI, HTTP/WebSocket routing. Never hosts the UI.             |
-| `apps/desktop`           | Electron shell, bundled renderer, local API child, OS integration.              |
-| `packages/web`           | React/Vite client. No native or filesystem assumptions.                         |
-| `packages/agent-runtime` | Node-only runtime: feature modules over Pi's libraries, composed by the server. |
-| `packages/contracts`     | Environment-neutral schemas and Chord service contracts.                        |
-
-Bun manages packages and scripts; the server runs on Node. Run commands from the repository root. ESLint enforces imports, file naming, layer and feature boundaries, and most React and contract conventions; its messages name the fix. A rule exception is `// eslint-disable-next-line <rule> -- <why>`.
-
-## Tests
-
-Every behavior change ships with a test in the **outermost layer that can observe it**. The model is the only fake.
-
-- A user-facing change needs a behavior E2E test (`packages/web/tests/e2e`) for its main flow and for each failure the user can see.
-- Races, injected failures, recovery, and migrations get an integration test over the real server host (`packages/agent-runtime/tests/integration`), holding the racing step open rather than sleeping.
-- Unit tests are for pure functions only.
-
-Failure mode to avoid: a fix to "archive deletes the session's history" lands with a unit test of a helper, or a test that replaces `Sessions` with `vi.fn()`. Neither would fail if archive broke again. Drive archive through the real server host and assert the session history on disk.
-
-Read the [testing skill](.agents/skills/testing/SKILL.md) before writing tests: it covers the harnesses, fixtures, and model scripting.
-
-## Comments
-
-A comment says only what the code cannot: why, which invariant, which external quirk, where ported code came from. Most declarations need none.
-
-```ts
-/** Lists the sessions. */ // Restates the name: delete it.
-export function listSessions() {}
-
-// Archived rows stay live: each write re-reads them, so revisit past ~10k sessions.
-export const CATALOG_WINDOW = 100_000;
-```
-
-Use `/** */` above declarations and `//` inside bodies, one or two lines. A `TODO` says what would resolve it (`TODO: drop once the x64 build runs on an x64 runner`), not just that something is unfinished. When code and a comment disagree, fix or delete the comment in the same change, unless the comment states a safety guarantee the code breaks; then fix the code or ask.
-
-## Before you report done
-
-Say which of these applied and what you did:
-
-1. **Tests** at the right layer for every changed behavior, run and passing (see Tests).
-2. **Structure**: every file you added or moved has a path that explains it, sits in a folder with related files only, and matches its siblings' shape.
-3. **Comments** on what you changed explain why or are absent; stale ones are fixed.
-4. **Checks**: `bun run lint`, `bun run typecheck`, `bun run prettier`, and the affected test suites. Start with the tests you touched, broaden for shared boundaries, and report failures you didn't cause separately.
-5. **Changelog**: follow the [changelog skill](.agents/skills/changelog/SKILL.md). A user-facing change gets an entry; a fix to something not yet released does not.
-6. **Docs**: a changed guarantee or convention is updated in its one home below; shipped behavior in `docs/`.
-
-When you commit, follow the [commit-message skill](.agents/skills/commit-message/SKILL.md).
+- `~/.supernova` is the user's real data. Never point a server or test at it. Develop with `~/.supernova-dev` or an isolated `SUPERNOVA_HOME`. One server per data root.
+- Never use live sessions, credentials, or workspace state as fixtures. Don't restart or kill processes you didn't start.
+- The WebSocket has no authentication. Keep the server reachable only by its owner.
+- Persisted Chord names (`supernova.data.*`), tables, and documents are on users' disks. Renaming one requires a [migration](docs/internal/session-runtime.md#persistence-changes).
 
 ## Read what the task needs
 
-`docs/` is for people using Supernova; `docs/internal/` is for building it. Read the guide for the area you touch before editing it.
+Before editing, read each relevant guide below in full. Follow links across layers when the change crosses them. Headings and keyword searches alone can miss decisions that apply to the task.
 
-| When working on…                                       | Read                                                |
-| ------------------------------------------------------ | --------------------------------------------------- |
-| Package boundaries, hosting modes, the data root       | [Architecture](docs/internal/architecture.md)       |
-| React UI, styling, client state, server access         | [Web](docs/internal/web.md)                         |
-| Runtime features, Chord objects, Pi integration        | [Agent runtime](docs/internal/agent-runtime.md)     |
-| Contracts, payloads, wire errors                       | [Contracts](docs/internal/contracts.md)             |
-| Sessions, streaming, reconnects, persistence, recovery | [Session runtime](docs/internal/session-runtime.md) |
-| Publishing releases                                    | [Release](docs/internal/release.md)                 |
-| Desktop icons                                          | [Icons](docs/internal/icons.md)                     |
-| Writing or moving documentation                        | [Documentation](docs/internal/documentation.md)     |
+| When working on…                              | Read                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------ |
+| Package ownership, hosting, data root         | [Architecture](docs/internal/architecture.md)                      |
+| Objects, natives, facets, Pi integration      | [Agent runtime](docs/internal/agent-runtime.md)                    |
+| Wire APIs, permissions, errors, compatibility | [Contracts](docs/internal/contracts.md)                            |
+| Sessions, streaming, persistence, recovery    | [Session runtime](docs/internal/session-runtime.md)                |
+| React, design, client state, server access    | [Web](docs/internal/web.md)                                        |
+| Timeline, composer or drawer sizing           | [Reading position](docs/internal/web.md#timeline-reading-position) |
+| Publishing releases                           | [Release](docs/internal/release.md)                                |
+| Changing desktop artwork                      | [Icons](docs/internal/icons.md)                                    |
+| Writing or moving docs                        | [Documentation](docs/internal/documentation.md)                    |
 
-When comparing with other projects, look in `.context/` first (for example `.context/pi`). If a rule here conflicts with the task, say so and get confirmation before breaking it.
+Check `.context/` first when comparing projects, including `.context/pi`. If a rule here conflicts with the task, explain the conflict and get confirmation before breaking it.
+
+## Tests
+
+Every behavior change ships with a test at the **outermost layer that can observe it**. Fake only the model. Read the [testing skill](.agents/skills/testing/SKILL.md) before writing tests.
+
+- Cover the main flow and every visible failure in behavior E2E.
+- Exercise races, injected failures, recovery, and migrations through the real server host. Hold the racing step open instead of sleeping.
+- Reserve unit tests for pure functions.
+
+For a bug, run the regression test against the broken behavior when possible. If it already passes, check whether it observes the outcome that was lost. Assert persistence by reading back what was committed.
+
+## Comments
+
+Explain the decision, invariant, external quirk, or source of ported code. Most declarations need no comment. Use one or two lines, `/** */` above declarations and `//` inside bodies. Say what would resolve a TODO. Fix stale comments. If code breaks a documented safety guarantee, fix the code or ask.
+
+## Before you report done
+
+When an interface or its owner changes, review the result from a caller's perspective. Read the code as if you hadn't seen the plan.
+
+- Can you describe each affected object by the actions a caller can take on it?
+- What must the caller remember to get right that the object could enforce itself?
+- If another agent used this change as an example, what API and file structure would it reproduce?
+
+For every change
+
+- Check the paths of new or moved files and the comments on changed code.
+- Run commands with Bun from the repository root. Start with affected tests and broaden for shared boundaries. The full unit and integration suite (`bun run test`) needs `fd` on `PATH` for file search. Run `bun run lint`, `bun run typecheck`, and `bun run prettier`. Explain lint exceptions with `// eslint-disable-next-line <rule> -- <why>`.
+- Update shipped behavior in `docs/` and follow the [changelog skill](.agents/skills/changelog/SKILL.md) for user-facing changes. When committing, follow the [commit-message skill](.agents/skills/commit-message/SKILL.md).
+- **The maintainer owns engineering standards.** Edit `AGENTS.md`, skills, or conventions only when explicitly requested or agreed. Update a guarantee when the agreed design changes it. Flag proposed new rules separately. Follow the [documentation policy](docs/internal/documentation.md#who-changes-what).
+- Report what applied, how you verified it, and any gaps. Separate pre-existing failures from those introduced by the change.

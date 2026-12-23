@@ -1,10 +1,14 @@
 import type {Facet, FacetHost} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {TerminalNotFoundError} from "@supernova/contracts/services/workspace/schemas";
 import type {TerminalList} from "@supernova/contracts/services/workspace/services";
-import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
-import {TerminalsNative, TerminalsState} from "@supernova/agent-runtime/features/workspace/contract";
+import {TerminalService, WorkspaceDirectoryService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
+import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
+import {browse, createDirectory} from "@supernova/agent-runtime/features/workspace/lib/files/directories";
+import {workspaceModels} from "@supernova/agent-runtime/features/workspace/operations/models";
+import {toComposerSuggestions} from "@supernova/agent-runtime/features/workspace/lib/prompt/suggestions";
+import {TerminalsNative, TerminalsState, WorkspaceResourcesNative} from "@supernova/agent-runtime/features/workspace/contract";
 import {spawnPty} from "@supernova/agent-runtime/features/workspace/lib/terminal/pty";
 import {Terminals} from "@supernova/agent-runtime/features/workspace/natives/terminal/terminals";
 import {Workspace} from "@supernova/agent-runtime/features/workspace/natives/workspace";
@@ -16,6 +20,9 @@ import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
 export const workspaceFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   serveTerminalsState(host);
   serveWorkspaceService(host);
+  serveDirectory(host);
+  serveFiles(host);
+  serveGit(host);
   serveTerminalService(host);
 });
 
@@ -51,18 +58,51 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
     if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
 
     const terminals = self.get(TerminalsState, {});
-    const workspace = new Workspace();
 
     return {
       terminals: terminals.list,
       openTerminal: method((input, ctx) => terminals.open(input, ctx)),
       closeTerminal: method((input, ctx) => terminals.close(input, ctx)),
-      listBranches: method((input) => workspace.listBranches(input)),
-      getChanges: method((input) => workspace.getChanges(input)),
-      getDiffContents: method((input) => workspace.getDiffContents(input)),
-      listRepositories: method((input) => workspace.listRepositories(input)),
-      listFiles: method((input) => workspace.listFiles(input)),
-      readFile: method((input) => workspace.readFile(input)),
+      browse: method(browse),
+      createDirectory: method(createDirectory),
+    };
+  });
+}
+
+function serveDirectory(host: FacetHost<RuntimePrincipal>): void {
+  host.serve(WorkspaceDirectoryService, ({path}, principal, self) => {
+    if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
+    const resources = nativeOf(self, WorkspaceResourcesNative);
+    const extensions = nativeOf(self, PiExtensionsNative);
+    const providers = nativeOf(self, ProvidersNative);
+    return {
+      models: action(() => workspaceModels(path, extensions(), providers())),
+      skills: action(async () => ({items: toComposerSuggestions(await resources().listSkills(path))})),
+    };
+  });
+}
+
+function serveFiles(host: FacetHost<RuntimePrincipal>): void {
+  host.serve(WorkspaceFilesService, ({path}, principal) => {
+    if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
+    const workspace = new Workspace(path);
+    return {
+      list: action(() => workspace.listFiles()),
+      read: method((input) => workspace.readFile(input)),
+      search: method((input) => workspace.searchFiles(input)),
+    };
+  });
+}
+
+function serveGit(host: FacetHost<RuntimePrincipal>): void {
+  host.serve(WorkspaceGitService, ({path}, principal) => {
+    if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
+    const workspace = new Workspace(path);
+    return {
+      branches: action(() => workspace.listBranches()),
+      repositories: action(() => workspace.listRepositories()),
+      changes: method((input) => workspace.getChanges(input)),
+      diff: method((input) => workspace.getDiffContents(input)),
     };
   });
 }
@@ -74,21 +114,15 @@ function serveTerminalService(host: FacetHost<RuntimePrincipal>): void {
     self.get(TerminalsState, {});
     const terminals = nativeOf(self, TerminalsNative);
 
-    // Holds of one terminal share this object, so its end closes every viewer it admitted.
     const viewers = self.open(
-      async () => {
-        if (!terminals().has(terminalId)) throw new TerminalNotFoundError({message: "Terminal not found."});
-        const owner = {};
-        terminals().hold(owner);
-        return owner;
-      },
-      (owner) => terminals().release(owner)
+      async () => terminals().hold(terminalId),
+      (held) => held.release()
     );
 
     return {
-      channel: action(() => ({token: terminals().grant(terminalId, viewers.value)})),
+      channel: action(() => ({token: viewers.value.grant()})),
       resize: method((input) => terminals().resize(terminalId, input)),
-      theme: method((input) => terminals().setTheme(terminalId, input)),
+      setTheme: method((input) => terminals().setTheme(terminalId, input)),
     };
   });
 }

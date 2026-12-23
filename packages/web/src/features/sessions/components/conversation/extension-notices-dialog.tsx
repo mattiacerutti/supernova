@@ -15,7 +15,7 @@ function extensionName(path: string): string {
 export default function ExtensionNoticesDialog() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const notices = useWatched(useRuntime().status.statuses, (statuses) => (sessionId === null ? undefined : statuses?.sessions[sessionId]?.notices));
+  const notices = useWatched(useRuntime().catalog.statuses, (statuses) => (sessionId === null ? undefined : statuses?.sessions[sessionId]?.notices));
 
   useMountEffect(() =>
     onOpenExtensionNotices((id) => {

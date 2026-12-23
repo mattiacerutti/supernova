@@ -1,6 +1,6 @@
-import type {SessionSetupStep} from "@supernova/contracts/services/sessions/procedures";
-import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
-import type {ListedSession, SessionsView, SessionStatusEntry} from "@supernova/contracts/services/sessions/services";
+import type {SessionSetupStep} from "@supernova/contracts/services/catalog/procedures";
+import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
+import type {ListedSession, CatalogView, SessionStatusEntry} from "@supernova/contracts/services/catalog/services";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import {buildSessionTurns} from "@/features/sessions/lib/timeline/turns/build-turns";
 import type {PendingMessage, SessionOptimism} from "@/features/sessions/stores/session-optimism-store";
@@ -56,7 +56,7 @@ export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: S
 }
 
 // The tab's view has the open session's record and every one its project lists show.
-export function recordIn(view: SessionsView | undefined, sessionId: string): ListedSession | undefined {
+export function recordIn(view: CatalogView | undefined, sessionId: string): ListedSession | undefined {
   if (view?.open?.id === sessionId) return view.open;
   for (const project of Object.values(view?.projects ?? {})) {
     const record = project.items.find((item) => item.id === sessionId);

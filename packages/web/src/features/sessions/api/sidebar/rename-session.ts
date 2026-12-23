@@ -14,7 +14,7 @@ export function useRenameSession() {
   const runtime = useRuntime();
 
   return useMutation({
-    mutationFn: (input: RenameSessionInput) => runtime.sessions.rename(input, context),
+    mutationFn: (input: RenameSessionInput) => runtime.catalog.rename(input, context),
     onMutate: (input) => patchOptimism(input.sessionId, {title: input.title.trim()}),
     onSettled: (_result, _error, input) => patchOptimism(input.sessionId, {title: undefined}),
   });

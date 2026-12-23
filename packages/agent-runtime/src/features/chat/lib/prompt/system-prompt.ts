@@ -2,7 +2,7 @@
 import type {PromptInput, PromptSection} from "@earendil-works/pi-durable";
 import {section} from "@earendil-works/pi-durable";
 import type {PromptedTool} from "@supernova/agent-runtime/features/chat/tools/prompted-tool";
-import type {ProjectResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
+import type {ProjectResources} from "@supernova/agent-runtime/features/workspace/contract";
 import {formatSkillsForPrompt} from "@supernova/agent-runtime/features/chat/lib/prompt/skills";
 
 function renderPreamble(): string {

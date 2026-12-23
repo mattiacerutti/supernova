@@ -1,11 +1,13 @@
 import type {Api, AuthOperationOptions, CredentialStore, Model, ModelsRefreshOptions, ModelsRefreshResult, ModelsStore, MutableModels, Provider} from "@earendil-works/pi-ai";
 import {createModels} from "@earendil-works/pi-ai";
 import {builtinProviders, getBuiltinModelDataGeneratedAt, radiusProvider} from "@earendil-works/pi-ai/providers/all";
-import {DEFAULT_CATALOG_BASE_URL, withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/catalog";
+import type {Provider as ProviderDetails, ProviderAuthType} from "@supernova/contracts/services/providers/schemas";
+import {toAgentModelDetails} from "@supernova/agent-runtime/features/providers/lib/catalog/details";
+import {DEFAULT_CATALOG_BASE_URL, withRemoteCatalog} from "@supernova/agent-runtime/features/providers/lib/catalog/discovery";
 import {ModelsFile} from "@supernova/agent-runtime/features/providers/lib/custom/file";
 import type {AuthSource} from "@supernova/agent-runtime/features/providers/lib/custom/apply";
 import {applyModelsFile, configuredAuthSource, withModelHeaders} from "@supernova/agent-runtime/features/providers/lib/custom/apply";
-import {StoredModels} from "@supernova/agent-runtime/features/providers/lib/storage";
+import {StoredModels} from "@supernova/agent-runtime/features/providers/natives/stored-models";
 
 export interface AuthStatus {
   readonly configured: boolean;
@@ -89,6 +91,38 @@ export class Providers {
     const errors = [this.fileError, ...[...this.layerErrors].map(([providerId, error]) => `Provider "${providerId}": ${error}`), this.availabilityError];
     const shown = errors.filter((error) => error !== undefined);
     return shown.length > 0 ? shown.join("\n\n") : undefined;
+  }
+
+  public async list(): Promise<readonly ProviderDetails[]> {
+    await this.refresh({allowNetwork: false});
+
+    return this.models
+      .getProviders()
+      .map<ProviderDetails>((provider) => {
+        const status = this.authStatus(provider.id);
+        const authTypes: ProviderAuthType[] = [];
+        if (provider.auth.apiKey?.login) authTypes.push("api_key");
+        else if (provider.auth.apiKey) authTypes.push("external");
+        if (provider.auth.oauth) authTypes.push("oauth");
+
+        return {
+          id: provider.id,
+          name: provider.name,
+          ...(status.source === undefined ? {} : {source: status.source}),
+          ...(status.label === undefined ? {} : {sourceLabel: status.label}),
+          authTypes,
+          connected: status.configured,
+          disconnectable: status.source === "stored",
+        };
+      })
+      .sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  public async listModels() {
+    await this.refresh({allowNetwork: true, signal: AbortSignal.timeout(15_000)});
+    const error = this.error();
+    if (error) throw new Error(error);
+    return this.available().map((model) => toAgentModelDetails(model, this.models.getProvider(model.provider)?.name ?? model.provider));
   }
 
   /** The models with a configured credential, as of the last refresh. */

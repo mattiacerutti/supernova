@@ -252,7 +252,7 @@ describe("Terminals", () => {
     const {ask} = await asker(cwd);
     await terminals.open({cols: 80, cwd, id: "colors", rows: 24, sessionId: "s1"});
     const {held, viewer} = await view("colors");
-    await held.theme({background: 0xfafafa, foreground: 0x101010, scheme: "light"}, context);
+    await held.setTheme({background: 0xfafafa, foreground: 0x101010, scheme: "light"}, context);
     expect(await ask(viewer, query).answer()).toBe(answer);
   });
 
@@ -261,12 +261,12 @@ describe("Terminals", () => {
     const {ask} = await asker(cwd);
     await terminals.open({cols: 80, cwd, id: "scheme", rows: 24, sessionId: "s1"});
     const {held, viewer} = await view("scheme");
-    await held.theme({background: 0xfafafa, foreground: 0x101010, scheme: "light"}, context);
+    await held.setTheme({background: 0xfafafa, foreground: 0x101010, scheme: "light"}, context);
     // Subscribing has no answer, so the change made while the program waits is the only thing it can receive.
     const subscribed = ask(viewer, "\\033[?2031h");
     // Viewers get output once the server's screen parsed it, so the marker shows the subscription is in effect.
     await shows(viewer, "[asked]");
-    await held.theme({background: 0x141414, foreground: 0xe6e6e6, scheme: "dark"}, context);
+    await held.setTheme({background: 0x141414, foreground: 0xe6e6e6, scheme: "dark"}, context);
     expect(await subscribed.answer()).toBe("\x1b[?997;1n");
   });
 

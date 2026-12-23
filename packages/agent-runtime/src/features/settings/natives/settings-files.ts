@@ -1,9 +1,8 @@
 import {readFileSync, statSync} from "node:fs";
 import {join} from "node:path";
-import type {GetConfigurationPayload, GetConfigurationResult} from "@supernova/contracts/services/configuration/procedures";
-import {modelDefaults} from "@supernova/agent-runtime/features/settings/lib/model-defaults";
 import type {SettingsData} from "@supernova/agent-runtime/features/settings/lib/schema";
-import {parseSettings, Settings} from "@supernova/agent-runtime/features/settings/lib/schema";
+import {parseSettings} from "@supernova/agent-runtime/features/settings/lib/schema";
+import {Settings} from "@supernova/agent-runtime/features/settings/lib/values";
 
 export const SETTINGS_FILE = "settings.json";
 export const PROJECT_SETTINGS_DIR = ".supernova";
@@ -57,15 +56,6 @@ export class SettingsFiles {
   /** Never a project's, not even the server's working directory's. */
   public current(): Settings {
     return Settings.of(this.global.read());
-  }
-
-  /** The model defaults a new session starts with, for the settings screen. */
-  public modelDefaults(input: GetConfigurationPayload): GetConfigurationResult {
-    try {
-      return modelDefaults(input.projectPath === undefined ? this.current() : this.for(input.projectPath));
-    } catch {
-      throw new Error("Unable to load configuration. Check the global and project settings.json files and model defaults.");
-    }
   }
 
   public for(projectPath: string): Settings {

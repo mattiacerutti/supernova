@@ -14,11 +14,11 @@ import {json, serverHost} from "@supernova/contracts/lib/protocol";
 
 /** Its end cancels a running login, so hold it only while a screen can answer the login. */
 export const ProvidersService = remote("supernova.service.providers", {
-  version: 5,
+  version: 6,
   params: {},
   hostAddress: serverHost,
   state: {
-    providers: json<readonly Provider[]>(),
+    available: json<readonly Provider[]>(),
     login: json<LoginState | null>(),
   },
   methods: {

@@ -5,6 +5,15 @@ import type {Granted} from "@supernova/contracts/lib/ticks";
 
 const context = BACKGROUND_CONTEXT;
 
+export async function withReference<R extends {release(): void}, T>(pending: Promise<R>, run: (ref: R) => Promise<T>): Promise<T> {
+  const ref = await pending;
+  try {
+    return await run(ref);
+  } finally {
+    ref.release();
+  }
+}
+
 export type HeldRef = {readonly state: NativeWatchable<RefState>; release(): void};
 
 /** What a browser holds of `C`: a contract with ticks as the owner tick grants it, any other as it is. */

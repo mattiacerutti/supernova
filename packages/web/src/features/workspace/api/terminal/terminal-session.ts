@@ -172,7 +172,7 @@ function attachTerminal(runtime: RuntimeClient, input: AttachTerminalInput): Ter
       () => {
         if (detached) return;
         void held.resize(size, context).catch(() => undefined);
-        void held.theme(theme, context).catch(() => undefined);
+        void held.setTheme(theme, context).catch(() => undefined);
         openChannel();
       },
       () => close()
@@ -208,7 +208,7 @@ function attachTerminal(runtime: RuntimeClient, input: AttachTerminalInput): Ter
     },
     setTheme: (next) => {
       theme = next;
-      void hold?.theme(next, context).catch(() => undefined);
+      void hold?.setTheme(next, context).catch(() => undefined);
     },
     write: (data) => {
       const bytes = encoder.encode(data);

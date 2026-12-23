@@ -12,7 +12,7 @@ export function useCreateFolder() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: CreateFolderInput) => runtime.folders.create(input, context),
+    mutationFn: (input: CreateFolderInput) => runtime.workspace.createDirectory(input, context),
     onSuccess: async () => {
       await queryClient.invalidateQueries({queryKey: projectKeys.folderSuggestions()});
     },

@@ -7,7 +7,7 @@ import {join, resolve} from "node:path";
 import type {WebSocketLike} from "@earendil-works/chord";
 import {createHost, webSocketLink} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
-import {ConfigurationService} from "@supernova/contracts/services/configuration/services";
+import {SettingsService} from "@supernova/contracts/services/settings/services";
 import {startServerProcess} from "@supernova/server/process";
 
 test("Electron's Node mode starts and stops the bundled headless API", async () => {
@@ -36,8 +36,8 @@ test("Electron's Node mode starts and stops the bundled headless API", async () 
       const client = createHost({onError: () => undefined});
       client.connect(webSocketLink(socket as unknown as WebSocketLike), {principal: {kind: "server"}}, context);
       await client.load([], context);
-      const configuration = await client.get(ConfigurationService, {}, context);
-      expect(await configuration.get({}, context)).toMatchObject({modelDefaults: {}});
+      const settings = await client.get(SettingsService, {}, context);
+      expect(await settings.get({}, context)).toMatchObject({modelDefaults: {}});
       await server.close();
       await closed;
       await client.close(context);

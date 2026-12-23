@@ -1,6 +1,6 @@
 import type {Api, Model} from "@earendil-works/pi-ai";
 import {describe, expect, it} from "vitest";
-import {toAgentModelDetails} from "@supernova/agent-runtime/features/sessions/lib/map-model";
+import {toAgentModelDetails} from "@supernova/agent-runtime/features/providers/lib/catalog/details";
 
 function model(overrides: Partial<Model<Api>>): Model<Api> {
   return {

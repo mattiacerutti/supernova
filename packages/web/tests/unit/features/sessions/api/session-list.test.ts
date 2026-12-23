@@ -1,7 +1,7 @@
-import type {ListedSession, SessionsView} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession, CatalogView} from "@supernova/contracts/services/catalog/services";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {SessionsService} from "@supernova/contracts/services/sessions/services";
+import {CatalogService} from "@supernova/contracts/services/catalog/services";
 import {describe, expect, it, onTestFinished, vi} from "vitest";
 import {SessionListView} from "@/features/sessions/api/sidebar/session-list";
 import {Published, testRuntimeClient} from "@tests/support/test-server";
@@ -13,7 +13,7 @@ function listed(id: string, projectPath: string): ListedSession {
 }
 
 function fakeList(sessions: Record<string, readonly ListedSession[]>) {
-  const list = new Published<SessionsView>({projects: {}, open: null});
+  const list = new Published<CatalogView>({projects: {}, open: null});
   const calls: string[] = [];
   const window = (projectPath: string, depth: number) => {
     const all = sessions[projectPath] ?? [];
@@ -22,8 +22,9 @@ function fakeList(sessions: Record<string, readonly ListedSession[]>) {
   const unused = async () => ok;
   const {client, close} = testRuntimeClient({
     server: defineFacet<RuntimePrincipal>((host) => {
-      host.serve(SessionsService, (_params, _principal, self) => ({
+      host.serve(CatalogService, (_params, _principal, self) => ({
         view: list.member(self),
+        statuses: new Published({sessions: {}}).member(self),
         showProject: async ({depth, projectPath}) => {
           calls.push(`show ${projectPath} ${depth}`);
           list.change((draft) => void (draft.projects[projectPath] = window(projectPath, depth)));
@@ -42,8 +43,7 @@ function fakeList(sessions: Record<string, readonly ListedSession[]>) {
           });
           return ok;
         },
-        openSession: unused,
-        closeSession: unused,
+        select: unused,
         create: unused,
         abort: unused,
         fork: async () => listed("fork", "a"),
@@ -51,8 +51,6 @@ function fakeList(sessions: Record<string, readonly ListedSession[]>) {
         pin: unused,
         archive: async ({projectPath, sessionId}) => ({projectPath, sessionId}),
         search: async () => ({sessions: [], nextCursor: null}),
-        listModels: async () => [],
-        listComposerSuggestions: async () => ({items: []}),
       }));
     }),
     session: () => defineFacet<RuntimePrincipal>(() => undefined),

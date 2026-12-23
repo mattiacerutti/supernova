@@ -1,4 +1,4 @@
-import type {SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
+import type {SessionWorkspaceSelection} from "@supernova/contracts/services/catalog/schemas";
 import type {UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import {create} from "zustand";
 import type {ComposerAttachmentsUpdate} from "@/features/sessions/hooks/composer/use-composer-attachments";

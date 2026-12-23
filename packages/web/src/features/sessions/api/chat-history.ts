@@ -54,7 +54,7 @@ export class ChatHistory {
   }
 
   // A session this client is creating has no chat to hold until the server created it.
-  public seed(document: ChatDocument): void {
+  public importHistory(document: ChatDocument): void {
     if (!this.snapshot.document) this.set({...this.snapshot, document});
   }
 

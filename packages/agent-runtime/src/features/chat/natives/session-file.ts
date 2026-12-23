@@ -5,8 +5,8 @@ import type {Api, Model} from "@earendil-works/pi-ai";
 import type {AgentState, EntryId, Harness, Registry, Report} from "@earendil-works/pi-durable";
 import {configure, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
-import type {ForkSeed, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
-import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
+import type {ForkHistory, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
+import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
 import {SessionBusy} from "@supernova/agent-runtime/features/chat/lib/active-work";
 import {admitCompaction} from "@supernova/agent-runtime/features/chat/lib/compaction/admission";
 import {engineSettings} from "@supernova/agent-runtime/features/chat/lib/engine-settings";
@@ -14,7 +14,7 @@ import {navigate, type Navigation} from "@supernova/agent-runtime/features/chat/
 import type {PromptResources} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/agent-runtime/features/chat/lib/prompt/system-prompt";
 import {getConversation, getConversationView, getEntries, getState} from "@supernova/agent-runtime/features/chat/lib/storage/reads";
-import {initializeSession, SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {initializeSession, SessionStateDoc} from "@supernova/agent-runtime/features/chat/persistence/state";
 import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
 import {startTurn} from "@supernova/agent-runtime/features/chat/lib/turns/admission";
 import type {MessagePreparation} from "@supernova/agent-runtime/features/chat/lib/user-message/prepare";
@@ -103,7 +103,7 @@ export class SessionFile {
     return file;
   }
 
-  public replaceSetup(setup: SessionFileSetup): void {
+  private replaceSetup(setup: SessionFileSetup): void {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
@@ -156,7 +156,7 @@ export class SessionFile {
     await navigate(this.harness, this.preparation.cwd, input, context);
   }
 
-  public async forkSeed(turnId: string, context: Context): Promise<ForkSeed> {
+  public async historyUntil(turnId: string, context: Context): Promise<ForkHistory> {
     const state = await getState(this.harness, context);
     const shown = await getEntries(this.harness, state.conversation, {}, context);
     const turn = shown.findIndex((entry) => isTurnStart(entry) && String(entry.id) === turnId);
@@ -167,10 +167,10 @@ export class SessionFile {
     const entries = shown.filter((entry, index) => (next < 0 || index < next) && entry.kind !== "pi.system");
     const model = agent?.model ? {provider: agent.model.provider, modelId: agent.model.modelId, thinkingLevel: agent.thinkingLevel ?? "off"} : undefined;
     // Documents reject `undefined`.
-    return copyJson({entries, ...(model ? {model} : {})}, {omitUndefinedProperties: true}) as unknown as ForkSeed;
+    return copyJson({entries, ...(model ? {model} : {})}, {omitUndefinedProperties: true}) as unknown as ForkHistory;
   }
 
-  public async seed(seed: ForkSeed, context: Context): Promise<void> {
+  public async importHistory(seed: ForkHistory, context: Context): Promise<void> {
     const root = await getConversation(this.harness, ROOT_CONVERSATION_ID, context);
     const ids = new Map<number, number>();
     await root.commit(async (tx) => {

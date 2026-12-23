@@ -1,9 +1,9 @@
 import type {Facet, FacetHost} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import type {LoginState, Provider, ProviderAuthType} from "@supernova/contracts/services/providers/schemas";
+import type {LoginState, Provider} from "@supernova/contracts/services/providers/schemas";
 import {ProvidersService} from "@supernova/contracts/services/providers/services";
-import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
+
 import {ProvidersData, ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
 import {InstallationData} from "@supernova/agent-runtime/hosts/contract";
 import {Logins} from "@supernova/agent-runtime/features/providers/natives/logins";
@@ -11,32 +11,8 @@ import {method} from "@supernova/agent-runtime/lib/chord/methods";
 import {nativeOf} from "@supernova/agent-runtime/lib/chord/natives";
 import {forbidden, isOwner} from "@supernova/agent-runtime/lib/chord/principals";
 import {derivedState} from "@supernova/agent-runtime/lib/chord/state";
-import {CredentialRows, ModelCatalogRows, tableCredentials, tableModelsStore} from "@supernova/agent-runtime/features/providers/lib/storage";
-
-async function listProviders(native: Providers): Promise<readonly Provider[]> {
-  await native.refresh({allowNetwork: false});
-
-  return native.models
-    .getProviders()
-    .map<Provider>((provider) => {
-      const status = native.authStatus(provider.id);
-      const authTypes: ProviderAuthType[] = [];
-      if (provider.auth.apiKey?.login) authTypes.push("api_key");
-      else if (provider.auth.apiKey) authTypes.push("external");
-      if (provider.auth.oauth) authTypes.push("oauth");
-
-      return {
-        id: provider.id,
-        name: provider.name,
-        ...(status.source === undefined ? {} : {source: status.source}),
-        ...(status.label === undefined ? {} : {sourceLabel: status.label}),
-        authTypes,
-        connected: status.configured,
-        disconnectable: status.source === "stored",
-      };
-    })
-    .sort((left, right) => left.name.localeCompare(right.name));
-}
+import {ModelCatalogRows, tableModelsStore} from "@supernova/agent-runtime/features/providers/persistence/models";
+import {CredentialRows, tableCredentials} from "@supernova/agent-runtime/features/providers/persistence/credentials";
 
 export const providersFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   serveProvidersData(host);
@@ -68,7 +44,7 @@ function serveProvidersService(host: FacetHost<RuntimePrincipal>): void {
     const installation = self.get(InstallationData, {});
     const providers = self.writable<readonly Provider[]>([]);
     const login = self.writable<LoginState | null>(null);
-    const refresh = async () => providers.set(await listProviders(native()));
+    const refresh = async () => providers.set(await native().list());
 
     // No linger: once the providers screen is gone, nothing can answer the login, so its end cancels it.
     const logins = self.open(
@@ -80,7 +56,7 @@ function serveProvidersService(host: FacetHost<RuntimePrincipal>): void {
     );
 
     return {
-      providers: derivedState(self, [providers], ([value]) => value),
+      available: derivedState(self, [providers], ([value]) => value),
       login: derivedState(self, [login], ([value]) => value),
       start: method(async ({providerId, authType}) => ({attemptId: logins.value.start(providerId, authType)})),
       answer: method(({attemptId, promptId, value}) => logins.value.answer(attemptId, promptId, value)),

@@ -7,7 +7,7 @@ import {SessionHost as SessionHostKind} from "@supernova/contracts/lib/protocol"
 import type {ChatServer} from "@supernova/contracts/services/chat/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
-import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import type {SessionRecord} from "@supernova/agent-runtime/features/catalog/contract";
 
 interface SessionHost {
   readonly generation: number;
@@ -80,7 +80,9 @@ export class SessionHosts {
 
   // Pi extensions: their update reloads every open session's.
   public async reload(): Promise<void> {
-    await Promise.all([...this.hosts.keys()].map((sessionId) => this.withChat(sessionId, (chat) => chat.reload(BACKGROUND_CONTEXT), RELOAD_READY_MS).catch(() => undefined)));
+    await Promise.all(
+      [...this.hosts.keys()].map((sessionId) => this.withChat(sessionId, (chat) => chat.reloadExtensions(BACKGROUND_CONTEXT), RELOAD_READY_MS).catch(() => undefined))
+    );
   }
 
   public async close(): Promise<void> {

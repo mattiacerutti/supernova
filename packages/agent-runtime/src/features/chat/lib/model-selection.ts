@@ -1,5 +1,5 @@
 import type {Api, Model, Models, ModelThinkingLevel} from "@earendil-works/pi-ai";
-import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
+import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
 
 const PI_THINKING_LEVELS = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"] satisfies ModelThinkingLevel[]);
 

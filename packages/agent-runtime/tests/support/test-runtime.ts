@@ -4,7 +4,7 @@ import {join, sep} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import type {Api, AssistantMessage as PiAssistantMessage, Context as PiContext, FauxProviderHandle, Model, ModelsSimpleStreamOptions, Provider} from "@earendil-works/pi-ai";
 import {fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, InMemoryModelsStore} from "@earendil-works/pi-ai";
-import type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
+import type {Resources, Skill} from "@supernova/agent-runtime/features/workspace/lib/prompt/resources";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {Watchable} from "@earendil-works/chord";
 import {openStore, sqliteBackend} from "@earendil-works/chord";
@@ -14,31 +14,29 @@ import {createRegistry, Harness} from "@earendil-works/pi-durable";
 import {durableStorage, STORE_FILE} from "@supernova/agent-runtime/lib/chord/store";
 import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
 import type {SettingsData} from "@supernova/agent-runtime/features/settings/lib/schema";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/persistence/state";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/persistence/state";
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
 import {SessionHostsNative} from "@supernova/agent-runtime/hosts/contract";
-import {SessionOperations, SessionsNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/sessions/contract";
-import type {StatusChange} from "@supernova/agent-runtime/features/sessions/natives/session-status";
-import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import {CatalogOperations, CatalogNative, SessionStatusNative, SessionStatusState} from "@supernova/agent-runtime/features/catalog/contract";
+import type {StatusChange} from "@supernova/agent-runtime/features/catalog/natives/session-status";
+import type {SessionRecord} from "@supernova/agent-runtime/features/catalog/contract";
 import type {CompactSessionPayload, LoadHistoryPayload, RevertToMessagePayload, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ChatOwner} from "@supernova/contracts/services/chat/services";
-import type {ListedSession, SessionStatuses} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession, SessionStatuses} from "@supernova/contracts/services/catalog/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {CatalogService} from "@supernova/contracts/services/catalog/services";
 import type {
   ArchiveSessionPayload,
   CreateSessionPayload,
   ForkSessionPayload,
   SessionIdPayload,
-  ListComposerSuggestionsPayload,
-  ListModelsPayload,
   PinSessionPayload,
   RenameSessionPayload,
   SearchSessionsPayload,
-} from "@supernova/contracts/services/sessions/procedures";
-import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
+} from "@supernova/contracts/services/catalog/procedures";
+import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {AssistantMessage} from "@supernova/contracts/services/chat/schemas";
 import {waitUntil} from "@tests/support/async";
@@ -191,11 +189,11 @@ export async function createPiTestRuntime(input?: {
   const owner = server.client;
   const host = server.serverHost.host;
   // The server's own natives, as its objects reach them.
-  const catalog = (await host.registry(SessionsNative, ctx)).value!.value;
+  const catalog = (await host.registry(CatalogNative, ctx)).value!.value;
   const statusNative = (await host.registry(SessionStatusNative, ctx)).value!.value;
   const sessionHosts = (await host.registry(SessionHostsNative, ctx)).value!.value;
   const status = await host.get(SessionStatusState, {}, ctx);
-  const sessionOperations = await host.get(SessionOperations, {}, ctx);
+  const sessionOperations = await host.get(CatalogOperations, {}, ctx);
 
   // The operations as the server runs them, without a browser's call.
   const operations = {
@@ -223,8 +221,7 @@ export async function createPiTestRuntime(input?: {
       }
     }
   });
-  const sessionsOwner = await owner.get(SessionsService, {clientId: "tests"}, ctx);
-  const statusOwner = expectGranted(await owner.get(SessionStatusService, {}, ctx), "owner");
+  const sessionsOwner = await owner.get(CatalogService, {clientId: "tests"}, ctx);
 
   // An unknown session's route waits instead of failing, so this checks the catalog first.
   const withChat = async <T>(sessionId: string, call: (chat: ChatOwner) => Promise<T>): Promise<T> => {
@@ -236,7 +233,7 @@ export async function createPiTestRuntime(input?: {
       chat.release();
     }
   };
-  const committed = async (sessionId: string): Promise<{readonly state: SessionState; readonly lastEntryId: number | undefined} | undefined> => {
+  const committed = async (sessionId: string) => {
     // A second, read-only connection: the session's host is its store's only writer. Without a lock wait: SQLite's
     // wait is synchronous and would hold the session's own commits on this thread.
     const db = await openNodeSqliteDatabase(join(sessionStorageRoot, sessionId, STORE_FILE), {mode: "read-only", busyTimeoutMs: 0});
@@ -246,8 +243,8 @@ export async function createPiTestRuntime(input?: {
       const state = (await viewer.snapshot(SessionStateDoc, ctx)) as SessionState | undefined;
       if (!state) return undefined;
       const conversation = await viewer.conversation(state.conversation, ctx);
-      const [last] = (await conversation?.entries({}, 8, undefined, ctx))?.items.filter((entry) => entry.kind !== "pi.system") ?? [];
-      return {state, lastEntryId: last?.id};
+      const recentEntries = (await conversation?.entries({}, 8, undefined, ctx))?.items.filter((entry) => entry.kind !== "pi.system") ?? [];
+      return {state, lastEntryId: recentEntries[0]?.id, recentEntries} as const;
     } finally {
       await viewer.close(ctx);
       await readStore.close(ctx);
@@ -305,8 +302,6 @@ export async function createPiTestRuntime(input?: {
     record: ({sessionId}: SessionIdPayload) => store.record(sessionId),
     pin: (payload: PinSessionPayload) => sessionsOwner.pin(payload, ctx),
     archive: (payload: ArchiveSessionPayload) => sessionsOwner.archive(payload, ctx),
-    listModels: (payload: ListModelsPayload) => sessionsOwner.listModels(payload, ctx),
-    listComposerSuggestions: (payload: ListComposerSuggestionsPayload) => sessionsOwner.listComposerSuggestions(payload, ctx),
     exists: ({sessionId}: SessionIdPayload) => store.exists(sessionId),
     // The open session file must close first: Windows refuses to delete it.
     delete: async ({sessionId}: SessionIdPayload) => {
@@ -316,7 +311,7 @@ export async function createPiTestRuntime(input?: {
   };
 
   const list = async (projectPath: string, depth = 100): Promise<ListedSession[]> => {
-    const view = await owner.get(SessionsService, {clientId: `list:${crypto.randomUUID()}`}, ctx);
+    const view = await owner.get(CatalogService, {clientId: `list:${crypto.randomUUID()}`}, ctx);
     try {
       await view.showProject({projectPath, depth}, ctx);
       // The view's state reaches this client after the call's result.
@@ -337,7 +332,7 @@ export async function createPiTestRuntime(input?: {
     const board: SessionStatuses[] = [];
     const chat = expectGranted(await owner.get(ChatService, {sessionId}, ctx), "owner");
     const stopTranscript = await follow(chat.document, (value) => void versions.push(value));
-    const stopBoard = await follow(statusOwner.statuses, (value) => void board.push(value));
+    const stopBoard = await follow(sessionsOwner.statuses, (value) => void board.push(value));
     return {
       versions,
       board,
@@ -382,7 +377,7 @@ export async function createPiTestRuntime(input?: {
     return result;
   };
 
-  const lastError = (sessionId: string) => statusOwner.statuses.value.sessions[sessionId]?.notices.findLast((notice) => notice.level === "error")?.message ?? null;
+  const lastError = (sessionId: string) => sessionsOwner.statuses.value.sessions[sessionId]?.notices.findLast((notice) => notice.level === "error")?.message ?? null;
 
   const sendMessage = async (
     messageInput: Omit<SendMessagePayload, "contentParts"> & {readonly sessionId: string; readonly contentParts?: SendMessagePayload["contentParts"]; readonly message?: string}
@@ -414,7 +409,7 @@ export async function createPiTestRuntime(input?: {
   };
 
   return {
-    statuses: () => statusOwner.statuses.value,
+    statuses: () => sessionsOwner.statuses.value,
     reports,
     appendConversation,
     createSession,
@@ -449,7 +444,6 @@ export async function createPiTestRuntime(input?: {
     unregister: async () => {
       stopReports();
       sessionsOwner.release();
-      statusOwner.release();
       status.release();
       sessionOperations.release();
       await server.close();

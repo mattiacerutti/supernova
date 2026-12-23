@@ -1,19 +1,18 @@
-import type {CreateSessionPayload, SessionActivity} from "@supernova/contracts/services/sessions/procedures";
+import type {CreateSessionPayload, SessionActivity} from "@supernova/contracts/services/catalog/procedures";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {LiveState, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {LoginState} from "@supernova/contracts/services/providers/schemas";
-import type {ListedSession, SessionStatuses, SessionsView} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession, SessionStatuses, CatalogView} from "@supernova/contracts/services/catalog/services";
 import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import type {Facet} from "@earendil-works/chord";
 import {defineFacet, PluginError} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {ConfigurationService} from "@supernova/contracts/services/configuration/services";
+import {SettingsService} from "@supernova/contracts/services/settings/services";
 import {ExtensionsService} from "@supernova/contracts/services/extensions/services";
-import {FoldersService} from "@supernova/contracts/services/folders/services";
 import {ProvidersService} from "@supernova/contracts/services/providers/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
-import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {CatalogService} from "@supernova/contracts/services/catalog/services";
+import {TerminalService, WorkspaceDirectoryService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import type {RuntimeClient} from "@/runtime/client";
 import {ownerTick, Published, testRuntimeClient} from "@tests/support/test-server";
 import {assistantEntry, isTurnEntry, page, runningLive, transcript, userEntry} from "@tests/support/session";
@@ -42,7 +41,7 @@ class TimelineServer {
   private readonly sessions = new Map([...this.timeline.values()].map(({session}) => [session.id, session]));
   private readonly documents = new Map<string, Published<ChatDocument>>();
   private readonly statuses = new Published<SessionStatuses>({sessions: {}});
-  private readonly view = new Published<SessionsView>({projects: {}, open: null});
+  private readonly view = new Published<CatalogView>({projects: {}, open: null});
   private readonly login = new Published<LoginState | null>(null);
   private readonly terminals = new Published<TerminalList>({terminals: {}});
   private openId: string | null = null;
@@ -82,13 +81,13 @@ class TimelineServer {
     };
     // One page holds every timeline session; paging is the server's and covered by its tests.
     const server = defineFacet<RuntimePrincipal>((host) => {
-      host.serve(SessionsService, (_params, _principal, self) => ({
+      host.serve(CatalogService, (_params, _principal, self) => ({
         view: this.view.member(self),
+        statuses: this.statuses.member(self),
         showProject: async ({depth, projectPath}) => (this.view.change((draft) => void (draft.projects[projectPath] = this.window(projectPath, depth))), ok),
         hideProject: async ({projectPath}) => (this.view.change((draft) => void delete draft.projects[projectPath]), ok),
         loadMore: () => value(null),
-        openSession: async ({sessionId}) => ((this.openId = sessionId), this.refreshView(), ok),
-        closeSession: async () => ((this.openId = null), this.refreshView(), ok),
+        select: async ({sessionId}) => ((this.openId = sessionId), this.refreshView(), ok),
         create: async (payload) => (this.createSession(payload), ok),
         abort: async () => (this.settleStream("aborted"), ok),
         fork: async ({sessionId}) => this.record(sessionId),
@@ -96,22 +95,14 @@ class TimelineServer {
         pin: async ({pinned, sessionId}) => (this.writeRecord({...this.record(sessionId), pinned}), ok),
         archive: ({projectPath, sessionId}) => value({projectPath, sessionId}),
         search: async ({text}) => ({sessions: this.matching((session) => session.title.toLowerCase().includes(text.toLowerCase())), nextCursor: null}),
-        listComposerSuggestions: () => value({items: []}),
-        listModels: () => value([timelineModelDetails]),
       }));
-      host.serve(SessionStatusService, (_params, _principal, _admitted, self) => ({statuses: () => this.statuses.member(self), report: unserved}), ownerTick);
       host.serve(TerminalService, () => {
         throw new Error("Terminals are not available in timeline tests.");
       });
-      host.serve(ConfigurationService, () => ({get: () => value({modelDefaults: {}})}));
+      host.serve(SettingsService, () => ({get: () => value({modelDefaults: {}})}));
       host.serve(ExtensionsService, () => ({update: () => value(null)}));
-      host.serve(FoldersService, () => ({
-        create: ({path}) => value({path}),
-        listFiles: ({query}) => value({items: [], query}),
-        listSuggestions: ({query}) => value({homePath: TIMELINE_PROJECT_PATH, query, queryPath: query || TIMELINE_PROJECT_PATH, queryPathType: "directory", suggestions: []}),
-      }));
       host.serve(ProvidersService, (_params, _principal, self) => ({
-        providers: new Published<readonly never[]>([]).member(self),
+        available: new Published<readonly never[]>([]).member(self),
         login: this.login.member(self),
         start: async () => fail("ProviderLoginError", "No login."),
         answer: async () => fail("ProviderLoginError", "No login."),
@@ -123,12 +114,23 @@ class TimelineServer {
         terminals: this.terminals.member(self),
         closeTerminal: () => value(null),
         openTerminal: async () => fail("TerminalError", "Terminals are not available in timeline tests."),
-        getChanges: () => value({uncommitted: []}),
-        getDiffContents: () => value({newContents: "", oldContents: ""}),
-        listBranches: async () => fail("WorkspaceNotARepositoryError", "Not a repository."),
-        listFiles: () => value({files: []}),
-        listRepositories: () => value({repositories: []}),
-        readFile: () => value({content: ""}),
+        createDirectory: ({path}) => value({path}),
+        browse: ({query}) => value({homePath: TIMELINE_PROJECT_PATH, query, queryPath: query || TIMELINE_PROJECT_PATH, queryPathType: "directory", suggestions: []}),
+      }));
+      host.serve(WorkspaceDirectoryService, () => ({
+        skills: () => value({items: []}),
+        models: () => value([timelineModelDetails]),
+      }));
+      host.serve(WorkspaceFilesService, () => ({
+        list: () => value({files: []}),
+        read: () => value({content: ""}),
+        search: ({query}) => value({items: [], query}),
+      }));
+      host.serve(WorkspaceGitService, () => ({
+        branches: async () => fail("WorkspaceNotARepositoryError", "Not a repository."),
+        repositories: () => value({repositories: []}),
+        changes: () => value({uncommitted: []}),
+        diff: () => value({newContents: "", oldContents: ""}),
       }));
     });
     // As on the server, a chat is one session's, and holding an unknown one fails.
@@ -148,9 +150,9 @@ class TimelineServer {
               revertToMessage: async ({turnId}) => (this.revertToMessage(sessionId, turnId), ok),
               sendMessage: async ({contentParts}) => (this.startStream(sessionId, contentParts), ok),
               undo: async () => (this.undo(sessionId), ok),
-              forkSeed: unserved,
-              seed: unserved,
-              reload: unserved,
+              historyUntil: unserved,
+              importHistory: unserved,
+              reloadExtensions: unserved,
             };
           },
           ownerTick

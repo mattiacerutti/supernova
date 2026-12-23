@@ -62,12 +62,14 @@ export default defineConfig(
   {
     files: ["src/features/*/*.ts"],
     ignores: ["src/features/*/contract.ts", "src/features/*/facet.ts"],
-    rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "A feature root holds contract.ts, facet.ts, natives/, lib/, operations/ and tools/ only."}]},
+    rules: {
+      "no-restricted-syntax": ["error", {selector: "Program", message: "A feature root holds contract.ts, facet.ts, natives/, persistence/, lib/, operations/ and tools/ only."}],
+    },
   },
   {
     files: ["src/features/*/*/**/*.ts"],
-    ignores: ["src/features/*/{natives,lib,operations,tools}/**/*.ts"],
-    rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "A feature's folders are natives/, lib/, operations/ and tools/ only."}]},
+    ignores: ["src/features/*/{natives,persistence,lib,operations,tools}/**/*.ts"],
+    rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "A feature's folders are natives/, persistence/, lib/, operations/ and tools/ only."}]},
   },
   // Every source file lives in a layer; nothing is loose at the root but the package entry.
   {

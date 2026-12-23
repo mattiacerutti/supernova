@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import type {ComposerSuggestionItem} from "@supernova/contracts/services/sessions/procedures";
+import type {ComposerSuggestionItem} from "@supernova/contracts/services/workspace/procedures";
 import {filterComposerSuggestions} from "@/features/sessions/lib/composer/editor/composer-suggestions";
 
 describe("local resource filtering", () => {

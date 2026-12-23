@@ -1,12 +1,10 @@
 import type {ConnectionState, Contract, Host, ParamsOf} from "@earendil-works/chord";
-
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {ConfigurationService} from "@supernova/contracts/services/configuration/services";
+import {SettingsService} from "@supernova/contracts/services/settings/services";
 import {ExtensionsService} from "@supernova/contracts/services/extensions/services";
-import {FoldersService} from "@supernova/contracts/services/folders/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {CatalogService} from "@supernova/contracts/services/catalog/services";
 import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import type {OwnerOf} from "@/runtime/references";
 import {asOwner} from "@/runtime/references";
@@ -15,23 +13,19 @@ const context = BACKGROUND_CONTEXT;
 
 type Members<C extends Contract> = Omit<OwnerOf<C>, "granted" | "state" | "retry" | "release">;
 
-export type ConfigurationOwner = Members<typeof ConfigurationService>;
+export type SettingsOwner = Members<typeof SettingsService>;
 export type ExtensionsOwner = Members<typeof ExtensionsService>;
-export type FoldersOwner = Members<typeof FoldersService>;
 export type WorkspaceOwner = Members<typeof WorkspaceService>;
-export type SessionStatusOwner = Members<typeof SessionStatusService>;
-export type SessionsOwner = Members<typeof SessionsService>;
+export type CatalogOwner = Members<typeof CatalogService>;
 export type ChatOwner = Members<typeof ChatService>;
 export type TerminalOwner = Members<typeof TerminalService>;
 
 export interface RuntimeClient {
   readonly host: Host<RuntimePrincipal>;
-  readonly configuration: ConfigurationOwner;
+  readonly settings: SettingsOwner;
   readonly extensions: ExtensionsOwner;
-  readonly folders: FoldersOwner;
   readonly workspace: WorkspaceOwner;
-  readonly status: SessionStatusOwner;
-  readonly sessions: SessionsOwner;
+  readonly catalog: CatalogOwner;
   terminalSocketUrl(token: string): string;
   onConnectionChange(listener: (state: ConnectionState) => void): () => void;
   dispose(): Promise<void>;
@@ -62,23 +56,17 @@ export function runtimeClient(host: Host<RuntimePrincipal>, {connect, terminalSo
 
   return {
     host,
-    get configuration() {
-      return service(ConfigurationService, {});
+    get settings() {
+      return service(SettingsService, {});
     },
     get extensions() {
       return service(ExtensionsService, {});
     },
-    get folders() {
-      return service(FoldersService, {});
-    },
     get workspace() {
       return service(WorkspaceService, {});
     },
-    get status() {
-      return service(SessionStatusService, {});
-    },
-    get sessions() {
-      return service(SessionsService, {clientId});
+    get catalog() {
+      return service(CatalogService, {clientId});
     },
     terminalSocketUrl,
     onConnectionChange(listener) {

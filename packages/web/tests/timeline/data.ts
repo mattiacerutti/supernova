@@ -1,5 +1,5 @@
-import type {ListedSession} from "@supernova/contracts/services/sessions/services";
-import type {ModelDetails, ModelReference} from "@supernova/contracts/services/sessions/schemas";
+import type {ListedSession} from "@supernova/contracts/services/catalog/services";
+import type {ModelDetails, ModelReference} from "@supernova/contracts/services/providers/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {TextContent, ThinkingContent} from "@supernova/contracts/services/chat/schemas";
 import type {EntryDraft} from "@tests/support/session";

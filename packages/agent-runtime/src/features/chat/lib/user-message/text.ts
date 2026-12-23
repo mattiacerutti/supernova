@@ -1,5 +1,5 @@
 import type {UserMessageAttachmentPart, UserMessageContentPart, UserMessageReferencePart} from "@supernova/contracts/services/chat/schemas";
-import type {Resources, Skill} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
+import type {Resources, Skill} from "@supernova/agent-runtime/features/workspace/contract";
 
 function contentFromParts(contentParts: readonly UserMessageContentPart[]): string {
   return contentParts

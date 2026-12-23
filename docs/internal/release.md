@@ -1,36 +1,20 @@
 # Release process
 
-Supernova releases are published by the [Release workflow](../../.github/workflows/release.yml), manually for stable or nightly builds and on a schedule for nightlies.
+Use the [Release workflow](../../.github/workflows/release.yml) in GitHub Actions. It builds and verifies a prepared revision before publishing. The workflow and [release scripts](../../scripts/release/) own version updates, the lockfile, release notes, and tagging. They refuse existing tags and releases. Never overwrite published history.
 
-The workflow creates a release-prep commit, builds desktop artifacts, and publishes a GitHub Release.
+## Choose a channel
 
-## Changelog
+| Channel                    | Release notes                                                                               | What reaches the branch                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Stable, including previews | Automation moves `## [Unreleased]` into a version section. Never write the section by hand. | The release-prep commit goes to the triggering branch.                                 |
+| Nightly                    | Uses unreleased notes without promoting them.                                               | The prepared revision stays off the branch. Scheduled runs skip an unchanged revision. |
 
-Release notes come from `## [Unreleased]` in the root [CHANGELOG.md](../../CHANGELOG.md). The stable workflow moves that section into a new version section; never write one by hand. Which changes get an entry and how to write it are in the [changelog skill](../../.agents/skills/changelog/SKILL.md).
-
-## Versions
-
-A version with a suffix (`0.1.0-beta.1`) is always a prerelease, and prereleases are never marked as GitHub's latest release.
-
-## Release workflow
-
-Stable automation prepares the changelog, workspace versions, and lockfile in a release-prep commit, verifies and builds that revision, then pushes it and publishes the release. Existing tags/releases are refused. The workflow and [release scripts](../../scripts/release) own the exact steps; do not manually duplicate preparation or overwrite published history.
-
-Nightly releases use unreleased notes without promoting them into a version section or pushing the release-prep commit to the branch. They are prereleases, not GitHub's latest stable release.
-
-## Release artifacts
-
-Check the workflow's platform matrix and [Electron Builder configuration](../../apps/desktop/electron-builder.config.mjs) for current targets and formats. Published assets include updater metadata as well as installers/packages; a downloadable app alone does not prove the update path works.
+Nightlies and versions with a prerelease suffix are always prereleases. Use `prerelease` for a preview on the stable channel even when the version has no suffix. A prerelease must never become GitHub's latest release.
 
 ## Manual checklist
 
-Before running a release:
-
-1. Confirm `main` is green in CI.
-2. Confirm `CHANGELOG.md` has the release notes under `## [Unreleased]`.
-3. Open GitHub Actions and run the `Release` workflow.
-4. Choose the intended channel and enter the version for a stable release.
-5. Set `prerelease` for a preview on the stable workflow; nightlies are always prereleases.
-6. Leave `signed` enabled for production and verify signing actually occurred. Missing credentials can cause an unsigned fallback; build success is not proof of signing. Unsigned macOS builds cannot receive automatic updates.
-7. Wait for the workflow to complete. For stable releases, confirm the release-prep commit reached the triggering branch.
-8. Download and sanity-check the published artifacts, including installation, startup, and update metadata.
+1. Confirm CI is green on `main`. Check the [unreleased notes](../../CHANGELOG.md) against the [changelog skill](../../.agents/skills/changelog/SKILL.md).
+2. Run `Release` with the intended channel. Supply the version for stable and check the prerelease setting. Leave `signed` enabled for production.
+3. Check signing in the build logs for each platform. Missing credentials can result in a successful unsigned build. Unsigned macOS builds require manual reinstallation for future updates. Windows updates still work, but SmartScreen may warn on download.
+4. After publication check the tag, prerelease and latest status, and the stable release-prep commit on the triggering branch.
+5. Check published assets against the workflow matrix and [Electron Builder configuration](../../apps/desktop/electron-builder.config.mjs). Download and test installation and startup. Verify updater metadata alongside the installers so existing users can find the release.

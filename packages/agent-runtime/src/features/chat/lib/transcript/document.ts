@@ -1,7 +1,7 @@
 import type {AgentState, ConversationView, EntryRecord, LiveState, UsageState} from "@earendil-works/pi-durable";
 import type {ChatContextUsage, ChatDocument} from "@supernova/contracts/services/chat/schemas";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/persistence/state";
+import type {SessionRecord} from "@supernova/agent-runtime/features/catalog/contract";
 import {historyPage, isTurnStart, withoutSystemEntries} from "@supernova/agent-runtime/features/chat/lib/transcript/history-pages";
 
 // Changes when the conversation moves or grows: then its context usage is stale.

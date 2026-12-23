@@ -18,7 +18,7 @@ export function useArchiveSession() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: ArchiveSessionInput) => runtime.sessions.archive(input, context),
+    mutationFn: (input: ArchiveSessionInput) => runtime.catalog.archive(input, context),
     onMutate: (input) => patchOptimism(input.sessionId, {archived: true}),
     onError: (_error, input) => patchOptimism(input.sessionId, {archived: undefined}),
     onSuccess: async (result) => {

@@ -1,103 +1,106 @@
 # Agent runtime
 
-Conventions for `packages/agent-runtime`. ESLint enforces the layers (`hosts` → `migrations` → `features` → `lib`), that features reach each other only through `contract.ts`, the feature root and folder names, Node-only APIs, and that only `features/extensions` imports Pi's coding agent.
-
-## Chord owns the wiring
-
-Every feature is a facet that serves objects; objects reach each other with `self.get` and `ctx.get` (Chord's design: `.context/pi/packages/chord/docs/design.md` §6, §7, §16). A class with state or a native resource stays a class, opened by exactly one object with `self.open`, and that object's members forward to it. Nothing constructs feature classes by hand, and no facet receives instances.
-
-- `hosts/` starts the server's host and one host per session, each over its own store, and gives them the per-process instances (`Providers`, `SettingsFiles`, `PiExtensions`). Every host shares the model runtime. Session hosts are never evicted for being idle: accepted work belongs to the session, not to whoever holds it.
-- `migrations/<name>/` holds one migration with its own completion marker. Migrations run serially before the server host opens. A layout move preserves its source; cleanup of retired data is a separate migration.
-- `features/<name>/` holds `contract.ts`, `facet.ts`, and only the folders `natives/`, `lib/`, `operations/`, `tools/`.
-- `lib/` is code that knows no feature's domain, named for what it does (`file-lock.ts`, `keyed-mutex.ts`).
+The runtime is a set of features served through Chord. A feature groups a domain's decisions. A facet connects its objects to the host. A native owns behavior behind those objects. A feature can serve several objects without introducing another feature.
 
 ## Where code goes
 
-- Knows no feature's domain → `lib/`, however many callers it has.
-- Knows a feature's domain → that feature, even if it looks generic. Code two features need stays with the one whose domain it is; the other reads it through that feature's `contract.ts`. There is no catch-all `shared/`.
-- Used by exactly one file → that file.
-- Sequences an application operation, including rollback → the owning feature's `operations/`, one `(input, deps, ctx)` function per file. Write the steps directly, handle wire results explicitly, and release acquired references in `finally`; no workflow factory or execution wrapper.
+Start with the invariant. Who can tell whether a change is allowed, and who can make it hold when two callers act at once?
 
-Paths, names, and subfolders follow [Structure](../../AGENTS.md#structure-is-how-the-code-is-read). Also don't name a folder for a library (`durable/`).
+Keep a decision in the feature that owns it, even when another feature needs the result. Choose the [concern](../../AGENTS.md#structure-is-how-the-code-is-read) before following sibling files. A folder of unrelated code gives little guidance about where the next file belongs.
 
-| Feature      | Owns                                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------------- |
-| `sessions`   | The session list, a session's record and lifecycle (create, fork, archive), its status, its worktree           |
-| `chat`       | The conversation in a session: the Durable engine, the prompt, instructions and skills, turn navigation, tools |
-| `providers`  | Models and providers: the model runtime, `models.json`, the pi.dev catalog, credentials, sign-ins              |
-| `settings`   | `settings.json`, read live, and what Settings shows                                                            |
-| `workspace`  | A project's files, Git changes and diffs, terminals                                                            |
-| `folders`    | Choosing and creating a folder to open, and file search for the composer                                       |
-| `extensions` | Pi extensions and packages, until Chord plugins replace them                                                   |
+| Within a feature | Responsibility                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `contract.ts`    | What other runtime features can depend on                                                                  |
+| `facet.ts`       | Admission, object lookup, reference lifetime and adaptation to the wire                                    |
+| `natives/`       | Domain concepts, the rules they enforce and the resources they manage                                      |
+| `operations/`    | Coordinating actions that span several owners                                                              |
+| `persistence/`   | Table and document declarations, storage queries and conversions between stored and domain representations |
+| `lib/`           | Focused supporting logic such as parsing, ordering and transforming supplied data                          |
+
+Add only the folders the implementation needs. Keep a small helper with its only caller by default. Reserve the runtime-wide `lib/` for code with no feature knowledge, regardless of caller count.
+
+A table declaration can stand alone. Add a conversion when the stored representation differs from the domain value. Keep decisions about which writes are allowed with the owner that can enforce them.
 
 ## Natives
 
-A native is the class a feature's service calls (`Sessions`, `Chat`, `Terminals`), named for what it is with no layer suffix. A service method is a method on it, never a loose function. Exactly one `Data` or `State` object opens a stateful native and closes it; a stateless native (`Workspace`, `Folders`) is created by the service that uses it. Methods take the contract payload, return the contract result, and throw contract errors directly, with no wrapping or reclassification. Method names drop the feature noun: `sessions.create`, not `sessions.createSession`.
+Read a native's public methods together. Each should express a meaningful action or observation. A caller should be able to ask for the outcome without knowing the sequence of field changes or callbacks that produces it. Name the class for the domain concept. Omit layer suffixes and avoid repeating the receiver's name in its methods.
 
-`Deps` is an interface naming what a class needs. Narrow another feature's instance with `Pick` (`Pick<PiExtensions, "load">`). Tripwire: if a feature class's test has to construct another feature to run, the boundary is wrong.
+### Choosing between a method, a function, and another object
 
-Other local objects exist only when there is no other way in: a local object's calls act as the server (`SessionOperations`), or it is start data (`RuntimeConfig`). Never wrap a native in an object only to forward its methods; read it through its registry with `nativeOf(self, Registry)`, after `self.get` on the object that opens it so the reader closes first.
+- **Keep a decision on its owner.** When an object decides whether a transition is legal, let it perform the transition and handle failure too. Use a private method when a step needs a name and access to that state.
+- **Extract a function when the inputs tell the story.** Computing a page boundary from entries or updating a supplied draft can stand alone. Local mutation is fine. If you have to pass the owner's fields, flags, and callbacks so the function can run the owner's business logic, reconsider the extraction. Bundling those arguments in a dependency object leaves the coupling intact.
+- **Introduce a class for a concept with its own responsibilities.** A resource that needs opening, cancellation, and cleanup often qualifies. A stateless object can still represent a particular resource. If the only connection between methods is that they use the same dependencies, try independent functions. Before splitting a native, check that each object would have a useful interface and could protect its own invariants.
+
+Give a native the capabilities its job requires. A `Deps` interface can make collaborators easy to see. Use `Pick` when a narrower dependency clarifies what the native relies on. If testing one class means constructing another feature, check whether the dependency is wider than the work requires.
+
+### State and lifecycle
+
+Before adding a flag, identify which combinations are valid. Independent facts can stay independent. When several flags describe mutually exclusive phases, represent the phase once and keep phase-specific data with it. If Pi or Chord already owns that lifecycle, derive from it.
+
+Look for sequences every caller has to repeat. If callers must remember which subscription goes with which resource and release both in order, consider returning a single handle that owns cleanup.
+
+A callback is useful when the receiver needs to report an outcome it doesn't own. When several callbacks let the caller drive an object's internal transitions, move the sequence back behind a meaningful method. Check who can still call back after cancellation or close.
+
+### Operations across objects
+
+Some actions have no single native that can complete them. Creating a session can involve a Git worktree, a catalog entry, and placement of a first message. Each owner protects its own state. The application operation decides the order and what to undo if a later step fails.
+
+Put that coordination in the owning feature's `operations/`, one function per operation. Follow the local `(input, deps, ctx)` order, omitting arguments the operation doesn't need. Write the steps directly. Handle wire results at the boundary, undo acquired resources in reverse order, and preserve the original error if cleanup fails. A cancelled operation may have to wait for an external step to finish before it knows what to remove.
+
+Keep a decision about one object's private state with that object. The number of awaits or lines in a method is a poor reason to create a workflow.
+
+## Chord owns the wiring
+
+Hosts compose the server and each session over separate stores. Process-wide dependencies such as the model runtime are shared. Built-in features live for the process. Only host facets take arguments. Declare each feature facet as a constant and resolve dependencies through Chord.
+
+- Use `self.get` for a dependency of the serving object and `ctx.get` for a call-scoped lookup. Respect the caller's authority. Release references you acquire and own explicitly in `finally`.
+- Choose the lifetime before opening a native. Give persistent data or host-lifetime state a single `Data` or `State` owner with empty params. Use `self.open` to pair acquisition and cleanup. A service can construct a stateless native or own resources that should end with the last holder.
+- When reading another native through `nativeOf(self, Registry)`, establish the dependency on its owner first so the reader closes first. Don't add a second local object solely to forward methods. A separate local object can be justified by startup data or the need to act under server authority.
 
 ### Chord names
 
-Chord objects carry their kind in their name, in TypeScript and on the wire, so a class and its object never share one, and a remote and a local contract never collide (Chord refuses two of one name on a host). "Store" means only Chord's: a host's SQLite file.
+Keep class, registry, local object, and remote contract names distinct. Chord rejects two objects with the same name on a host. Reserve “store” here for the host's SQLite file.
 
-| Kind                                                         | TypeScript          | Chord name                 | Persisted               |
-| ------------------------------------------------------------ | ------------------- | -------------------------- | ----------------------- |
-| Remote contract, what clients call                           | `SessionsService`   | `supernova.service.<name>` | no                      |
-| Local object owning data in its host's store                 | `SessionsData`      | `supernova.data.<name>`    | yes: fixed once written |
-| Local object holding host-lifetime state or opening a native | `ChatState`         | `supernova.state.<name>`   | no                      |
-| Native registry                                              | `SessionsNative`    | `supernova.native.<name>`  | no                      |
-| Any other local object                                       | `SessionOperations` | `supernova.<name>`         | no                      |
+| Kind                    | TypeScript naming | Chord name                 |
+| ----------------------- | ----------------- | -------------------------- |
+| Remote contract         | `<Name>Service`   | `supernova.service.<name>` |
+| Owner of persisted data | `<Name>Data`      | `supernova.data.<name>`    |
+| Host-lifetime state     | `<Name>State`     | `supernova.state.<name>`   |
+| Native registry         | `<Name>Native`    | `supernova.native.<name>`  |
+| Other local object      | Name its role     | `supernova.<name>`         |
 
-- A remote contract lives in `@supernova/contracts` and is served in the feature's `facet.ts`. Renaming one is a version bump.
-- A `Data` or `State` object has empty params, so it lives as long as its host. A `Data` object's name is its data's owner in the store (`"<name>:<table>"`, and its documents): renaming it, or its tables and documents, orphans users' data unless a migration moves it. `tests/integration/hosts/persisted-names.test.ts` pins them. Durable's records in a session's store are owned by `supernova.data.conversations` (`DURABLE_OWNER`), which no object serves.
-- A facet is a constant named for its feature (`workspaceFacet`). Only the hosts' facets take arguments.
-
-## Errors
-
-Throw a declared contract error where the failure is detected, when a client needs to tell it apart (Stop before placement throws `SendCancelledError`); throw a plain `Error` otherwise. Don't classify causes later. Wire representation lives in [Contracts](contracts.md#errors).
-
-## State clients follow
-
-Anything clients follow over time is owned by a class inside its `Data` or `State` object, so it outlives every client. The exception is a provider login: `ProvidersService` opens `Logins` itself, so the login ends with the last screen that could answer it. The class sets the whole value on the `self.writable` its object passes in; the object exposes it with `self.derive`. Chord diffs each value against the last, so don't edit documents, queue writes, or add a parallel replication protocol.
-
-- A derive can't see a trimmed front: a trimmed buffer goes out whole. Keep values whose every change is large out of a derive, and keep high-volume state apart from summaries.
-- Replicated values are strict JSON, with no `undefined` fields.
-- Chord refuses a write once the object ended, so a class whose close still produces changes stops publishing first.
-
-### Terminals
-
-A terminal's output is bytes a slow client must be able to skip, so it bypasses Chord state: Chord carries identity and lifetime, and a socket per viewer (`/terminal`) carries the bytes.
-
-- The server keeps a headless screen that follows every byte. A viewer that attaches gets the current screen, then only later output; a viewer past its unacknowledged window gets a fresh snapshot instead of what it missed. The shell pauses while the screen is behind.
-- `TerminalService.channel()` gives a one-use, short-lived token. The held object's end closes every socket it admitted.
-- The server's screen alone answers the program's terminal queries, once, however many viewers there are. The browser's xterm swallows the queries it would otherwise answer.
+Keep persisted Chord names stable when renaming TypeScript symbols. Changing a data owner can orphan tables and documents. Follow [persistence changes](session-runtime.md#persistence-changes). Remote names follow [wire compatibility](contracts.md#compatibility).
 
 ## Serving a feature
 
-A feature's `facet.ts` serves its `Data` and `State` objects and its remote services. Remote members use `method` and `action` from `lib/chord/methods` and `forbidden` from `lib/chord/principals`, and stay thin: state that must survive belongs in a class, not a remote object or a closure. Keep method bodies direct, with no higher-order wrappers around a mutation.
+Ask what would still have to happen if a caller invoked the action without Chord. Those decisions belong on the native or in the cross-object operation. The facet decides who may invoke it, how to hold the reference and which representation may cross the [wire](contracts.md#remote-contracts). For example, the domain decides how settings merge. The facet exposes only the fields its caller may read.
 
-A session host acts as a `worker` principal naming its session and start generation; the server checks the generation before accepting its reports. Accepted creation, forks, and archives are server-owned: `SessionsService` calls `SessionOperations` without the caller's abort signal, so a browser's cancellation never reaches them.
+Use the shared Chord `method` and `action` helpers and reject unauthorized principals with `forbidden`. When the contract already expresses the native's action, forward it directly. Avoid another wrapper around each mutation.
 
-Built-in features ship and update with the app; nothing reloads or removes them while the server runs. Revisit when a built-in feature must switch on and off live; don't add plugin machinery in anticipation.
+Throw [declared errors](contracts.md#errors) where the failure is detected. Preserve their identity when forwarding. Translate only when crossing into a different failure domain.
+
+## State clients follow
+
+Choose who must keep the work alive when the last screen disappears. Accepted session work survives every viewer. An interactive login can end with the last screen able to answer it.
+
+- When the native owns a value, publish the whole value through `self.writable` and expose it with `self.derive`. When the engine already owns a live view, follow it directly. A second writable copy can fall behind and publish an older revision.
+- Let Chord compute deltas. Send strict JSON and omit undefined fields. Stop publishing before closing an object whose cleanup can still produce changes.
+- Keep high-volume content separate from summaries. Trimming a buffer from the front can send it whole again. When changing a stream, inspect the edits a subscriber receives. A correct final document can hide a full transcript sent on every partial.
+
+### Terminals
+
+Chord owns identity and lifetime. Output travels on a byte socket per viewer so slow clients can skip bytes. Each viewer redeems a one-use, short-lived token. Ending the held object closes every socket it admitted.
+
+The server's headless screen follows every byte. Pause the shell when the screen falls behind. Only that screen answers terminal queries, once across all viewers. Suppress the browser's xterm replies. Give new viewers the current screen followed by later output. Replace a slow viewer's backlog with a fresh snapshot once it exceeds the unacknowledged window.
 
 ## Pi's libraries
 
-`pi-durable` runs agents and supplies coding tools and image processing; `pi-ai` supplies providers, sign-in flows, request auth, and the built-in models. Each feature uses them directly for its own domain. What Supernova took from Pi's application layer is its own code, and each such file names the upstream file and commit. Values that hold Pi-only types keep the `Pi` prefix (`PiExtensions`).
+Use `pi-durable` for execution, coding tools, and image processing. Use `pi-ai` for models, providers, sign-in, and request authentication. Apply extension providers over built-ins and `models.json` last so the user has the final say.
 
-Pi extensions are the exception: `features/extensions/` loads, bridges, and updates them, and turns a provider in Pi's `registerProvider` format into a pi-ai provider so `providers` never sees Pi's format. Removing them is deleting that feature, `ExtensionsService` and its Settings group, every line marked "Pi extensions", and `Providers.registerProvider`.
-
-`Providers` builds providers in layers (pi-ai's built-ins, then extensions, then `models.json`), so the user's file has the last word.
+Only the extensions feature loads Pi's coding agent. Convert extension provider registrations there so the provider domain deals with pi-ai's format. Keep the `Pi` prefix on values holding Pi-only types. Supernova owns code ported from the application layer. Record its upstream file and commit or version for the [next upgrade](../../.agents/skills/upgrade-pi/SKILL.md).
 
 ## Sessions and chat
 
-A session is the container: its record (title, project, worktree, pin), lifecycle, and status, owned by `sessions` on the server host. The chat is the conversation inside it (send, compact, turn navigation, the `ChatDocument`), owned by `chat` on the session's host. What belongs to a session but not its chat (terminals, the worktree, the title) never goes through `chat`, and the chat's document is never called a session.
+The server manages a session as a project record with a lifecycle, title, worktree, pin, and status. The session host owns the conversation inside it. A rename belongs to the catalog even if the user initiates it from a chat screen.
 
-The chat's natives split by who writes:
-
-- `SessionFile` owns writes to the Durable harness. Each public method is one whole action (`send`, `compact`, `stop`, `navigate`, …).
-- `Transcript` reads what the timeline shows and writes nothing.
-- `Chat` is the user's commands: each is one `SessionFile` action plus what lies outside the file (the title, extensions, reports to the server).
-
-While a send or compaction waits for a live chat, Stop cancels only the client's wait. Once dispatched, keep the command's reply and send Stop to `SessionsService.abort`. The server cancels setup until it dispatches the first message, then forwards Stop to the running chat. A late Stop must not open a session host.
+Keep one writer for the Durable harness and turn records. The transcript reads. Chat coordinates an action with what happens outside storage, such as extension calls and reports to the server. See [session runtime](session-runtime.md) for admission, cancellation, and recovery.

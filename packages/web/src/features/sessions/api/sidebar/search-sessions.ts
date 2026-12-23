@@ -9,7 +9,7 @@ const SEARCH_PAGE_SIZE = 30;
 function searchSessionsQueryOptions(runtime: RuntimeClient, text: string, projectPaths: readonly string[]) {
   return infiniteQueryOptions({
     queryKey: sessionKeys.search(text, projectPaths),
-    queryFn: ({pageParam}) => runtime.sessions.search({text, projectPaths: [...projectPaths], limit: SEARCH_PAGE_SIZE, ...(pageParam ? {cursor: pageParam} : {})}, context),
+    queryFn: ({pageParam}) => runtime.catalog.search({text, projectPaths: [...projectPaths], limit: SEARCH_PAGE_SIZE, ...(pageParam ? {cursor: pageParam} : {})}, context),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     placeholderData: keepPreviousData,

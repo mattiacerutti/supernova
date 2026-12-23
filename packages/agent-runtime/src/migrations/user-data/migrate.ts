@@ -19,12 +19,12 @@ import {readOldSession} from "@supernova/agent-runtime/migrations/user-data/old-
 import type {Rewritten, VersionOneState} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
 import {rewrittenCounts, verifyTurnEntries, versionOneState, writeTurnEntries} from "@supernova/agent-runtime/migrations/user-data/turn-entries";
 import {ProvidersData} from "@supernova/agent-runtime/features/providers/contract";
-import {SessionsData} from "@supernova/agent-runtime/features/sessions/contract";
-import type {SessionRow} from "@supernova/agent-runtime/features/sessions/lib/catalog";
-import {SessionRows} from "@supernova/agent-runtime/features/sessions/lib/catalog";
+import {CatalogData} from "@supernova/agent-runtime/features/catalog/contract";
+import type {SessionRow} from "@supernova/agent-runtime/features/catalog/persistence/sessions";
+import {SessionRows} from "@supernova/agent-runtime/features/catalog/persistence/sessions";
 import {durableStorage, openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {resolveProjectPath} from "@supernova/agent-runtime/lib/project-path";
-import {CredentialRows, isCredential} from "@supernova/agent-runtime/features/providers/lib/storage";
+import {CredentialRows, isCredential} from "@supernova/agent-runtime/features/providers/persistence/credentials";
 
 export const OLD_FOLDER = join("userdata", "agent");
 const OLD_SESSION_FILE = "session.sqlite";
@@ -281,7 +281,7 @@ export async function migrateUserData(input: {readonly root: string; readonly se
         copySqlite(catalogPath, join(work, ".catalog", "catalog.sqlite"));
         const rows = readOldCatalog(join(work, ".catalog", "catalog.sqlite"));
         rmSync(join(work, ".catalog"), {recursive: true, force: true});
-        const moved = await moveRows(store, SessionsData.name, SessionRows, rows, (row) => row.id);
+        const moved = await moveRows(store, CatalogData.name, SessionRows, rows, (row) => row.id);
         catalog = moved === "done" ? {kind: "done"} : {kind: "migrated", count: rows.length};
       }
       const authPath = join(oldRoot, "auth.json");

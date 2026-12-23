@@ -1,4 +1,4 @@
-import type {SessionStatusEntry} from "@supernova/contracts/services/sessions/services";
+import type {SessionStatusEntry} from "@supernova/contracts/services/catalog/services";
 import {sessionToastManager} from "@/lib/toast";
 
 const openListeners = new Set<(sessionId: string) => void>();

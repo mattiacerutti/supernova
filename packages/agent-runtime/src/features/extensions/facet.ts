@@ -15,18 +15,13 @@ export const extensionsFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrinc
     const hosts = nativeOf(self, SessionHostsNative);
 
     const extensions = self.open(
-      async () => new Extensions({piExtensions: piExtensions()}),
+      async () => new Extensions({piExtensions: piExtensions(), hosts: hosts()}),
       () => undefined
     );
 
     return {
       update: async () => {
-        try {
-          await extensions.value.update();
-        } finally {
-          // Even a partial failure may have replaced packages on disk.
-          await hosts().reload();
-        }
+        await extensions.value.update();
         return null;
       },
     };

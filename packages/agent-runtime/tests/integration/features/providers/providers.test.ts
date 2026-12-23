@@ -117,7 +117,7 @@ describe("provider authentication over the wire", () => {
         if (!prompt) throw new Error("The login has no open question.");
         return prompt;
       });
-    const providers = () => held.providers.value;
+    const providers = () => held.available.value;
     const provider = (id: string) => providers().find((entry) => entry.id === id);
     const service = {
       start: (payload: Parameters<typeof held.start>[0]) => held.start(payload, context),

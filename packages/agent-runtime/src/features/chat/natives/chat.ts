@@ -5,17 +5,18 @@ import type {Models} from "@earendil-works/pi-ai";
 import type {LiveState} from "@earendil-works/pi-durable";
 import type {
   CompactSessionPayload,
-  ForkSeed,
+  ForkHistory,
   LoadHistoryPayload,
   LoadHistoryResult,
   RevertToMessagePayload,
   SendMessagePayload,
 } from "@supernova/contracts/services/chat/procedures";
-import type {SessionActivity, SessionReport} from "@supernova/contracts/services/sessions/procedures";
-import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
+import type {SessionActivity, SessionReport} from "@supernova/contracts/services/catalog/procedures";
+import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
+import {type Resources} from "@supernova/agent-runtime/features/workspace/contract";
 import type {ChatRuntime} from "@supernova/agent-runtime/features/chat/contract";
 import type {SettingsFiles} from "@supernova/agent-runtime/features/settings/contract";
-import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import type {SessionRecord} from "@supernova/agent-runtime/features/catalog/contract";
 import {generateSessionTitle} from "@supernova/agent-runtime/features/chat/lib/session-title";
 import {SessionBusy} from "@supernova/agent-runtime/features/chat/lib/active-work";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
@@ -25,6 +26,7 @@ import {isTurnStart} from "@supernova/agent-runtime/features/chat/lib/transcript
 import {errorMessage} from "@supernova/agent-runtime/lib/errors";
 
 export interface ChatDeps extends ChatRuntime {
+  readonly resources: Resources;
   readonly models: Models;
   readonly settings: SettingsFiles;
   /** Pi extensions and packages, until Chord plugins replace them. */
@@ -107,7 +109,7 @@ export class Chat {
   }
 
   // Pi extensions: an update replaces this session's with the new ones; running work keeps the old code.
-  public async reload(): Promise<void> {
+  public async reloadExtensions(): Promise<void> {
     await this.piExtensions.stop("reload");
     const piExtensions = await Chat.loadPiExtensions(this.deps, this.ports);
     this.file.replaceExtensions([...this.deps.extensions, ...piExtensions.extensions]);
@@ -138,12 +140,12 @@ export class Chat {
     return this.file.stop(context);
   }
 
-  public forkSeed(turnId: string, context: Context): Promise<ForkSeed> {
-    return this.file.forkSeed(turnId, context);
+  public historyUntil(turnId: string, context: Context): Promise<ForkHistory> {
+    return this.file.historyUntil(turnId, context);
   }
 
-  public seed(seed: ForkSeed, context: Context): Promise<void> {
-    return this.file.seed(seed, context);
+  public importHistory(seed: ForkHistory, context: Context): Promise<void> {
+    return this.file.importHistory(seed, context);
   }
 
   public sendMessage(input: SendMessagePayload, context: Context): Promise<void> {

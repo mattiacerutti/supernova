@@ -125,7 +125,7 @@ export class Terminals {
   }
 
   /** `owner` is the `hold` whose `release` ends the viewers this token admits. */
-  public grant(id: string, owner: object): string {
+  private grant(id: string, owner: object): string {
     const entry = this.entry(id);
     const now = Date.now();
     for (const [token, grant] of this.grants) if (grant.expires < now) this.grants.delete(token);
@@ -172,11 +172,15 @@ export class Terminals {
     });
   }
 
-  public hold(owner: object): void {
+  /** A shared Chord hold owns all sockets opened with its grants. */
+  public hold(id: string) {
+    this.entry(id);
+    const owner = {};
     this.owned.set(owner, new Set());
+    return {grant: () => this.grant(id, owner), release: () => this.release(owner)};
   }
 
-  public release(owner: object): void {
+  private release(owner: object): void {
     const viewers = this.owned.get(owner);
     this.owned.delete(owner);
     for (const [token, grant] of this.grants) if (grant.owner === owner) this.grants.delete(token);

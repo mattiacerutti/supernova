@@ -6,8 +6,6 @@ import {promisify} from "node:util";
 import {afterAll, beforeAll, describe, expect, it} from "vitest";
 import {Workspace} from "@supernova/agent-runtime/features/workspace/natives/workspace";
 
-const workspace = new Workspace();
-
 const exec = promisify(execFile);
 
 let repo: string;
@@ -71,8 +69,8 @@ afterAll(async () => {
 
 describe("workspace git operations", () => {
   it("discovers the root repository and its immediate children only", async () => {
-    await expect(workspace.listRepositories({projectPath: repo})).resolves.toEqual({repositories: [".", "nested"]});
-    await expect(workspace.listRepositories({projectPath: plainFolder})).resolves.toEqual({repositories: []});
+    await expect(new Workspace(repo).listRepositories()).resolves.toEqual({repositories: [".", "nested"]});
+    await expect(new Workspace(plainFolder).listRepositories()).resolves.toEqual({repositories: []});
   });
 
   it.each([
@@ -83,25 +81,25 @@ describe("workspace git operations", () => {
     // A symlinked child is never discovered, so following one would read a repository outside the project.
     {name: "refuses a symlinked repository root", root: "linked"},
   ])("$name", async ({root}) => {
-    await expect(workspace.getChanges({projectPath: repo, repositoryRoot: root})).rejects.toThrow("Unknown repository.");
+    await expect(new Workspace(repo).getChanges({repositoryRoot: root})).rejects.toThrow("Unknown repository.");
   });
 
   it("does not read files outside the repository through a relative path", async () => {
-    await expect(workspace.getDiffContents({path: "../../../../etc/hosts", projectPath: repo, repositoryRoot: "."})).resolves.toEqual({newContents: "", oldContents: ""});
+    await expect(new Workspace(repo).getDiffContents({path: "../../../../etc/hosts", repositoryRoot: "."})).resolves.toEqual({newContents: "", oldContents: ""});
   });
 
   it("reports a plain folder as not a repository", async () => {
-    await expect(workspace.listFiles({projectPath: plainFolder})).rejects.toMatchObject({code: "WorkspaceNotARepositoryError"});
+    await expect(new Workspace(plainFolder).listFiles()).rejects.toMatchObject({code: "WorkspaceNotARepositoryError"});
   });
 
   it("lists the files of every discovered repository, without ignored ones or deeper repositories", async () => {
-    const result = await workspace.listFiles({projectPath: repo});
+    const result = await new Workspace(repo).listFiles();
     // Git tracks a symlink as a file, so it is listed; opening it is refused separately.
     expect([...result.files].toSorted()).toEqual([".gitignore", "binary.bin", "linked", "nested/n.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/new.ts"]);
   });
 
   it("reports uncommitted changes with status and line counts", async () => {
-    const result = await workspace.getChanges({projectPath: repo, repositoryRoot: "."});
+    const result = await new Workspace(repo).getChanges({repositoryRoot: "."});
     const byPath = new Map(result.uncommitted.map((entry) => [entry.path, entry]));
     expect(byPath.has("nested/")).toBe(false);
     expect([...byPath.keys()].some((path) => path.startsWith("nested/"))).toBe(false);
@@ -112,10 +110,10 @@ describe("workspace git operations", () => {
   });
 
   it("scopes changes to the selected nested repository", async () => {
-    await expect(workspace.getChanges({projectPath: repo, repositoryRoot: "nested"})).resolves.toEqual({
+    await expect(new Workspace(repo).getChanges({repositoryRoot: "nested"})).resolves.toEqual({
       uncommitted: [{additions: 1, deletions: 0, path: "n.ts", status: "modified"}],
     });
-    await expect(workspace.getDiffContents({path: "n.ts", projectPath: repo, repositoryRoot: "nested"})).resolves.toEqual({newContents: "n\nm\n", oldContents: "n\n"});
+    await expect(new Workspace(repo).getDiffContents({path: "n.ts", repositoryRoot: "nested"})).resolves.toEqual({newContents: "n\nm\n", oldContents: "n\n"});
   });
 
   it.each([
@@ -123,7 +121,7 @@ describe("workspace git operations", () => {
     {expected: {newContents: "x\ny\n", oldContents: ""}, name: "returns an empty old side for an untracked file", path: "src/new.ts"},
     {expected: {newContents: "", oldContents: "hi\n"}, name: "returns an empty new side for a deleted file", path: "README.md"},
   ])("$name", async ({expected, path}) => {
-    await expect(workspace.getDiffContents({path, projectPath: repo, repositoryRoot: "."})).resolves.toEqual(expected);
+    await expect(new Workspace(repo).getDiffContents({path, repositoryRoot: "."})).resolves.toEqual(expected);
   });
 
   it.each([
@@ -133,7 +131,7 @@ describe("workspace git operations", () => {
     {expected: {tag: "WorkspaceFileNotFoundError"}, name: "refuses missing files", path: "src/missing.ts"},
     {expected: {tag: "WorkspaceFileNotFoundError"}, name: "refuses files reached through a symlink out of the project", path: "linked/HEAD"},
   ])("$name", async ({expected, path}) => {
-    const result = workspace.readFile({path, projectPath: repo});
+    const result = new Workspace(repo).readFile({path});
     if ("content" in expected) await expect(result).resolves.toEqual(expected);
     else await expect(result).rejects.toMatchObject({code: expected.tag});
   });

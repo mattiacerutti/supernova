@@ -11,6 +11,6 @@ export function useForkSession() {
   const services = useRuntime();
 
   return useMutation({
-    mutationFn: (input: ForkSessionInput) => services.sessions.fork(input, context),
+    mutationFn: (input: ForkSessionInput) => services.catalog.fork(input, context),
   });
 }

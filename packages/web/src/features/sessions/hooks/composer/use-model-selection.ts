@@ -1,5 +1,5 @@
-import type {ModelDetails, ModelReference} from "@supernova/contracts/services/sessions/schemas";
-import type {ModelDefaults} from "@supernova/contracts/services/configuration/schemas";
+import type {ModelDetails, ModelReference} from "@supernova/contracts/services/providers/schemas";
+import type {ModelDefaults} from "@supernova/contracts/services/settings/schemas";
 import {useMemo} from "react";
 import {resolveComposerModelSelection} from "@/features/sessions/lib/composer/models/model-defaults";
 import {useSessionModels} from "@/features/sessions/api/composer/list-session-models";

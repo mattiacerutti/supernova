@@ -13,7 +13,11 @@ const failureMessage = (error: unknown): string => (error instanceof Error ? err
 const loginMethods = (provider: Provider): ProviderLoginAuthType[] => provider.authTypes.filter((type): type is ProviderLoginAuthType => type !== "external");
 
 export default function ProvidersSection() {
-  const {answer, cancel, dismiss, login, logout, providers, start} = useProviders();
+  const {
+    login: {answer, cancel, dismiss, state: login, start},
+    logout,
+    available: providers,
+  } = useProviders();
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Provider | undefined>();
   const [open, setOpen] = useState(false);

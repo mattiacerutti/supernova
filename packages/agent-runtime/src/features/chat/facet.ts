@@ -3,13 +3,14 @@ import type {Context} from "@earendil-works/chord/context";
 import {allow, constant, defineFacet, deny} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import {SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
+import {WorkspaceResourcesNative} from "@supernova/agent-runtime/features/workspace/contract";
 import {chatDocument, contextKey} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {ChatNative, ChatRuntimeNative, ChatState, SessionStoreNative} from "@supernova/agent-runtime/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/agent-runtime/features/extensions/contract";
 import {ProvidersNative} from "@supernova/agent-runtime/features/providers/contract";
-import {SessionInfo} from "@supernova/agent-runtime/features/sessions/contract";
+import {SessionInfo} from "@supernova/agent-runtime/features/catalog/contract";
 import {SettingsNative} from "@supernova/agent-runtime/features/settings/contract";
 import {Chat} from "@supernova/agent-runtime/features/chat/natives/chat";
 import type {Transcript, TranscriptFrame} from "@supernova/agent-runtime/features/chat/natives/transcript";
@@ -31,17 +32,18 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
 
   host.serve(ChatState, (_params, self) => {
     const info = self.get(SessionInfo, {});
+    const resources = nativeOf(self, WorkspaceResourcesNative);
     const runtime = nativeOf(self, ChatRuntimeNative);
     const providers = nativeOf(self, ProvidersNative);
     const settings = nativeOf(self, SettingsNative);
     const piExtensions = nativeOf(self, PiExtensionsNative);
     const store = nativeOf(self, SessionStoreNative);
-    const status = self.get(SessionStatusService, {});
+    const status = self.get(SessionReportsService, {});
 
     const chat = self.open(
       (context) =>
         Chat.open(
-          {...runtime(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
+          {...runtime(), resources: resources(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
           {
             // Async: a reference the host's close ended rejects instead of throwing.
             report: async (report) => {
@@ -95,9 +97,9 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
         undo: action((ctx) => chat().undo(ctx)),
         redo: action((ctx) => chat().redo(ctx)),
         revertToMessage: method((input, ctx) => chat().revertToMessage(input, ctx)),
-        forkSeed: method(({turnId}, ctx) => chat().forkSeed(turnId, ctx)),
-        seed: method((seed, ctx) => chat().seed(seed, ctx)),
-        reload: action(() => chat().reload()),
+        historyUntil: method(({turnId}, ctx) => chat().historyUntil(turnId, ctx)),
+        importHistory: method((seed, ctx) => chat().importHistory(seed, ctx)),
+        reloadExtensions: action(() => chat().reloadExtensions()),
       };
     },
     {

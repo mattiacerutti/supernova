@@ -1,27 +1,26 @@
 import type {Reference, Watchable} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
-import {FoldersService} from "@supernova/contracts/services/folders/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import type {ChatOwner} from "@supernova/contracts/services/chat/services";
-import type {Granted} from "@supernova/contracts/lib/ticks";
+
 import {expectGranted} from "@supernova/agent-runtime/lib/chord/principals";
-import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {CatalogService, SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
-import type {SessionsView} from "@supernova/contracts/services/sessions/services";
+import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
-import {TerminalService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents, waitUntil} from "@tests/support/test-runtime";
 import {shellCommand, testShell, TestViewer} from "@tests/support/terminal";
 
 const firstMessage = {contentParts: [{text: "Hi", type: "text" as const}], modelReference: selectedModelReference};
 
-type Owned = typeof SessionsService | typeof ChatService | typeof SessionStatusService | typeof WorkspaceService | typeof TerminalService | typeof FoldersService;
+type Owned = typeof CatalogService | typeof ChatService | typeof WorkspaceService | typeof TerminalService | typeof WorkspaceFilesService | typeof WorkspaceGitService;
 /** The owner's tick of a contract that has ticks; a plain contract's reference as it is. */
-type Owner<C extends Owned> = C extends typeof ChatService ? ChatOwner : C extends typeof SessionStatusService ? Granted<typeof SessionStatusService, "owner"> : Reference<C>;
+type Owner<C extends Owned> = C extends typeof ChatService ? ChatOwner : Reference<C>;
 
 function ownerOf<C extends Owned>(Type: C, ref: Reference<C>): Owner<C> {
-  if (Type === (ChatService as Owned) || Type === (SessionStatusService as Owned)) return expectGranted(ref as never, "owner" as never) as unknown as Owner<C>;
+  if (Type === (ChatService as Owned)) return expectGranted(ref as never, "owner" as never) as unknown as Owner<C>;
   return ref as Owner<C>;
 }
 
@@ -52,8 +51,8 @@ describe("the server host over the wire", () => {
       cleanups.push(async () => ref.release());
       return ownerOf(Type, ref);
     };
-    const tab = (host = owner, clientId: string = crypto.randomUUID()) => get(SessionsService, {clientId}, host);
-    type Viewed = {readonly view: {readonly value: SessionsView}};
+    const tab = (host = owner, clientId: string = crypto.randomUUID()) => get(CatalogService, {clientId}, host);
+    type Viewed = {readonly view: {readonly value: CatalogView}};
     const shown = async (viewed: Viewed, projectPath: string) => {
       await waitUntil(() => expect(viewed.view.value.projects[projectPath]?.loading).toBe(false));
       return viewed.view.value.projects[projectPath]!;
@@ -158,7 +157,7 @@ describe("the server host over the wire", () => {
     const {info} = await pi.createSession();
     await pi.appendConversation(info.id);
     const chat = await get(ChatService, {sessionId: info.id});
-    expect(await sessions.openSession({sessionId: info.id}, context)).toBeNull();
+    expect(await sessions.select({sessionId: info.id}, context)).toBeNull();
     await waitUntil(() => expect(sessions.view.value.open).toMatchObject({id: info.id, title: "Generated title", pinned: false}));
     const conversation = await chat.document.watch(context);
     const published: unknown[] = [];
@@ -177,7 +176,7 @@ describe("the server host over the wire", () => {
     // Archived, the record is gone for the page too; closing clears the slot.
     expect(await sessions.archive({projectPath: pi.defaultProjectRoot, sessionId: info.id}, context)).toBeDefined();
     await waitUntil(() => expect(sessions.view.value.open).toBeNull());
-    expect(await sessions.closeSession(context)).toBeNull();
+    expect(await sessions.select({sessionId: null}, context)).toBeNull();
   });
 
   it("serves a session again after every client released it, from its current document, and its work runs on", async () => {
@@ -285,7 +284,7 @@ describe("the server host over the wire", () => {
   it("reports live status: running while a turn runs, idle and gone from status when it ends", async () => {
     const {get, pi} = await connect();
     const {info} = await pi.createSession();
-    const status = await get(SessionStatusService, {});
+    const status = await get(CatalogService, {clientId: "watch"});
     const seen = await record(status.statuses);
     cleanups.push(seen.stop);
     pi.faux.setResponses([fauxAssistantMessage("Done.")]);
@@ -300,28 +299,23 @@ describe("the server host over the wire", () => {
   it("refuses browsers the workers' and the server's ticks, and workers anything of another session", async () => {
     const {owner, pi, server, sessions} = await connect();
     await sessions.create({id: "mine", projectPath: pi.defaultProjectRoot}, context);
-    // A browser is granted the owner tick only: the reporting method is not there, and a forged call is refused.
-    const status = await owner.get(SessionStatusService, {}, context);
-    expect([...status.granted]).toEqual(expect.arrayContaining(["owner", "statuses"]));
-    expect(status.granted.has("report")).toBe(false);
-    expect(status.report).toBeUndefined();
-    status.release();
+    await expect(owner.get(SessionReportsService, {}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     // A browser's chat is the owner's, never the server's: the workflows' methods are not reachable from it.
     const chat = await owner.get(ChatService, {sessionId: "mine"}, context);
     expect(chat.granted.has("owner")).toBe(true);
     expect(chat.granted.has("server")).toBe(false);
     expect(chat.abort).toBeUndefined();
-    expect(chat.forkSeed).toBeUndefined();
-    expect(chat.seed).toBeUndefined();
+    expect(chat.historyUntil).toBeUndefined();
+    expect(chat.importHistory).toBeUndefined();
     chat.release();
 
     // A session host acts as its worker principal: it reports for its own session, and gets no tab's view.
     const {host} = await server.connectClient({kind: "worker", sessionId: "mine", generation: 0});
-    const worker = await host.get(SessionStatusService, {}, context);
+    const worker = await host.get(SessionReportsService, {}, context);
     expect(worker.granted.has("worker")).toBe(true);
-    expect(worker.statuses).toBeUndefined();
+    expect(worker.granted.has("report")).toBe(true);
     worker.release();
-    await expect(host.get(SessionsService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
+    await expect(host.get(CatalogService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(ChatService, {sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
   });
 
@@ -331,9 +325,9 @@ describe("the server host over the wire", () => {
     await pi.sessions.get({sessionId: info.id});
     // A host of this session whose generation is not the running one's, as one replaced since would be.
     const stale = await server.connectClient({kind: "worker", sessionId: info.id, generation: 0});
-    const reporter = expectGranted(await stale.host.get(SessionStatusService, {}, context), "worker");
+    const reporter = expectGranted(await stale.host.get(SessionReportsService, {}, context), "worker");
 
-    const status = await get(SessionStatusService, {});
+    const status = await get(CatalogService, {clientId: "watch"});
     // Chord delivers what a call changed before its answer, so the report's answer means it changed nothing.
     await reporter.report({kind: "activity", activity: "running"}, context);
 
@@ -359,16 +353,17 @@ describe("the server host over the wire", () => {
 
   it("serves the non-session services: calls return results or tagged errors", async () => {
     const {get, pi} = await connect();
-    const folders = await get(FoldersService, {});
     const workspace = await get(WorkspaceService, {});
+    const files = await get(WorkspaceFilesService, {path: pi.defaultProjectRoot});
+    const git = await get(WorkspaceGitService, {path: pi.defaultProjectRoot});
 
-    const created = await folders.create({path: `${pi.defaultProjectRoot}/made-over-the-wire`}, context);
+    const created = await workspace.createDirectory({path: `${pi.defaultProjectRoot}/made-over-the-wire`}, context);
     expect(created).toEqual({path: `${pi.defaultProjectRoot}/made-over-the-wire`});
     // The default project is a plain folder, not a Git repository.
-    await expect(workspace.listBranches({projectPath: pi.defaultProjectRoot}, context)).rejects.toMatchObject({code: "WorkspaceNotARepositoryError"});
+    await expect(git.branches(context)).rejects.toMatchObject({code: "WorkspaceNotARepositoryError"});
     // A member of an error union (`WorkspaceFileError`) keeps its own tag.
-    await expect(workspace.readFile({path: "../outside", projectPath: pi.defaultProjectRoot}, context)).rejects.toMatchObject({code: "WorkspaceFileNotFoundError"});
-    await expect(workspace.readFile({path: 1} as never, context)).rejects.toMatchObject({code: "invalid", reason: "args"});
+    await expect(files.read({path: "../outside"}, context)).rejects.toMatchObject({code: "WorkspaceFileNotFoundError"});
+    await expect(files.read({path: 1} as never, context)).rejects.toMatchObject({code: "invalid", reason: "args"});
   });
 
   describe("terminals", () => {

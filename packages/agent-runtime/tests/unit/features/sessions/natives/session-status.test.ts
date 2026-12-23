@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
-import type {SessionStatuses} from "@supernova/contracts/services/sessions/services";
-import {SessionStatus} from "@supernova/agent-runtime/features/sessions/natives/session-status";
+import type {SessionStatuses} from "@supernova/contracts/services/catalog/services";
+import {SessionStatus} from "@supernova/agent-runtime/features/catalog/natives/session-status";
 
 /** A status and every change its listeners heard, as `[sessionId, activity or "gone"]`. */
 function observed() {

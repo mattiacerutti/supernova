@@ -1,5 +1,5 @@
-import type {ModelDefaults} from "@supernova/contracts/services/configuration/schemas";
-import type {ModelDetails, ModelReference} from "@supernova/contracts/services/sessions/schemas";
+import type {ModelDefaults} from "@supernova/contracts/services/settings/schemas";
+import type {ModelDetails, ModelReference} from "@supernova/contracts/services/providers/schemas";
 import {createModelReference, modelKey, resolveThinkingLevel} from "@/features/sessions/lib/composer/models/model-reference";
 
 interface ResolveComposerModelSelectionOptions {

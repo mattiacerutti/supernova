@@ -1,8 +1,8 @@
-import type {SessionNotice} from "@supernova/contracts/services/sessions/procedures";
+import type {SessionNotice} from "@supernova/contracts/services/catalog/procedures";
 import type {Providers} from "@supernova/agent-runtime/features/providers/contract";
-import {bridgeExtensions} from "@supernova/agent-runtime/features/extensions/lib/bridge";
-import type {ExtensionsSetup} from "@supernova/agent-runtime/features/extensions/lib/load";
-import {loadPiExtensions, updatePiPackages} from "@supernova/agent-runtime/features/extensions/lib/load";
+import {bridgeExtensions} from "@supernova/agent-runtime/features/extensions/lib/bridge/extensions";
+import type {ExtensionsSetup} from "@supernova/agent-runtime/features/extensions/lib/loading/packages";
+import {loadPiExtensions, updatePiPackages} from "@supernova/agent-runtime/features/extensions/lib/loading/packages";
 import type {SessionExtension} from "@supernova/agent-runtime/features/chat/contract";
 
 export type ExtensionNotice = Pick<SessionNotice, "message" | "extensionPath" | "extensionName">;

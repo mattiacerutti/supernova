@@ -6,7 +6,7 @@ import type {UserInput} from "@earendil-works/pi-durable";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import type {SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {UserEntryData, UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {Resources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
+import type {Resources} from "@supernova/agent-runtime/features/workspace/contract";
 import {agentFor, selectedModel} from "@supernova/agent-runtime/features/chat/lib/model-selection";
 import {prepareImages} from "@supernova/agent-runtime/features/chat/lib/user-message/images";
 import {messageText} from "@supernova/agent-runtime/features/chat/lib/user-message/text";

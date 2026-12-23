@@ -1,8 +1,8 @@
 import type {Context} from "@earendil-works/chord/context";
 import type {Conversation, ConversationId, ConversationView, EntryId, EntryRecord, Harness, ScanOrder, Tx} from "@earendil-works/pi-durable";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
-import type {SessionState} from "@supernova/agent-runtime/features/chat/lib/storage/state";
-import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import type {SessionState} from "@supernova/agent-runtime/features/chat/persistence/state";
+import {SessionStateDoc} from "@supernova/agent-runtime/features/chat/persistence/state";
 
 const UNOBSERVED = {advance: () => undefined, end: () => undefined};
 

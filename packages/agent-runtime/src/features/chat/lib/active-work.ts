@@ -1,7 +1,7 @@
 import type {Tx} from "@earendil-works/pi-durable";
 import {LiveDoc} from "@earendil-works/pi-durable";
-import {sessionActivityOf} from "@supernova/contracts/services/sessions/procedures";
-import {type SessionState, SessionStateDoc} from "@supernova/agent-runtime/features/chat/lib/storage/state";
+import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
+import {type SessionState, SessionStateDoc} from "@supernova/agent-runtime/features/chat/persistence/state";
 
 export class SessionBusy extends Error {
   public constructor() {

@@ -6,12 +6,12 @@ import {fauxAssistantMessage, fauxProvider, fauxToolCall, InMemoryCredentialStor
 import {afterEach, describe, expect, it} from "vitest";
 import type {SessionFileSetup} from "@supernova/agent-runtime/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/agent-runtime/features/chat/natives/session-file";
-import {createResources} from "@supernova/agent-runtime/features/chat/lib/prompt/resources";
+import {createResources} from "@supernova/agent-runtime/features/workspace/lib/prompt/resources";
 import {chatDocument} from "@supernova/agent-runtime/features/chat/lib/transcript/document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
 import {openHostStore} from "@supernova/agent-runtime/lib/chord/store";
 import {Providers} from "@supernova/agent-runtime/features/providers/natives/providers";
-import {Settings} from "@supernova/agent-runtime/features/settings/lib/schema";
+import {Settings} from "@supernova/agent-runtime/features/settings/lib/values";
 
 const ctx = BACKGROUND_CONTEXT;
 import type {EntryRecord} from "@earendil-works/pi-durable";
@@ -171,7 +171,7 @@ describe("a session file", () => {
           {id: id + 1, conversationId: 1, kind: "pi.assistant", model: [fauxAssistantMessage(`Answer ${turn}`)]} as unknown as EntryRecord
         );
       }
-      await file.seed({entries}, ctx);
+      await file.importHistory({entries}, ctx);
 
       const userCount = (entries: readonly EntryRecord[]) => entries.filter((entry) => entry.kind === USER_ENTRY_KIND).length;
       // Each page of new turns attaches the view again, from the newest page and the turn before it.

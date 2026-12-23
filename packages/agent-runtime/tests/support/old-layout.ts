@@ -1,7 +1,7 @@
 import {mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
-import type {SessionRecord} from "@supernova/agent-runtime/features/sessions/contract";
+import type {SessionRecord} from "@supernova/agent-runtime/features/catalog/contract";
 import {OLD_FOLDER} from "@supernova/agent-runtime/migrations/user-data/migrate";
 
 /** Version 2, the old catalog's last. */
