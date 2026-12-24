@@ -5,34 +5,31 @@
 <h1 align="center">Supernova</h1>
 
 <p align="center">
-  <a href="https://github.com/mattiacerutti/supernova/actions/workflows/ci.yml"><img src="https://github.com/mattiacerutti/supernova/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/mattiacerutti/supernova/stargazers"><img src="https://img.shields.io/github/stars/mattiacerutti/supernova?style=flat&logo=github" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  A fast, minimal desktop app for coding agents.<br />
+  Built on <a href="https://github.com/earendil-works/pi/tree/main/packages/durable">Pi Durable</a>, with obsessive attention to detail.
 </p>
 
 <p align="center">
-  The fast, opinionated development environment built on <a href="https://github.com/earendil-works/pi">Pi</a>.
+  <a href="https://github.com/mattiacerutti/supernova/releases/latest"><strong>Download for macOS, Windows or Linux</strong></a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
   <img src="docs/assets/supernova-desktop.png" alt="Supernova desktop workspace" width="100%" />
 </p>
 
-Supernova is built for developers who want to move quickly without giving up control.
-
-- **Performance first** — A virtualized timeline and streaming UI stay responsive, even in long sessions.
-- **Sleek by design** — A calm, focused interface without the feature sprawl of a general-purpose agent environment.
-- **Built on Pi** — Pi's libraries run the agent: its engine, tools, providers, and models.
-- **Conversation navigation** — Undo and redo turns or return to an earlier message.
-- **Remote-first** — Supernova is designed to run agents where the code lives and control them from anywhere. Remote access is coming soon.
-
 ## Install
 
-Download the latest desktop app for macOS, Linux, or Windows from [GitHub Releases](https://github.com/mattiacerutti/supernova/releases/latest).
+[Download Supernova](https://github.com/mattiacerutti/supernova/releases/latest) for macOS, Windows or Linux.
 
-### From source
+Open **Settings → Providers** to connect Anthropic, OpenAI, Google or OpenRouter. You can also [use a local model](docs/models.md). Choose a model and thinking level in the composer.
 
-Requires [Bun](https://bun.sh) 1.4.4 and Git.
+Supernova picks up your project’s `AGENTS.md` and `.agents/skills/` automatically. See [Configuration](docs/configuration.md) for lookup paths and [Settings](docs/settings.md) for defaults.
+
+## Development
+
+To run Supernova from source, install [Bun](https://bun.sh) 1.4.4, Node.js 24 and Git.
 
 ```bash
 git clone https://github.com/mattiacerutti/supernova.git
@@ -41,11 +38,7 @@ bun install
 bun run dev:desktop
 ```
 
-## Configuration
-
-See the [configuration guide](docs/configuration.md) for where Supernova keeps its data, the settings, models, instructions and skills it reads, and what it does not support.
-
-## Development
+The full test suite also needs [fd](https://github.com/sharkdp/fd) on your `PATH`.
 
 ```bash
 bun run build
@@ -55,15 +48,7 @@ bun run test
 bun run test:e2e
 ```
 
-Supernova is a Bun/Turborepo workspace:
-
-- `apps/server` — CLI, server, Pi runtime composition, and host capabilities
-- `apps/desktop` — Electron shell
-- `packages/web` — React browser client
-- `packages/agent-runtime` — Pi integration and runtime services
-- `packages/contracts` — shared RPC contracts
-
-For architecture and development guidance, see [AGENTS.md](AGENTS.md) and [`docs/internal/`](docs/internal). User guides live in [`docs/`](docs/README.md).
+For a tour of the codebase, start with [Architecture](docs/internal/architecture.md). See [AGENTS.md](AGENTS.md) for engineering conventions and [the internal guides](docs/internal) for details.
 
 ## License
 

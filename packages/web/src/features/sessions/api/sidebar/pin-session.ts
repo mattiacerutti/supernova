@@ -14,7 +14,7 @@ export function usePinSession() {
   const runtime = useRuntime();
 
   return useMutation({
-    mutationFn: (input: PinSessionInput) => runtime.sessions.pin(input, context),
+    mutationFn: (input: PinSessionInput) => runtime.catalog.pin(input, context),
     onMutate: (input) => patchOptimism(input.sessionId, {pinned: input.pinned}),
     onSettled: (_result, _error, input) => patchOptimism(input.sessionId, {pinned: undefined}),
   });

@@ -1,6 +1,6 @@
 import type {IncomingMessage} from "node:http";
 import type {Duplex} from "node:stream";
-import type {TerminalSocket, TerminalSockets} from "@supernova/agent-runtime";
+import type {TerminalSocket, TerminalSockets} from "@supernova/engine";
 import type {WebSocket} from "ws";
 import {WebSocketServer} from "ws";
 import {refuse} from "@/socket";

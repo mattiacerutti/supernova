@@ -1,6 +1,6 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import type {SessionStatusEntry} from "@supernova/contracts/services/sessions/services";
+import type {SessionStatusEntry} from "@supernova/contracts/services/catalog/services";
 import {historyOf} from "@/features/sessions/api/chat-history";
 import {NoticeToasts} from "@/features/sessions/lib/session-notices";
 import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
@@ -15,19 +15,19 @@ const openSessions = new WeakMap<RuntimeClient, string>();
 
 function openRecord(runtime: RuntimeClient, sessionId: string): () => void {
   openSessions.set(runtime, sessionId);
-  void runtime.sessions.openSession({sessionId}, context).catch(() => undefined);
+  void runtime.catalog.select({sessionId}, context).catch(() => undefined);
   return () => {
     // The next page mounts before this one unmounts.
     if (openSessions.get(runtime) !== sessionId) return;
     openSessions.delete(runtime);
-    void runtime.sessions.closeSession(context).catch(() => undefined);
+    void runtime.catalog.select({sessionId: null}, context).catch(() => undefined);
   };
 }
 
 export function syncSessions(runtime: RuntimeClient, onRunEnded: () => void): () => void {
   const notices = new NoticeToasts();
   let previous: Readonly<Record<string, SessionStatusEntry>> = {};
-  return follow(runtime.status.statuses, ({sessions}) => {
+  return follow(runtime.catalog.statuses, ({sessions}) => {
     notices.show(sessions);
     if (Object.entries(previous).some(([sessionId, entry]) => entry.activity !== "idle" && (sessions[sessionId]?.activity ?? "idle") === "idle")) onRunEnded();
     previous = sessions;
@@ -66,7 +66,7 @@ export function forgetSession(runtime: RuntimeClient, sessionId: string): void {
 }
 
 export function markSeenAsItChanges(runtime: RuntimeClient, sessionId: string): () => void {
-  return follow(runtime.sessions.view, ({open}) => {
+  return follow(runtime.catalog.view, ({open}) => {
     if (open?.id === sessionId) useSessionVisitsStore.getState().markSessionVisited(sessionId, open.updatedAt);
   });
 }

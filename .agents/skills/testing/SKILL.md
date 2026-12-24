@@ -5,16 +5,16 @@ description: How to write and run Supernova tests. Use when adding or changing a
 
 # Testing
 
-Put a test in the **outermost layer that can observe the behavior**. The model is the only fake. Lint rejects `vi.fn`/`vi.mock` and `{} as` casts in agent-runtime tests; this covers the judgment. Don't commit recorded output such as snapshots or golden files: assert the behavior directly.
+Put a test in the **outermost layer that can observe the behavior**. The model is the only fake. Lint rejects `vi.fn`/`vi.mock` and `{} as` casts in engine tests; this covers the judgment. Don't commit recorded output such as snapshots or golden files: assert the behavior directly.
 
 ## Layers
 
-| Layer           | Where                                      | For                                                                                                           |
-| --------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Behavior E2E    | `packages/web/tests/e2e`                   | Anything a user does or sees: what is sent, what the model receives, what is on disk, what survives reload    |
-| Integration     | `packages/agent-runtime/tests/integration` | Races, injected failures, recovery, migrations, the wire contract: what the UI cannot drive deterministically |
-| Unit            | `tests/unit`                               | Pure functions only: paging, limits, model defaults                                                           |
-| Timeline visual | `packages/web/tests/timeline`              | Scrolling, pinning, motion measured per frame. Not in CI; run only after timeline rendering changes           |
+| Layer           | Where                               | For                                                                                                           |
+| --------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Behavior E2E    | `packages/web/tests/e2e`            | Anything a user does or sees: what is sent, what the model receives, what is on disk, what survives reload    |
+| Integration     | `packages/engine/tests/integration` | Races, injected failures, recovery, migrations, the wire contract: what the UI cannot drive deterministically |
+| Unit            | `tests/unit`                        | Pure functions only: paging, limits, model defaults                                                           |
+| Timeline visual | `packages/web/tests/timeline`       | Scrolling, pinning, motion measured per frame. Not in CI; run only after timeline rendering changes           |
 
 A user-facing feature needs an E2E test for its main flow and for each failure the user can see. A race the E2E suite shows only under load gets a deterministic integration test that holds the step open (a `vi.spyOn` on the real object that awaits a gate), never a sleep. Do not unit-test hooks, small components, or rendering; cover them through E2E. A test of an outcome rather than a frame belongs in E2E, not the timeline suite.
 

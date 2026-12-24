@@ -5,8 +5,8 @@ import type {Granted} from "@supernova/contracts/lib/ticks";
 import type {LoadHistoryResult} from "@supernova/contracts/services/chat/procedures";
 import {
   CompactSessionPayload,
-  ForkSeed,
-  ForkSeedPayload,
+  ForkHistory,
+  HistoryUntilPayload,
   LoadHistoryPayload,
   RevertToMessagePayload,
   SendCancelledError,
@@ -15,7 +15,7 @@ import {
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 
 export const ChatService = remote("supernova.service.chat", {
-  version: 10,
+  version: 11,
   params: {sessionId: str()},
   hostAddress: sessionHost,
   state: {
@@ -29,13 +29,13 @@ export const ChatService = remote("supernova.service.chat", {
     undo: method(undefined, nul()),
     redo: method(undefined, nul()),
     revertToMessage: method(RevertToMessagePayload, nul()),
-    forkSeed: method(ForkSeedPayload, json<ForkSeed>()),
-    seed: method(ForkSeed, nul()),
-    reload: method(undefined, nul()),
+    historyUntil: method(HistoryUntilPayload, json<ForkHistory>()),
+    importHistory: method(ForkHistory, nul()),
+    reloadExtensions: method(undefined, nul()),
   },
   ticks: {
     owner: {gives: ["document", "loadHistory", "compact", "undo", "redo", "revertToMessage"]},
-    server: {gives: ["abort", "forkSeed", "seed", "reload"]},
+    server: {gives: ["abort", "historyUntil", "importHistory", "reloadExtensions"]},
   },
 });
 

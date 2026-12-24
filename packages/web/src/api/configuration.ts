@@ -13,7 +13,7 @@ export function useConfiguration(projectPath?: string) {
   return useQuery(
     queryOptions({
       queryFn: () =>
-        runtime.configuration.get({projectPath}, context).catch((error: unknown) => {
+        runtime.settings.get({projectPath}, context).catch((error: unknown) => {
           showToast("Unable to load configuration", "Check your settings.json files.", {id: "configuration-load-error"});
           throw error;
         }),

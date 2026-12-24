@@ -1,4 +1,4 @@
-import type {ModelDetails, ModelReference} from "@supernova/contracts/services/sessions/schemas";
+import type {ModelDetails, ModelReference} from "@supernova/contracts/services/providers/schemas";
 
 const thinkingLevelRank: Record<string, number> = {
   off: 0,

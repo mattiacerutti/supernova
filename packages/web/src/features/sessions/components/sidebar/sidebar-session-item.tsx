@@ -1,5 +1,5 @@
 import {useState} from "react";
-import type {SessionSummary} from "@supernova/contracts/services/sessions/schemas";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 import {useLocation, useNavigate} from "@tanstack/react-router";
 import Button from "@/components/ui/button";
 import Icon from "@/components/ui/icon";

@@ -1,24 +1,29 @@
 # Documentation
 
-- `docs/` is for people using Supernova: setup, configuration, workflows, and limitations. No contributor tooling or implementation details.
-- `docs/internal/` is for building it: guarantees, ownership, decisions and their reasons, and procedures.
-- `AGENTS.md` is the only always-loaded file: what checks cannot catch and applies to every task. Area judgment goes in the area's guide; a procedure an agent follows for one kind of task goes in a skill under `.agents/skills/`. Don't add package-level `AGENTS.md` files.
+## Who changes what
+
+| Material                                                 | Purpose                                                                               | When to edit                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `docs/` outside `internal/`                              | Help users set up and use shipped features, including limitations                     | Update with the behavior users will encounter. Keep contributor tooling out.                          |
+| [AGENTS.md](../../AGENTS.md) and engineering conventions | Project-wide taste and expectations, with area-specific decisions in the owning guide | Only on an explicit request or an agreed change to the standard.                                      |
+| Architecture and behavioral guarantees                   | Preserve decisions that must survive a different implementation                       | Update when the maintainer agrees to change the decision. Flag a violation or fix the implementation. |
+| Operational procedures                                   | Explain how to perform infrequent, sensitive work                                     | Correct the procedure when the underlying workflow changes.                                           |
+| [.agents/skills/](../../.agents/skills/)                 | Guide an agent through a particular task                                              | Only on explicit request or agreement.                                                                |
+
+A local implementation choice sets no precedent on its own. If a review suggests a new convention, raise it with the maintainer and explain which future decision it would change. Finish the task without adding a rule.
 
 ## What earns a place
 
-Write down only what a contributor would otherwise get wrong and no check catches. Before adding or keeping a rule, try these first, in order:
+Start with a decision a capable contributor could reasonably get wrong. What information would change their choice?
 
-1. **It restates code, types, or scripts.** Delete it and link the owning file.
-2. **A check could enforce it.** Write the lint rule, type, or test, with a message that names the fix; prove it fails on a real violation; then delete the prose. Lint rules shared by every package live in `eslint.shared.mjs`.
-3. **It needs judgment.** Keep it short, in its one home, with an example of the failure it prevents.
+- **The code can remove the choice.** Fix the misleading example or improve the API. A caller who keeps combining incompatible options needs a better input type.
+- **A check can catch the mistake.** Prefer a type, diagnostic, or behavior test. Prove it catches the violation before retiring the instruction. Preserve safety, recovery, and security guarantees until the protection is verified.
+- **Judgment remains.** Explain the competing considerations and the consequence of getting it wrong. For instance, an operation can outlive the connection that requested it. That distinction determines where cancellation belongs even if all the classes change.
 
-Never delete a safety, recovery, or security guarantee because it looks like implementation detail; delete it only once a check enforces it.
+## Avoiding drift
 
-## Maintaining it
+Use one home per decision. Keep [AGENTS.md](../../AGENTS.md) as the sole always-loaded project guide. Point to the area guide for specialist judgment. Don't add package-level instruction files.
 
-- Give each subject one home and link to it. When behavior changes, rewrite the affected section; don't append a second account.
-- When code and docs disagree, tell a stale description (fix the doc) from a guarantee the code violates (fix the code, or flag it).
-- Keep plans, research notes, and work logs out of the repository's docs.
-- When moving or renaming a page or heading, update its incoming links. `bun run prettier` fails on unformatted Markdown.
+Ask what would make a passage obsolete. If a routine refactor would invalidate it, let the code describe itself. Keep exact details when they are the contract, such as a persisted name or a recovery procedure. Prefer a short illustration of the trade-off over copied source, file inventories, or lists of methods.
 
-Use plain, short sentences that address the reader. State the rule, then the reason only when it adds information.
+When the decision changes, replace the affected passage and fix incoming links. Keep plans, research, and work logs out of the guides. Use short, plain sentences. If the value of an instruction is uncertain, compare how agents handle the same task with and without it.

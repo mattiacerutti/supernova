@@ -2,7 +2,6 @@ import {obj, type Static, str} from "@earendil-works/chord";
 
 export const WorkspaceDiffContentsGetPayload = obj({
   path: str(),
-  projectPath: str(),
   repositoryRoot: str(),
 });
 

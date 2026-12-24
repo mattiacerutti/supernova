@@ -7,7 +7,7 @@ import {useRuntime} from "@/runtime/hooks/use-runtime";
 export function listFolderSuggestionsQueryOptions(runtime: RuntimeClient, query: string) {
   return queryOptions({
     placeholderData: (previousData) => previousData,
-    queryFn: () => runtime.folders.listSuggestions({query}, context),
+    queryFn: () => runtime.workspace.browse({query}, context),
     queryKey: projectKeys.folderSuggestion(query),
     staleTime: 30_000,
   });

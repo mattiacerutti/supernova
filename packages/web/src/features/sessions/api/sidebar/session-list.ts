@@ -1,6 +1,6 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {useSyncExternalStore} from "react";
-import type {ListedSession, ProjectWindow, SessionsView} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession, ProjectWindow, CatalogView} from "@supernova/contracts/services/catalog/services";
 import {useMountEffect} from "@/hooks/use-mount-effect";
 import type {RuntimeClient} from "@/runtime/client";
 import {follow} from "@/runtime/references";
@@ -30,7 +30,7 @@ export class SessionListView {
   private readonly listeners = new Set<() => void>();
   private readonly shown = new Map<string, Shown>();
   private readonly states = new Map<string, ProjectListState>();
-  private list: SessionsView = {projects: {}, open: null};
+  private list: CatalogView = {projects: {}, open: null};
   private started = false;
 
   public constructor(private readonly runtime: RuntimeClient) {}
@@ -57,7 +57,7 @@ export class SessionListView {
       if (!shown || --shown.count > 0) return;
       this.shown.delete(projectPath);
       this.states.delete(projectPath);
-      void this.runtime.sessions.hideProject({projectPath}, context).catch(() => undefined);
+      void this.runtime.catalog.hideProject({projectPath}, context).catch(() => undefined);
     };
   }
 
@@ -67,7 +67,7 @@ export class SessionListView {
     shown.depth += shown.pageSize;
     shown.loadingMore = true;
     this.update(projectPath);
-    void this.runtime.sessions.loadMore({projectPath, by: shown.pageSize}, context).finally(() => {
+    void this.runtime.catalog.loadMore({projectPath, by: shown.pageSize}, context).finally(() => {
       shown.loadingMore = false;
       this.update(projectPath);
     });
@@ -83,14 +83,14 @@ export class SessionListView {
   private start(): void {
     if (this.started) return;
     this.started = true;
-    follow(this.runtime.sessions.view, (view) => this.receive(view));
+    follow(this.runtime.catalog.view, (view) => this.receive(view));
   }
 
   private async send(projectPath: string): Promise<void> {
     const shown = this.shown.get(projectPath);
     if (!shown) return;
     try {
-      await this.runtime.sessions.showProject({projectPath, depth: shown.depth}, context);
+      await this.runtime.catalog.showProject({projectPath, depth: shown.depth}, context);
     } catch (cause) {
       if (this.shown.get(projectPath) !== shown) return;
       shown.error = cause instanceof Error ? cause.message : "Unable to load sessions.";
@@ -98,7 +98,7 @@ export class SessionListView {
     }
   }
 
-  private receive(list: SessionsView): void {
+  private receive(list: CatalogView): void {
     this.list = list;
     for (const projectPath of this.shown.keys()) {
       // A view the server recreated after a reconnect.

@@ -11,12 +11,14 @@ export function useProviders() {
   };
 
   return {
-    providers: useWatch(service?.providers),
-    login: useWatch(service?.login),
-    start: (input: ProviderLoginStartPayload) => require().start(input, context),
-    answer: (input: ProviderLoginAnswerPayload) => require().answer(input, context),
-    cancel: (input: ProviderLoginAttemptPayload) => require().cancel(input, context),
-    dismiss: (input: ProviderLoginAttemptPayload) => require().dismiss(input, context),
+    available: useWatch(service?.available),
+    login: {
+      state: useWatch(service?.login),
+      start: (input: ProviderLoginStartPayload) => require().start(input, context),
+      answer: (input: ProviderLoginAnswerPayload) => require().answer(input, context),
+      cancel: (input: ProviderLoginAttemptPayload) => require().cancel(input, context),
+      dismiss: (input: ProviderLoginAttemptPayload) => require().dismiss(input, context),
+    },
     logout: (input: ProviderLogoutPayload) => require().logout(input, context),
   };
 }

@@ -1,6 +1,6 @@
-import type {SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
+import type {SessionWorkspaceSelection} from "@supernova/contracts/services/catalog/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {ListedSession} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession} from "@supernova/contracts/services/catalog/services";
 import {create} from "zustand";
 
 export interface PendingMessage {

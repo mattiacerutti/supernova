@@ -43,7 +43,7 @@ Places that break most often:
 Users' data is in `~/.supernova`. Never point a server or test at it (see Hazards in `AGENTS.md`).
 
 - **Storage migrations.** Look for new entries in pi-durable's `dist/storage/sqlite/migrations.js` (`{version: N, statements}`) and `dist/storage/store/migrations.js`/`tables.js` (`evolveTable`), and in Chord's `dist/store/schema.js`. Read what each one rewrites. They run when storage is opened, inside a transaction, and an older library then refuses the newer schema ("SQLite schema version N is newer than supported"): downgrade stops being possible. Say so in the report.
-- **Supernova's own migration** (`packages/agent-runtime/src/migrations/user-data/`) reads the layout before stores with SQL alone (`old-session.ts`) and never opens it through pi-durable, so no library migration runs on it. What a library upgrade can still change is the write side: the old records (old task and document versions) are replayed into the current `StoreStorage`, and the current chat code reads them. The migration tests write the old layout with `tests/support/old-session-file.ts` and start the server on it; run them after the bump. Keep the old file untouched in the old folder, so the release that wrote it can still open it.
+- **Supernova's own migration** (`packages/engine/src/migrations/user-data/`) reads the layout before stores with SQL alone (`old-session.ts`) and never opens it through pi-durable, so no library migration runs on it. What a library upgrade can still change is the write side: the old records (old task and document versions) are replayed into the current `StoreStorage`, and the current chat code reads them. The migration tests write the old layout with `tests/support/old-session-file.ts` and start the server on it; run them after the bump. Keep the old file untouched in the old folder, so the release that wrote it can still open it.
 - **Persisted names.** `tests/integration/hosts/persisted-names.test.ts` asserts what is on disk. If a library changes how a name is stored (not the name itself), update the expectation and say in its comment why it is no rename. A real rename needs a migration.
 
 ## 3. What we can now drop
@@ -58,7 +58,7 @@ Look for code that exists only because of a library limitation, and check each a
 
 ## 4. Code ported from Pi
 
-Supernova owns some code copied from Pi's application layer (`docs/internal/agent-runtime.md`, "Pi's libraries"). Each such file names its source and the version or commit it came from in its first comment:
+Supernova owns some code copied from Pi's application layer (`docs/internal/engine.md`, "Pi's libraries"). Each such file names its source and the version or commit it came from in its first comment:
 
 ```sh
 grep -rnE 'Ported from|[Bb]orrowed from|from Pi \(' apps packages --include=*.ts --exclude-dir=node_modules
@@ -88,7 +88,7 @@ Run all of it, not only the touched files: an upgrade is a shared boundary.
 
 ```sh
 bun run lint && bun run typecheck && bun run prettier
-bun run test       # every package; agent-runtime's integration suite covers migrations and the wire
+bun run test       # every package; engine's integration suite covers migrations and the wire
 bun run test:e2e   # the contracts and protocol changed under the real built server
 ```
 

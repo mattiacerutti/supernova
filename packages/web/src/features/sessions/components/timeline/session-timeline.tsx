@@ -1,5 +1,5 @@
 /* eslint-disable supernova/manual-memo -- React Compiler skips this component (TanStack Virtual), so it memoizes by hand. */
-import type {SessionSetupStep} from "@supernova/contracts/services/sessions/procedures";
+import type {SessionSetupStep} from "@supernova/contracts/services/catalog/procedures";
 import {defaultRangeExtractor, observeElementOffset, observeElementRect, useVirtualizer} from "@tanstack/react-virtual";
 import type {VirtualItem} from "@tanstack/react-virtual";
 import {useReducedMotion} from "framer-motion";

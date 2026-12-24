@@ -3,7 +3,7 @@ import type {Duplex} from "node:stream";
 import type {Host} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {RUNTIME_SOCKET_PATH, TERMINAL_SOCKET_PATH} from "@supernova/contracts/lib/protocol";
-import type {TerminalSockets} from "@supernova/agent-runtime";
+import type {TerminalSockets} from "@supernova/engine";
 import {runtimeSockets} from "@/sockets/runtime-socket";
 import {terminalSockets} from "@/sockets/terminal-socket";
 

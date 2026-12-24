@@ -1,8 +1,9 @@
 import {BACKGROUND_CONTEXT as context, withAbortSignal} from "@earendil-works/chord/context";
-import type {ModelReference, SessionWorkspaceSelection} from "@supernova/contracts/services/sessions/schemas";
+import type {SessionWorkspaceSelection} from "@supernova/contracts/services/catalog/schemas";
+import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import {type ListedSession, SessionsErrors} from "@supernova/contracts/services/sessions/services";
+import {type ListedSession, CatalogErrors} from "@supernova/contracts/services/catalog/services";
 import {historyOf} from "@/features/sessions/api/chat-history";
 import {useComposerDraftsStore} from "@/features/sessions/stores/composer/composer-drafts-store";
 import {forgetSession} from "@/features/sessions/api/sessions-sync";
@@ -59,13 +60,13 @@ function emptyConversation(sessionId: string): ChatDocument {
 }
 
 function isRunning(runtime: RuntimeClient, sessionId: string): boolean {
-  const activity = currentValue(runtime.status.statuses)?.sessions[sessionId]?.activity;
+  const activity = currentValue(runtime.catalog.statuses)?.sessions[sessionId]?.activity;
   return activity === "running" || activity === "compacting";
 }
 
 function whenNotRunning(runtime: RuntimeClient, sessionId: string, run: () => void): void {
   if (!isRunning(runtime, sessionId)) return run();
-  const stop = follow(runtime.status.statuses, () => {
+  const stop = follow(runtime.catalog.statuses, () => {
     if (isRunning(runtime, sessionId)) return;
     // `stop` does not exist yet when `follow` calls back at once.
     queueMicrotask(() => stop());
@@ -106,8 +107,11 @@ function whenNavigated(runtime: RuntimeClient, sessionId: string, lastTurnId: st
 
 export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string) => ChatOwner) {
   const status = (sessionId: string) =>
-    sessionStatus(currentValue(runtime.status.statuses)?.sessions[sessionId], useSessionOptimismStore.getState().optimism[sessionId], historyOf(runtime, sessionId).read().document)
-      .status;
+    sessionStatus(
+      currentValue(runtime.catalog.statuses)?.sessions[sessionId],
+      useSessionOptimismStore.getState().optimism[sessionId],
+      historyOf(runtime, sessionId).read().document
+    ).status;
 
   const begin = (sessionId: string, optimism: SessionOptimism): void => patch(sessionId, {error: undefined, ...optimism});
 
@@ -153,17 +157,17 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
     async startSession(input: StartSessionInput): Promise<StartSessionOutcome> {
       const {projectPath, sessionId, workspace} = input;
       const started = emptySession(projectPath, sessionId);
-      historyOf(runtime, sessionId).seed(started.document);
+      historyOf(runtime, sessionId).importHistory(started.document);
       // The runtime reports worktree creation only once it has started.
       begin(sessionId, {created: started.record, message: pendingMessage(input), creatingWorkspace: workspace});
       try {
-        await runtime.sessions.create({id: sessionId, message: outgoingMessage(input), projectPath, workspace}, context);
+        await runtime.catalog.create({id: sessionId, message: outgoingMessage(input), projectPath, workspace}, context);
         patch(sessionId, {creatingWorkspace: undefined});
         whenHasTurn(runtime, sessionId, () => patch(sessionId, {message: undefined}));
         return {status: "started"};
       } catch (cause) {
         forgetSession(runtime, sessionId);
-        if (failureOf(cause, SessionsErrors.create) === "SendCancelledError") return {status: "cancelled"};
+        if (failureOf(cause, CatalogErrors.create) === "SendCancelledError") return {status: "cancelled"};
         return {status: "failed", message: errorMessage(cause, "Failed to start the session.")};
       }
     },
@@ -175,7 +179,7 @@ export function sessionActions(runtime: RuntimeClient, chat: (sessionId: string)
       if (waiting) return waiting.abort();
       patch(sessionId, {stopping: true});
       const settle = () => patch(sessionId, {stopping: undefined});
-      void runtime.sessions.abort({sessionId}, context).then(() => whenNotRunning(runtime, sessionId, settle), settle);
+      void runtime.catalog.abort({sessionId}, context).then(() => whenNotRunning(runtime, sessionId, settle), settle);
     },
 
     compactSession(input: {readonly sessionId: string; readonly modelReference: ModelReference}): void {

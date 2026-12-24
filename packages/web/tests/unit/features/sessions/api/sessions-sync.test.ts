@@ -1,7 +1,7 @@
-import type {ModelReference} from "@supernova/contracts/services/sessions/schemas";
+import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {ListedSession, SessionStatusEntry, SessionStatuses, SessionsView} from "@supernova/contracts/services/sessions/services";
+import type {ListedSession, SessionStatusEntry, SessionStatuses, CatalogView} from "@supernova/contracts/services/catalog/services";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {sessionActions} from "@/features/sessions/api/conversation/session-commands";
 import {historyOf} from "@/features/sessions/api/chat-history";
@@ -11,13 +11,13 @@ import {listedSessions, sessionView} from "@/features/sessions/lib/session-view"
 import {useComposerDraftsStore} from "@/features/sessions/stores/composer/composer-drafts-store";
 import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
 import {sessionToastManager} from "@/lib/toast";
-import type {ChatOwner, RuntimeClient, SessionsOwner} from "@/runtime/client";
+import type {ChatOwner, RuntimeClient, CatalogOwner} from "@/runtime/client";
 import {page, sessionDocument, text, transcript, turnAt, userEntry, runningLive} from "@tests/support/session";
 import {defineFacet, PluginError} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService} from "@supernova/contracts/services/chat/services";
-import {SessionsService, SessionStatusService} from "@supernova/contracts/services/sessions/services";
+import {CatalogService} from "@supernova/contracts/services/catalog/services";
 import type {OwnerOf} from "@/runtime/references";
 import {asOwner, currentValue} from "@/runtime/references";
 import {ownerTick, Published, testRuntimeClient} from "@tests/support/test-server";
@@ -36,7 +36,7 @@ let client: RuntimeClient | undefined;
 
 // The view the page builds, over `document` as the session's chat document (none for `null`).
 function live(sessionId = "session-1", document: ChatDocument | null = session({id: sessionId})) {
-  const entry = client && currentValue(client.status.statuses)?.sessions[sessionId];
+  const entry = client && currentValue(client.catalog.statuses)?.sessions[sessionId];
   const record = client && readSessionView(client, sessionId).record;
   const optimism = useSessionOptimismStore.getState().optimism[sessionId];
   const view = sessionView({entry, optimism, record, session: document ?? undefined});
@@ -88,9 +88,9 @@ interface FakeServices {
   readonly statuses: Published<SessionStatuses>;
   readonly documents: Map<string, Published<ChatDocument>>;
   readonly records: Map<string, ListedSession>;
-  readonly view: Published<SessionsView>;
+  readonly view: Published<CatalogView>;
   readonly chat: {-readonly [K in keyof Omit<ChatOwner, "document">]: ChatOwner[K]};
-  readonly sessions: {-readonly [K in keyof Omit<SessionsOwner, "view">]: SessionsOwner[K]};
+  readonly sessions: {-readonly [K in keyof Omit<CatalogOwner, "view" | "statuses">]: CatalogOwner[K]};
   readonly held: string[];
 }
 
@@ -114,7 +114,7 @@ function fakeServices(chatReady?: Promise<void>): FakeServices {
     return document;
   };
   const records = new Map<string, ListedSession>();
-  const view = new Published<SessionsView>({projects: {}, open: null});
+  const view = new Published<CatalogView>({projects: {}, open: null});
   const recordOf = (sessionId: string) => records.get(sessionId) ?? listed(sessionId, "Session", "2026-01-01T00:00:00.000Z");
   const chat = {
     compact: vi.fn(async () => ok),
@@ -137,17 +137,13 @@ function fakeServices(chatReady?: Promise<void>): FakeServices {
     create: vi.fn(async () => null),
     abort: vi.fn(async () => ok),
     fork: vi.fn(async () => listed("fork", "Session", "2026-01-01T00:00:00.000Z")),
-    listComposerSuggestions: vi.fn(async () => ({items: []})),
-    listModels: vi.fn(async () => []),
     rename: vi.fn(async () => ok),
-    openSession: vi.fn(async ({sessionId}: {readonly sessionId: string}) => (view.change((draft) => void (draft.open = recordOf(sessionId))), ok)),
-    closeSession: vi.fn(async () => (view.change((draft) => void (draft.open = null)), ok)),
+    select: vi.fn(async ({sessionId}: {readonly sessionId: string | null}) => (view.change((draft) => void (draft.open = sessionId === null ? null : recordOf(sessionId))), ok)),
     pin: vi.fn(async () => ok),
   } as unknown as FakeServices["sessions"];
   const {client, close} = testRuntimeClient({
     server: defineFacet<RuntimePrincipal>((host) => {
-      host.serve(SessionsService, (_params, _principal, self) => ({view: view.member(self), ...current(sessions)}));
-      host.serve(SessionStatusService, (_params, _principal, _admitted, self) => ({statuses: () => statuses.member(self), report: unserved}), ownerTick);
+      host.serve(CatalogService, (_params, _principal, self) => ({view: view.member(self), statuses: statuses.member(self), ...current(sessions)}));
     }),
     session: (sessionId) =>
       defineFacet<RuntimePrincipal>((host) => {
@@ -164,9 +160,9 @@ function fakeServices(chatReady?: Promise<void>): FakeServices {
               document: () => documentOf(sessionId).member(self),
               ...current(chat),
               abort: unserved,
-              forkSeed: unserved,
-              seed: unserved,
-              reload: unserved,
+              historyUntil: unserved,
+              importHistory: unserved,
+              reloadExtensions: unserved,
             };
           },
           ownerTick
@@ -184,7 +180,7 @@ async function publish(services: FakeServices, sessionId: string, value: ChatDoc
 
 async function setStatuses(services: FakeServices, sessions: Record<string, SessionStatusEntry>): Promise<void> {
   services.statuses.set({sessions});
-  await waitUntil(() => expect(services.client.status.statuses.value).toEqual({sessions}));
+  await waitUntil(() => expect(services.client.catalog.statuses.value).toEqual({sessions}));
 }
 
 describe("session commands and views", () => {
@@ -273,7 +269,7 @@ describe("session commands and views", () => {
     const second = followSession(services.client, "session-2", chatOf("session-2"));
     await waitUntil(() => expect(services.view.current.open?.id).toBe("session-2"));
     first();
-    expect(services.sessions.closeSession).not.toHaveBeenCalled();
+    expect(services.sessions.select).not.toHaveBeenCalledWith({sessionId: null}, expect.anything());
     expect(services.view.current.open?.id).toBe("session-2");
 
     second();
