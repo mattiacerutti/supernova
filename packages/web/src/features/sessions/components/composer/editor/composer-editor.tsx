@@ -1,49 +1,13 @@
 import {EditorContent} from "@tiptap/react";
-import type {Editor, JSONContent} from "@tiptap/core";
+import type {Editor} from "@tiptap/core";
 import type {ClipboardEvent} from "react";
 import ComposerSuggestionMenu from "@/features/sessions/components/composer/editor/composer-suggestion-menu";
 import {useComposerSuggestions} from "@/features/sessions/api/composer/get-composer-suggestions";
+import {useComposerContext} from "@/features/sessions/hooks/composer/use-composer";
 import type {ComposerSuggestionItem, ComposerSuggestionMatch} from "@/features/sessions/types/composer-suggestion";
 import {cn} from "@/lib/cn";
 import {createReferenceNode} from "@/features/sessions/lib/composer/editor/composer-content-parts";
 import type {ClientSlashCommandActions} from "@/features/sessions/lib/composer/editor/client-slash-commands";
-
-function suggestionText(item: ComposerSuggestionItem): string {
-  if (item.kind !== "prompt-template") return "";
-
-  return item.prompt;
-}
-
-function suggestionReferenceContent(item: ComposerSuggestionItem): JSONContent[] | null {
-  if (item.kind !== "file" && item.kind !== "skill") return null;
-
-  const value = item.kind === "file" ? item.path : item.name;
-
-  return [
-    createReferenceNode({
-      id: `part_${crypto.randomUUID()}`,
-      kind: item.kind,
-      name: item.title,
-      type: "reference",
-      value,
-    }),
-    {text: " ", type: "text"},
-  ];
-}
-
-function insertSuggestion(editor: Editor, match: ComposerSuggestionMatch, item: ComposerSuggestionItem): void {
-  const referenceContent = suggestionReferenceContent(item);
-
-  if (referenceContent) {
-    editor.chain().focus().insertContentAt({from: match.from, to: match.to}, referenceContent).run();
-  }
-
-  const text = suggestionText(item);
-
-  if (text) {
-    editor.commands.setContent(text);
-  }
-}
 
 interface ComposerEditorProps {
   readonly className?: string;
@@ -53,43 +17,43 @@ interface ComposerEditorProps {
   readonly onPaste: (event: ClipboardEvent<HTMLElement> | globalThis.ClipboardEvent) => void;
   readonly onSubmit: () => void;
   readonly placeholder: string;
-  readonly projectPath: string;
   readonly slashCommandActions?: ClientSlashCommandActions;
   readonly value: string;
 }
 
 export default function ComposerEditor(props: ComposerEditorProps) {
-  const {className, editor, onPaste, onSubmit, onSuggestionMatchChange, placeholder, projectPath, slashCommandActions, suggestionMatch, value} = props;
+  const {className, editor, onPaste, onSubmit, onSuggestionMatchChange, placeholder, slashCommandActions, suggestionMatch, value} = props;
+  const {cwd} = useComposerContext();
+  const suggestions = useComposerSuggestions(cwd, suggestionMatch, slashCommandActions);
 
-  const suggestionQuery = useComposerSuggestions(projectPath, suggestionMatch, {slashCommandActions});
-
-  const suggestionOpen = Boolean(suggestionMatch);
-
-  const selectSuggestion = (item: ComposerSuggestionItem): void => {
-    if (!suggestionMatch) return;
-
+  const handleSelect = (item: ComposerSuggestionItem): void => {
+    if (!suggestionMatch || !editor) return;
+    const {from, to} = suggestionMatch;
     if (item.kind === "slash-command") {
-      editor?.chain().focus().deleteRange({from: suggestionMatch.from, to: suggestionMatch.to}).run();
+      editor.chain().focus().deleteRange({from, to}).run();
       item.onSelect();
-      onSuggestionMatchChange(null);
-      return;
+    } else {
+      const node = createReferenceNode({
+        id: `part_${crypto.randomUUID()}`,
+        kind: item.kind,
+        name: item.title,
+        type: "reference",
+        value: item.kind === "file" ? item.path : item.name,
+      });
+      editor
+        .chain()
+        .focus()
+        .insertContentAt({from, to}, [node, {text: " ", type: "text"}])
+        .run();
     }
-
-    if (editor) insertSuggestion(editor, suggestionMatch, item);
     onSuggestionMatchChange(null);
   };
 
-  const handlePasteCapture = (event: ClipboardEvent<HTMLElement>): void => {
-    onPaste(event);
-  };
-
   return (
-    <div onPasteCapture={handlePasteCapture}>
-      <ComposerSuggestionMenu onSelect={selectSuggestion} onSubmit={onSubmit} open={suggestionOpen} query={suggestionQuery}>
+    <div onPasteCapture={onPaste}>
+      <ComposerSuggestionMenu onSelect={handleSelect} onSubmit={onSubmit} open={!!suggestionMatch} {...suggestions}>
         <div className="grid min-w-0">
-          {/* Reserve the editor's real text height before TipTap finishes mounting.
-              This keeps timeline scroll restoration from running against a shorter
-              composer when an undone message pre-fills the editor. */}
+          {/* Reserve the editor's real text height before TipTap finishes mounting so restored messages don't move the timeline. */}
           <div aria-hidden className="invisible col-start-1 row-start-1 max-h-48 min-h-10 min-w-0 overflow-hidden whitespace-pre-wrap wrap-anywhere p-1 text-sm leading-5">
             {value || "\u00a0"}
           </div>

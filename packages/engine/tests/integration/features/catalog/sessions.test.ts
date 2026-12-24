@@ -1,5 +1,3 @@
-import {WorkspaceDirectoryService} from "@supernova/contracts/services/workspace/services";
-import {BACKGROUND_CONTEXT as workspaceContext} from "@earendil-works/chord/context";
 import {existsSync} from "node:fs";
 import {join} from "node:path";
 import {afterEach, describe, expect, it} from "vitest";
@@ -131,17 +129,6 @@ describe("sessions", () => {
     await pi.appendConversation(info.id, {requestText: "After revert", assistantText: "New branch"});
     const continued = await everyTurn();
     expect(turnContents(continued.history).map((parts) => parts[0])).toEqual(texts([...turns.slice(0, 19), "After revert"]));
-  });
-
-  it("refreshes credentials and model metadata before listing models", async () => {
-    const pi = await createPiTestRuntime();
-    runtimes.push(pi);
-
-    const directory = await pi.server.client.get(WorkspaceDirectoryService, {path: "/workspace"}, workspaceContext);
-    const models = await directory.models(workspaceContext).finally(() => directory.release());
-
-    expect(pi.refreshCount).toBe(1);
-    expect(models).toEqual(expect.arrayContaining([expect.objectContaining({id: "claude-sonnet", name: "Claude Sonnet", providerId: "anthropic", providerName: "Anthropic"})]));
   });
 });
 

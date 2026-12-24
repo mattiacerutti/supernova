@@ -31,4 +31,8 @@ Supernova reads the standard Agent Skills locations:
 | Instructions | `~/.agents/AGENTS.md`, then `AGENTS.md` in the project folder and each folder above it, outermost first. A folder without `AGENTS.md` uses its `CLAUDE.md`. |
 | Skills       | `~/.agents/skills/`, and `.agents/skills/` in the project folder and each folder above it, up to the repository root.                                       |
 
-Type `$` in the composer to pick a skill. Changes apply to sessions you open afterwards. Supernova never writes to these files.
+Type `$` in the composer to pick a skill. The list updates as you edit skills. In a worktree session, the agent and the composer use that checkout.
+
+Supernova watches these files without writing to them. Once it detects a change, the next model request uses it, even during a turn. A request already in progress finishes unchanged.
+
+If a file can't be read, Supernova keeps the last complete set of instructions and skill descriptions and retries automatically. If none has loaded yet, you get a warning and can still send messages. If a skill you picked disappears before you send, Supernova warns you and sends the message without that skill.

@@ -11,7 +11,6 @@ import {SessionBusy} from "@supernova/engine/features/chat/lib/active-work";
 import {admitCompaction} from "@supernova/engine/features/chat/lib/compaction/admission";
 import {durableSettings} from "@supernova/engine/features/chat/lib/durable-settings";
 import {navigate, type Navigation} from "@supernova/engine/features/chat/lib/navigation/turns";
-import type {PromptResources} from "@supernova/engine/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/engine/features/chat/lib/prompt/system-prompt";
 import {getConversation, getConversationView, getEntries, getState} from "@supernova/engine/features/chat/lib/storage/reads";
 import {initializeSession, SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
@@ -26,7 +25,6 @@ import {durableStorage} from "@supernova/engine/lib/chord/store";
 
 export interface SessionFileSetup extends MessagePreparation {
   readonly settings: () => Settings;
-  readonly resources: () => PromptResources;
   readonly extensions: () => readonly SessionExtension[];
 }
 
@@ -53,8 +51,8 @@ export class SessionFile {
   private builtIn: readonly SessionExtension[] = [];
 
   private constructor(input: OpenSession, harness: Harness, registry: Registry, env: NodeExecutionEnv) {
-    const {cwd, models, skills, images, settings} = input;
-    this.preparation = {cwd, models, skills, images, settings};
+    const {prompt, models, images, settings} = input;
+    this.preparation = {prompt, models, images, settings};
     this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
@@ -64,7 +62,7 @@ export class SessionFile {
 
   public static async open(input: OpenSession, context: Context): Promise<SessionFile> {
     // The shell is the environment's, chosen once per open: a `shellPath` edit applies when the session opens again.
-    const env = new NodeExecutionEnv({cwd: input.cwd, shellPath: input.settings().shellPath});
+    const env = new NodeExecutionEnv({cwd: input.prompt.cwd, shellPath: input.settings().shellPath});
     const registry = createRegistry();
     const harness = await HarnessFactory.open(
       await durableStorage(input.store, context),
@@ -79,7 +77,7 @@ export class SessionFile {
     );
     const file = new SessionFile(input, harness, registry, env);
     file.replaceSetup(input);
-    await harness.root(context, {agent: {cwd: input.cwd}});
+    await harness.root(context, {agent: {cwd: input.prompt.cwd}});
     // An absent address cannot be observed: the state document exists from the start.
     await harness.commit((tx) => initializeSession(tx, input.sessionId), context);
     // Observe before resume: a recovered run has no caller waiting for its settlement.
@@ -106,7 +104,7 @@ export class SessionFile {
   private replaceSetup(setup: SessionFileSetup): void {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
-      defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
+      defineExtension({name: "prompt", sections: createPromptSections(setup.prompt)}),
     ];
     this.replaceExtensions(setup.extensions());
   }
@@ -153,7 +151,7 @@ export class SessionFile {
 
   public async navigate(input: Navigation, context: Context): Promise<void> {
     this.rejectDuringPreparation();
-    await navigate(this.harness, this.preparation.cwd, input, context);
+    await navigate(this.harness, this.env.cwd, input, context);
   }
 
   public async historyUntil(turnId: string, context: Context): Promise<ForkHistory> {

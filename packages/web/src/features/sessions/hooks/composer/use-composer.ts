@@ -13,6 +13,7 @@ interface UseComposerOptions {
   readonly modelDefaults?: ModelDefaults;
   readonly initialModelReference?: ModelReference;
   readonly projectPath: string;
+  readonly worktreePath?: string;
   readonly sessionId: string;
 }
 
@@ -23,6 +24,7 @@ interface Composer {
   readonly draft: ComposerDraft;
   readonly models: ModelSelection;
   readonly projectPath: string;
+  readonly cwd: string;
   readonly selectModel: (key: string) => void;
 }
 
@@ -47,7 +49,7 @@ export function useComposer(options: UseComposerOptions): Composer {
     models.selectModel(key);
   };
 
-  return {attachments, disabled, draft, isPending: models.isPending, models, projectPath, selectModel};
+  return {attachments, disabled, draft, isPending: models.isPending, models, projectPath, cwd: options.worktreePath ?? projectPath, selectModel};
 }
 
 export const ComposerContext = createContext<Composer | null>(null);

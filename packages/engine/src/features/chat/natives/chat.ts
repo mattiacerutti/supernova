@@ -13,7 +13,7 @@ import type {
 } from "@supernova/contracts/services/chat/procedures";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/catalog/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
-import {type Resources} from "@supernova/engine/features/workspace/contract";
+import type {Prompt} from "@supernova/engine/features/workspace/contract";
 import type {ChatRuntime} from "@supernova/engine/features/chat/contract";
 import type {SettingsFiles} from "@supernova/engine/features/settings/contract";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
@@ -26,7 +26,7 @@ import {isTurnStart} from "@supernova/engine/features/chat/lib/transcript/histor
 import {errorMessage} from "@supernova/engine/lib/errors";
 
 export interface ChatDeps extends ChatRuntime {
-  readonly resources: Resources;
+  readonly prompt: Prompt;
   readonly models: Models;
   readonly settings: SettingsFiles;
   /** Pi extensions and packages, until Chord plugins replace them. */
@@ -38,10 +38,6 @@ export interface ChatDeps extends ChatRuntime {
 
 export interface ChatPorts {
   readonly report: (report: SessionReport) => Promise<void>;
-}
-
-function cwdOf(record: SessionRecord): string {
-  return record.worktree?.path ?? record.projectPath;
 }
 
 export class Chat {
@@ -61,19 +57,15 @@ export class Chat {
   }
 
   public static async open(deps: ChatDeps, ports: ChatPorts, context: Context): Promise<Chat> {
-    const cwd = cwdOf(deps.record);
-    // Read when the session opens: an edit to AGENTS.md or a skill shows in a session opened after it.
-    const resources = await deps.resources.load(cwd);
+    const {cwd} = deps.prompt;
     const piExtensions = await Chat.loadPiExtensions(deps, ports);
     let titled = deps.record.title !== undefined;
     const file = await SessionFile.open(
       {
-        cwd,
+        prompt: deps.prompt,
         models: deps.models,
         settings: () => deps.settings.for(cwd),
         images: deps.images,
-        skills: deps.resources,
-        resources: () => resources,
         extensions: () => [...deps.extensions, ...piExtensions.extensions],
         sessionId: deps.record.id,
         store: deps.store,
@@ -105,7 +97,7 @@ export class Chat {
 
   // Pi extensions: loaded per project, their notices reported in the session.
   private static loadPiExtensions(deps: ChatDeps, ports: ChatPorts): Promise<SessionExtensions> {
-    return deps.piExtensions.forSession(cwdOf(deps.record), (notice) => void ports.report({kind: "notice", notice: {level: "warning", ...notice}}).catch(() => undefined));
+    return deps.piExtensions.forSession(deps.prompt.cwd, (notice) => void ports.report({kind: "notice", notice: {level: "warning", ...notice}}).catch(() => undefined));
   }
 
   // Pi extensions: an update replaces this session's with the new ones; running work keeps the old code.

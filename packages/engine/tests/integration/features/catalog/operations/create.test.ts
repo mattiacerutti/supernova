@@ -132,11 +132,11 @@ describe("creating a session with its first turn", () => {
     const id = "failed-chat";
     const started = gate();
     const hold = gate();
-    const load = pi.resources.load.bind(pi.resources);
-    const loading = vi.spyOn(pi.resources, "load").mockImplementationOnce(async (project) => {
+    const watch = pi.promptFiles.watch.bind(pi.promptFiles);
+    const loading = vi.spyOn(pi.promptFiles, "watch").mockImplementationOnce(async (...args) => {
       started.release();
       await hold.wait;
-      return load(project);
+      return watch(...args);
     });
     // Expire the server's Chord lookup without delaying the test or retrying a failed host.
     vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
@@ -171,16 +171,16 @@ describe("creating a session with its first turn", () => {
       await hold.wait;
     };
     if (stage === "setup") {
-      const load = pi.resources.load.bind(pi.resources);
-      vi.spyOn(pi.resources, "load").mockImplementationOnce(async (project) => {
+      const watch = pi.promptFiles.watch.bind(pi.promptFiles);
+      vi.spyOn(pi.promptFiles, "watch").mockImplementationOnce(async (...args) => {
         await pause();
-        return load(project);
+        return watch(...args);
       });
     } else {
-      const read = pi.resources.listSkills.bind(pi.resources);
-      vi.spyOn(pi.resources, "listSkills").mockImplementationOnce(async (project) => {
+      const check = pi.models.checkAuth.bind(pi.models);
+      vi.spyOn(pi.models, "checkAuth").mockImplementationOnce(async (...args) => {
         await pause();
-        return read(project);
+        return check(...args);
       });
     }
     const message = {...firstMessage, contentParts: [{type: "reference" as const, kind: "skill" as const, name: "test", value: "test", id: "test"}]};

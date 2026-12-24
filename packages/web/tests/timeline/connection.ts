@@ -117,8 +117,8 @@ class TimelineServer {
         createDirectory: ({path}) => value({path}),
         browse: ({query}) => value({homePath: TIMELINE_PROJECT_PATH, query, queryPath: query || TIMELINE_PROJECT_PATH, queryPathType: "directory", suggestions: []}),
       }));
-      host.serve(WorkspaceDirectoryService, () => ({
-        skills: () => value({items: []}),
+      host.serve(WorkspaceDirectoryService, (_params, _principal, self) => ({
+        skills: new Published<never[]>([]).member(self),
         models: () => value([timelineModelDetails]),
       }));
       host.serve(WorkspaceFilesService, () => ({

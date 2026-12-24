@@ -7,8 +7,8 @@ import {PiExtensionsNative} from "@supernova/engine/features/extensions/contract
 import {ProvidersNative} from "@supernova/engine/features/providers/contract";
 import {browse, createDirectory} from "@supernova/engine/features/workspace/lib/files/directories";
 import {workspaceModels} from "@supernova/engine/features/workspace/operations/models";
-import {toComposerSuggestions} from "@supernova/engine/features/workspace/lib/prompt/suggestions";
-import {TerminalsNative, TerminalsState, WorkspaceResourcesNative} from "@supernova/engine/features/workspace/contract";
+import {skillSuggestions} from "@supernova/engine/features/workspace/lib/prompt/suggestions";
+import {PromptFilesNative, type Skill, TerminalsNative, TerminalsState} from "@supernova/engine/features/workspace/contract";
 import {spawnPty} from "@supernova/engine/features/workspace/lib/terminal/pty";
 import {Terminals} from "@supernova/engine/features/workspace/natives/terminal/terminals";
 import {Workspace} from "@supernova/engine/features/workspace/natives/workspace";
@@ -72,12 +72,17 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
 function serveDirectory(host: FacetHost<RuntimePrincipal>): void {
   host.serve(WorkspaceDirectoryService, ({path}, principal, self) => {
     if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
-    const resources = nativeOf(self, WorkspaceResourcesNative);
+    const prompts = nativeOf(self, PromptFilesNative);
     const extensions = nativeOf(self, PiExtensionsNative);
     const providers = nativeOf(self, ProvidersNative);
+    const skills = self.writable<readonly Skill[]>([]);
+    self.open(
+      () => prompts().watch(path, {skills: (items) => skills.set(items)}),
+      (held) => held.close()
+    );
     return {
+      skills: derivedState(self, [skills], ([items]) => skillSuggestions(items)),
       models: action(() => workspaceModels(path, extensions(), providers())),
-      skills: action(async () => ({items: toComposerSuggestions(await resources().listSkills(path))})),
     };
   });
 }

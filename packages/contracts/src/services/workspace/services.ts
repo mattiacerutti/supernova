@@ -7,7 +7,6 @@ import type {
   FolderSuggestionsListResult,
   FolderFilesListResult,
   ListModelsResult,
-  ListSkillsResult,
   TerminalChannelResult,
   TerminalOpenResult,
   WorkspaceBranchesListResult,
@@ -29,7 +28,7 @@ import {
   WorkspaceDiffContentsGetPayload,
   WorkspaceFileReadPayload,
 } from "@supernova/contracts/services/workspace/procedures";
-import type {Terminal} from "@supernova/contracts/services/workspace/schemas";
+import type {SkillSuggestions, Terminal} from "@supernova/contracts/services/workspace/schemas";
 import {TerminalError, TerminalNotFoundError, WorkspaceFileError, WorkspaceGitError} from "@supernova/contracts/services/workspace/schemas";
 
 export interface TerminalList {
@@ -52,11 +51,11 @@ export const WorkspaceService = remote("supernova.service.workspace", {
 });
 
 export const WorkspaceDirectoryService = remote("supernova.service.workspace-directory", {
-  version: 1,
+  version: 2,
   params: {path: str({min: 1})},
   hostAddress: serverHost,
+  state: {skills: json<SkillSuggestions>()},
   methods: {
-    skills: method(undefined, json<ListSkillsResult>()),
     models: method(undefined, json<ListModelsResult>()),
   },
 });

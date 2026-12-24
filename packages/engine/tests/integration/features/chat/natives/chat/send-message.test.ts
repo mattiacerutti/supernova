@@ -1,4 +1,4 @@
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fauxProvider} from "@earendil-works/pi-ai";
@@ -208,16 +208,13 @@ describe("sending messages", () => {
   });
 
   it("gives the model each selected skill once and text attachments escaped, but stores only what the user wrote", async () => {
-    const skill = {
-      baseDir: "/skills/demo",
-      description: "demo skill",
-      disableModelInvocation: false,
-      filePath: "/skills/demo/SKILL.md",
-      name: "demo",
-      sourceInfo: {origin: "top-level" as const, path: "/skills/demo/SKILL.md", scope: "project" as const, source: "test"},
-    };
-    const pi = await createPiTestRuntime({skills: [skill], skillContentByPath: {[skill.filePath]: "---\nname: demo\n---\n\nUse cobalt.\n"}});
+    const pi = await createPiTestRuntime();
     runtimes.push(pi);
+    const dir = join(pi.defaultProjectRoot, ".agents", "skills", "demo");
+    mkdirSync(dir, {recursive: true});
+    const file = join(dir, "SKILL.md");
+    const body = "---\nname: demo\ndescription: demo skill\n---\n\nUse cobalt.";
+    writeFileSync(file, body);
     const {info} = await pi.createSession();
     const notes = {
       contentBase64: Buffer.from("Use <tag> & 'quote'").toString("base64"),
@@ -251,7 +248,7 @@ describe("sending messages", () => {
       {
         text: [
           "Use demo and demouninstalled",
-          "<skill>\n<name>demo</name>\n<path>/skills/demo/SKILL.md</path>\n---\nname: demo\n---\n\nUse cobalt.\n</skill>",
+          `<skill>\n<name>demo</name>\n<path>${file}</path>\n${body}\n</skill>`,
           `<attachment id="text-1" name="a&amp;b&lt;&apos;&quot;.txt" mime="text/plain" size="19">\nUse &lt;tag&gt; &amp; &apos;quote&apos;\n</attachment>`,
         ].join("\n\n"),
         type: "text",
@@ -321,9 +318,9 @@ describe("sending messages", () => {
 
     await pi.sendMessage({message: "first", modelReference: selectedModelReference, sessionId: info.id});
     await pi.sendMessage({message: "second", modelReference: selectedModelReference, sessionId: info.id});
-    const loadsBefore = pi.loadCount;
+    const reopen = vi.spyOn(pi.promptFiles, "watch");
     const {session} = await pi.sendMessage({message: "third", modelReference: selectedModelReference, sessionId: info.id});
-    expect(pi.loadCount).toBe(loadsBefore);
+    expect(reopen).not.toHaveBeenCalled();
 
     // The session's host stops and its file closes; the next read starts it again from the file.
     await pi.chat.stop(info.id);
@@ -406,13 +403,13 @@ describe("sending messages", () => {
     runtimes.push(pi);
     const {info} = await pi.createSession();
     const titles = vi.spyOn(pi.titles, "next");
-    // Preparation reads the session's skills; holding that read open holds the send before it prompts the model.
     const preparationStarted = gate();
     const completePreparation = gate();
-    vi.spyOn(pi.resources, "listSkills").mockImplementation(async () => {
+    const check = pi.models.checkAuth.bind(pi.models);
+    vi.spyOn(pi.models, "checkAuth").mockImplementationOnce(async (...args) => {
       preparationStarted.release();
       await completePreparation.wait;
-      return [];
+      return check(...args);
     });
     pi.faux.setResponses([fauxAssistantMessage("Should not run.")]);
 
@@ -440,12 +437,13 @@ describe("sending messages", () => {
     const pi = await createPiTestRuntime();
     runtimes.push(pi);
     const {info} = await pi.createSession();
-    const read = pi.resources.listSkills.bind(pi.resources);
-    vi.spyOn(pi.resources, "listSkills").mockImplementationOnce(async (project) => {
+    const check = pi.models.checkAuth.bind(pi.models);
+    vi.spyOn(pi.models, "checkAuth").mockImplementationOnce(async (...args) => {
+      const authorized = await check(...args);
       pi.models.deleteProvider(selectedPiModel.provider);
-      return read(project);
+      return authorized;
     });
-    const contentParts = [{type: "reference" as const, kind: "skill" as const, id: "demo", value: "demo", name: "Demo"}];
+    const contentParts = [{type: "text" as const, text: "Continue"}];
     await pi.chat.sendMessage({sessionId: info.id, contentParts, modelReference: selectedModelReference});
     await pi.settled(info.id);
     expect(turnContents(await pi.chat.current(info.id))).toEqual([contentParts]);
