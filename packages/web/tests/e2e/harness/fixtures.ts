@@ -1,5 +1,5 @@
 import {execFile} from "node:child_process";
-import {mkdir, readFile, writeFile} from "node:fs/promises";
+import {mkdir, readFile, rm, writeFile} from "node:fs/promises";
 import {promisify} from "node:util";
 import {randomUUID} from "node:crypto";
 import {dirname, join} from "node:path";
@@ -22,7 +22,13 @@ interface Skill {
 interface Fixtures {
   readonly app: App;
   readonly model: ScriptedModel;
-  readonly project: {readonly project: Project; readonly read: (file: string) => Promise<string | undefined>; readonly git: (...args: string[]) => Promise<void>};
+  readonly project: {
+    readonly project: Project;
+    readonly read: (file: string) => Promise<string | undefined>;
+    readonly write: (file: string, content: string) => Promise<void>;
+    readonly remove: (file: string) => Promise<void>;
+    readonly git: (...args: string[]) => Promise<void>;
+  };
   readonly projectFiles: Readonly<Record<string, string>>;
   readonly projectGit: boolean;
   readonly projectSkills: readonly Skill[];
@@ -62,13 +68,13 @@ export const test = base.extend<Fixtures, {readonly supernova: Supernova}>({
   project: [
     async ({app, projectFiles, projectGit, projectSkills, supernova}, use) => {
       const path = join(supernova.projectsRoot, `project-${randomUUID().slice(0, 8)}`);
-      const skills = projectSkills.map((skill) => [
-        `.agents/skills/${skill.name}/SKILL.md`,
-        `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.instructions}\n`,
-      ]);
-      for (const [file, content] of [...Object.entries(projectFiles), ...skills]) {
-        await mkdir(dirname(join(path, file!)), {recursive: true});
-        await writeFile(join(path, file!), content!);
+      const write = async (file: string, content: string) => {
+        await mkdir(dirname(join(path, file)), {recursive: true});
+        await writeFile(join(path, file), content);
+      };
+      for (const [file, content] of Object.entries(projectFiles)) await write(file, content);
+      for (const skill of projectSkills) {
+        await write(`.agents/skills/${skill.name}/SKILL.md`, `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.instructions}\n`);
       }
       await mkdir(path, {recursive: true});
       const git = async (...args: string[]) => void (await execFileAsync("git", args, {cwd: path, env: GIT_ENV}));
@@ -78,7 +84,7 @@ export const test = base.extend<Fixtures, {readonly supernova: Supernova}>({
         await git("commit", "-q", "--allow-empty", "-m", "initial");
       }
       const project = await app.openProject(path);
-      await use({project, git, read: (file) => readFile(join(path, file), "utf8").catch(() => undefined)});
+      await use({project, git, write, remove: (file) => rm(join(path, file)), read: (file) => readFile(join(path, file), "utf8").catch(() => undefined)});
     },
     {auto: true},
   ],

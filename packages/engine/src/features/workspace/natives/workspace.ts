@@ -1,5 +1,4 @@
 import {readFile as readBytes} from "node:fs/promises";
-import type {FolderFilesListPayload, FolderFilesListResult} from "@supernova/contracts/services/workspace/procedures";
 import type {
   WorkspaceBranch,
   WorkspaceBranchesListResult,
@@ -10,6 +9,8 @@ import type {
   WorkspaceFileReadPayload,
   WorkspaceFileReadResult,
   WorkspaceFilesListResult,
+  WorkspaceFilesSearchPayload,
+  WorkspaceFilesSearchResult,
   WorkspaceRepositoriesListResult,
 } from "@supernova/contracts/services/workspace/procedures";
 import {WorkspaceFileNotFoundError, WorkspaceNotARepositoryError} from "@supernova/contracts/services/workspace/schemas";
@@ -26,7 +27,8 @@ export class Workspace {
   public constructor(projectPath: string) {
     this.projectPath = projectPath;
   }
-  public async searchFiles({query}: FolderFilesListPayload): Promise<FolderFilesListResult> {
+
+  public async searchFiles({query}: WorkspaceFilesSearchPayload): Promise<WorkspaceFilesSearchResult> {
     return {items: await searchProjectFiles(this.projectPath, query), query};
   }
 

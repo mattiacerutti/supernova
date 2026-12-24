@@ -1,6 +1,7 @@
 import type {ModelDefaults} from "@supernova/contracts/services/settings/schemas";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
 import {createContext, use} from "react";
+import {type ComposerSource, useComposerService} from "@/features/sessions/api/composer/service";
 import type {ComposerAttachments} from "@/features/sessions/hooks/composer/use-composer-attachments";
 import {useComposerAttachments} from "@/features/sessions/hooks/composer/use-composer-attachments";
 import type {ComposerDraft} from "@/features/sessions/hooks/composer/use-composer-draft";
@@ -13,6 +14,7 @@ interface UseComposerOptions {
   readonly modelDefaults?: ModelDefaults;
   readonly initialModelReference?: ModelReference;
   readonly projectPath: string;
+  readonly worktreePath?: string;
   readonly sessionId: string;
 }
 
@@ -22,14 +24,15 @@ interface Composer {
   readonly disabled: boolean;
   readonly draft: ComposerDraft;
   readonly models: ModelSelection;
-  readonly projectPath: string;
+  readonly source: ComposerSource;
   readonly selectModel: (key: string) => void;
 }
 
 export function useComposer(options: UseComposerOptions): Composer {
   const {disabled: externallyDisabled = false, initialModelReference, modelDefaults, projectPath, sessionId} = options;
 
-  const models = useModelSelection({defaults: modelDefaults, initialSelection: initialModelReference, projectPath, sessionId});
+  const source = useComposerService(projectPath, options.worktreePath);
+  const models = useModelSelection({defaults: modelDefaults, initialSelection: initialModelReference, source, sessionId});
   const draft = useComposerDraft(sessionId);
   const disabled = externallyDisabled || models.isPending || !models.modelReference;
   const attachments = useComposerAttachments({
@@ -47,7 +50,7 @@ export function useComposer(options: UseComposerOptions): Composer {
     models.selectModel(key);
   };
 
-  return {attachments, disabled, draft, isPending: models.isPending, models, projectPath, selectModel};
+  return {attachments, disabled, draft, isPending: models.isPending, models, source, selectModel};
 }
 
 export const ComposerContext = createContext<Composer | null>(null);

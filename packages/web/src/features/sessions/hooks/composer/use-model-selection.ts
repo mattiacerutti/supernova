@@ -2,13 +2,14 @@ import type {ModelDetails, ModelReference} from "@supernova/contracts/services/p
 import type {ModelDefaults} from "@supernova/contracts/services/settings/schemas";
 import {useMemo} from "react";
 import {resolveComposerModelSelection} from "@/features/sessions/lib/composer/models/model-defaults";
+import type {ComposerSource} from "@/features/sessions/api/composer/service";
 import {useSessionModels} from "@/features/sessions/api/composer/list-session-models";
 import {modelKey, resolveThinkingLevel, createModelReference} from "@/features/sessions/lib/composer/models/model-reference";
 import {useModelPickerStore} from "@/features/sessions/stores/composer/model-picker-store";
 import {useSessionModelsStore} from "@/features/sessions/stores/composer/session-models-store";
 
 interface UseModelSelectionOptions {
-  readonly projectPath: string;
+  readonly source: ComposerSource;
   readonly defaults?: ModelDefaults;
   readonly initialSelection?: ModelReference;
   readonly sessionId: string;
@@ -29,9 +30,9 @@ export interface ModelSelection {
 const NO_MODELS: readonly ModelDetails[] = [];
 
 export function useModelSelection(options: UseModelSelectionOptions): ModelSelection {
-  const {defaults, initialSelection, projectPath, sessionId} = options;
+  const {defaults, initialSelection, source, sessionId} = options;
 
-  const {data: availableModels = NO_MODELS, isPending} = useSessionModels(projectPath);
+  const {data: availableModels = NO_MODELS, isPending} = useSessionModels(source);
 
   const storedSessionSelection = useSessionModelsStore((state) => state.models[sessionId]);
   const setSessionModel = useSessionModelsStore((state) => state.setSessionModel);

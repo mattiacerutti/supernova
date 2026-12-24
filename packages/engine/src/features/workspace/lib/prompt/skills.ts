@@ -53,16 +53,12 @@ function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
   const prefix = relativeDir ? `${toPosixPath(relativeDir)}/` : "";
   for (const filename of IGNORE_FILE_NAMES) {
     const ignorePath = join(dir, filename);
-    if (!existsSync(ignorePath)) continue;
-    try {
-      const patterns = readFileSync(ignorePath, "utf-8")
-        .split(/\r?\n/)
-        .map((line) => prefixIgnorePattern(line, prefix))
-        .filter((line): line is string => Boolean(line));
-      if (patterns.length > 0) ig.add(patterns);
-    } catch {
-      // An unreadable ignore file ignores nothing.
-    }
+    if (!statSync(ignorePath, {throwIfNoEntry: false})?.isFile()) continue;
+    const patterns = readFileSync(ignorePath, "utf-8")
+      .split(/\r?\n/)
+      .map((line) => prefixIgnorePattern(line, prefix))
+      .filter((line): line is string => Boolean(line));
+    if (patterns.length > 0) ig.add(patterns);
   }
 }
 
@@ -91,9 +87,10 @@ function validateDescription(description: unknown): string[] {
 
 function loadSkillFromFile(filePath: string, diagnostics: Diagnostic[]): Skill | undefined {
   const isDeclaredSkill = basename(filePath) === "SKILL.md";
+  const content = readFileSync(filePath, "utf-8");
   let frontmatter: Record<string, unknown>;
   try {
-    frontmatter = parseFrontmatter(readFileSync(filePath, "utf-8"));
+    frontmatter = parseFrontmatter(content);
   } catch (error) {
     if (isDeclaredSkill) diagnostics.push({message: error instanceof Error ? error.message : "failed to parse skill file", path: filePath});
     return undefined;
@@ -114,62 +111,50 @@ function loadSkillFromFile(filePath: string, diagnostics: Diagnostic[]): Skill |
 }
 
 /** A directory holding SKILL.md is not searched further. */
-function loadSkillsFromDir(dir: string, includeRootFiles: boolean, diagnostics: Diagnostic[], ignoreMatcher?: IgnoreMatcher, rootDir?: string): Skill[] {
+function loadSkillsFromDir(root: string, diagnostics: Diagnostic[], paths: Set<string>): Skill[] {
   const skills: Skill[] = [];
-  if (!existsSync(dir)) return skills;
+  const visited = new Set<string>();
+  const ig = ignore();
 
-  const root = rootDir ?? dir;
-  const ig = ignoreMatcher ?? ignore();
-  addIgnoreRules(ig, dir, root);
+  function visit(dir: string): void {
+    paths.add(dir);
+    const target = realPath(dir);
+    if (visited.has(target)) return;
+    visited.add(target);
+    if (!statSync(dir, {throwIfNoEntry: false})) return;
 
-  try {
     const entries = readdirSync(dir, {withFileTypes: true});
+    addIgnoreRules(ig, dir, root);
+    // Preserve precedence and prompt order even when the filesystem reorders entries.
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const declared = entries.find((entry) => entry.name === "SKILL.md");
     if (declared) {
-      const fullPath = join(dir, declared.name);
-      let isFile = declared.isFile();
-      if (declared.isSymbolicLink()) {
-        try {
-          isFile = statSync(fullPath).isFile();
-        } catch {
-          isFile = false;
-        }
-      }
-      if (isFile && !ig.ignores(toPosixPath(relative(root, fullPath)))) {
-        const skill = loadSkillFromFile(fullPath, diagnostics);
+      const file = join(dir, declared.name);
+      if (declared.isSymbolicLink()) paths.add(file);
+      if (statSync(file, {throwIfNoEntry: false})?.isFile() && !ig.ignores(toPosixPath(relative(root, file)))) {
+        const skill = loadSkillFromFile(file, diagnostics);
         if (skill) skills.push(skill);
-        return skills;
+        return;
       }
     }
 
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-      const fullPath = join(dir, entry.name);
-      let isDirectory = entry.isDirectory();
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        try {
-          const stats = statSync(fullPath);
-          isDirectory = stats.isDirectory();
-          isFile = stats.isFile();
-        } catch {
-          continue;
-        }
+      const path = join(dir, entry.name);
+      const stats = entry.isSymbolicLink() ? statSync(path, {throwIfNoEntry: false}) : entry;
+      const rel = toPosixPath(relative(root, path));
+      if (ig.ignores(stats?.isDirectory() ? `${rel}/` : rel)) continue;
+      // Pi follows a link when it is a target, but not when listing its parent.
+      if (entry.isSymbolicLink()) paths.add(path);
+      if (stats?.isDirectory()) visit(path);
+      else if (stats?.isFile() && dir === root && entry.name.endsWith(".md")) {
+        const skill = loadSkillFromFile(path, diagnostics);
+        if (skill) skills.push(skill);
       }
-
-      const relPath = toPosixPath(relative(root, fullPath));
-      if (ig.ignores(isDirectory ? `${relPath}/` : relPath)) continue;
-      if (isDirectory) {
-        skills.push(...loadSkillsFromDir(fullPath, false, diagnostics, ig, root));
-        continue;
-      }
-      if (!isFile || !includeRootFiles || !entry.name.endsWith(".md")) continue;
-      const skill = loadSkillFromFile(fullPath, diagnostics);
-      if (skill) skills.push(skill);
     }
-  } catch {
-    // An unreadable directory holds no skills.
   }
+
+  visit(root);
   return skills;
 }
 
@@ -199,14 +184,14 @@ function ancestorSkillDirs(startDir: string): string[] {
 }
 
 /** A name's first skill wins, the user's `~/.agents/skills` before the project's. */
-export function loadSkills(input: {readonly cwd: string; readonly home: string}): {readonly skills: Skill[]; readonly diagnostics: Diagnostic[]} {
+export function loadSkills(input: {readonly cwd: string; readonly home: string}, paths = new Set<string>()): {readonly skills: Skill[]; readonly diagnostics: Diagnostic[]} {
   const diagnostics: Diagnostic[] = [];
   const byName = new Map<string, Skill>();
   const seenFiles = new Set<string>();
   const userDir = join(input.home, AGENTS_DIR, "skills");
   const dirs = [userDir, ...ancestorSkillDirs(input.cwd).filter((dir) => realPath(dir) !== realPath(userDir))];
   for (const dir of dirs) {
-    for (const skill of loadSkillsFromDir(dir, true, diagnostics)) {
+    for (const skill of loadSkillsFromDir(dir, diagnostics, paths)) {
       const file = realPath(skill.filePath);
       if (seenFiles.has(file)) continue;
       const winner = byName.get(skill.name);

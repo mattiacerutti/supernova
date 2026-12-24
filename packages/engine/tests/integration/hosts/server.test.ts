@@ -2,6 +2,7 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {CatalogNative} from "@supernova/engine/features/catalog/contract";
+import {Session} from "@supernova/engine/features/chat/natives/session";
 import type {Reference, Watchable} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
@@ -12,7 +13,7 @@ import {CatalogService, SessionReportsService} from "@supernova/contracts/servic
 import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
-import {TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {ComposerService, TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {gate} from "@tests/support/async";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents, waitUntil} from "@tests/support/test-runtime";
@@ -102,11 +103,11 @@ describe("the server host over the wire", () => {
     const paused = new Promise<void>((resolve) => {
       resume = resolve;
     });
-    const load = pi.resources.load.bind(pi.resources);
-    const gate = vi.spyOn(pi.resources, "load").mockImplementation(async (cwd: string) => {
+    const watch = pi.promptFiles.watch.bind(pi.promptFiles);
+    const gate = vi.spyOn(pi.promptFiles, "watch").mockImplementation(async (...args) => {
       loaded();
       await paused;
-      return load(cwd);
+      return watch(...args);
     });
     pi.faux.setResponses([fauxAssistantMessage("Finished without the browser.")]);
     try {
@@ -385,9 +386,11 @@ describe("the server host over the wire", () => {
     expect(saved).toBeGreaterThan(1);
     await first.unregister();
 
+    const opens = vi.spyOn(Session, "open");
+    cleanups.push(async () => opens.mockRestore());
     const second = await createPiTestRuntime({root});
     expect(await second.list(project)).toMatchObject([{id: sessionId, conversation: saved}]);
-    expect(second.loadCount).toBe(0);
+    expect(opens).not.toHaveBeenCalled();
     expect((await second.chat.current(sessionId)).undone.items).not.toHaveLength(0);
     await second.chat.stop(sessionId);
     // Reproduce a crash between committing the main conversation change and reporting it to the catalog.
@@ -395,10 +398,11 @@ describe("the server host over the wire", () => {
     await catalog.setConversation(sessionId, 1);
     await second.unregister();
 
+    opens.mockClear();
     const third = await createPiTestRuntime({root});
     cleanups.push(() => third.unregister());
     expect(await third.list(project)).toMatchObject([{id: sessionId, conversation: 1}]);
-    expect(third.loadCount).toBe(0);
+    expect(opens).not.toHaveBeenCalled();
     await expect(third.server.client.get(ChatService, {sessionId, conversationId: 1}, context, {readyTimeout: 1000})).rejects.toThrow("no longer main");
     await waitUntil(async () => expect(await third.store.find(sessionId)).toMatchObject({conversation: saved}));
     expect((await third.chat.current(sessionId)).undone.items).not.toHaveLength(0);
@@ -430,6 +434,7 @@ describe("the server host over the wire", () => {
     expect(worker.granted.has("worker")).toBe(true);
     expect(worker.granted.has("report")).toBe(true);
     worker.release();
+    await expect(host.get(ComposerService, {projectPath: "/repo", cwd: "/repo"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(CatalogService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(ChatService, {conversationId: 1, sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
   });

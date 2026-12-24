@@ -2,14 +2,14 @@
 import type {PromptInput, PromptSection} from "@earendil-works/pi-durable";
 import {section} from "@earendil-works/pi-durable";
 import type {PromptedTool} from "@supernova/engine/features/chat/tools/prompted-tool";
-import type {ProjectResources} from "@supernova/engine/features/workspace/contract";
+import type {ContextFile, Prompt, Skill} from "@supernova/engine/features/workspace/contract";
 import {formatSkillsForPrompt} from "@supernova/engine/features/chat/lib/prompt/skills";
 
 function renderPreamble(): string {
   return "You are a coding assistant running inside Supernova, a coding agent harness. Help users inspect files, run commands, and modify code.";
 }
 
-function renderProjectContext(contextFiles: PromptResources["contextFiles"]): string | undefined {
+function renderProjectContext(contextFiles: readonly ContextFile[]): string | undefined {
   if (contextFiles.length === 0) return undefined;
   return [
     "Project-specific instructions and guidelines:",
@@ -53,10 +53,9 @@ function renderRules(tools: readonly PromptedTool[]): string {
   return rules.map((rule) => `- ${rule}`).join("\n");
 }
 
-function renderSkills(tools: readonly PromptedTool[], resources: () => PromptResources): string | undefined {
+function renderSkills(tools: readonly PromptedTool[], skills: readonly Skill[]): string | undefined {
   const readTool = (["read", "bash"] as const).find((name) => tools.some((tool) => tool.name === name));
   if (!readTool) return undefined;
-  const {skills} = resources();
   if (skills.length === 0) return undefined;
   return formatSkillsForPrompt(skills, readTool).trim() || undefined;
 }
@@ -65,16 +64,13 @@ function renderCwd({env, agent}: PromptInput, fallback: string): string {
   return (env?.cwd ?? agent.cwd ?? fallback).replace(/\\/g, "/");
 }
 
-export type PromptResources = ProjectResources;
-
-export function createPromptSections(input: {readonly cwd: string; readonly resources: () => PromptResources}): PromptSection<PromptedTool>[] {
-  const {cwd, resources} = input;
+export function createPromptSections(prompt: Prompt): PromptSection<PromptedTool>[] {
   return [
     section<PromptedTool>("preamble", renderPreamble, {tag: false}),
     section<PromptedTool>("tools", ({agent}) => renderTools(agent.tools)),
     section<PromptedTool>("rules", ({agent}) => renderRules(agent.tools)),
-    section<PromptedTool>("project_context", () => renderProjectContext(resources().contextFiles)),
-    section<PromptedTool>("skills", ({agent}) => renderSkills(agent.tools, resources)),
-    section<PromptedTool>("cwd", (prompt) => renderCwd(prompt, cwd)),
+    section<PromptedTool>("project_context", () => renderProjectContext(prompt.current().contextFiles)),
+    section<PromptedTool>("skills", ({agent}) => renderSkills(agent.tools, prompt.current().skills)),
+    section<PromptedTool>("cwd", (input) => renderCwd(input, prompt.cwd)),
   ];
 }

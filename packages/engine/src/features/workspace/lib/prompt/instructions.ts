@@ -11,15 +11,12 @@ export interface ContextFile {
   readonly content: string;
 }
 
-function loadContextFileFromDir(dir: string): ContextFile | undefined {
+function loadContextFileFromDir(dir: string, paths?: Set<string>): ContextFile | undefined {
   for (const filename of INSTRUCTION_FILES) {
     const path = join(dir, filename);
-    try {
-      if (!statSync(path).isFile()) continue;
-      return {path, content: stripBom(readFileSync(path, "utf-8"))};
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`Warning: Could not read ${path}: ${error}`);
-    }
+    paths?.add(path);
+    if (!statSync(path, {throwIfNoEntry: false})?.isFile()) continue;
+    return {path, content: stripBom(readFileSync(path, "utf-8"))};
   }
   return undefined;
 }
@@ -86,10 +83,10 @@ function findShadowedContextFile(cwd: string): string | undefined {
 }
 
 /** In prompt order: outermost first, so the project's own instructions come last. */
-export function loadContextFiles(input: {readonly cwd: string; readonly home: string}): ContextFile[] {
+export function loadContextFiles(input: {readonly cwd: string; readonly home: string}, paths?: Set<string>): ContextFile[] {
   const files: ContextFile[] = [];
   const seen = new Set<string>();
-  const shared = loadContextFileFromDir(join(input.home, AGENTS_DIR));
+  const shared = loadContextFileFromDir(join(input.home, AGENTS_DIR), paths);
   if (shared) {
     files.push(shared);
     seen.add(shared.path);
@@ -100,7 +97,7 @@ export function loadContextFiles(input: {readonly cwd: string; readonly home: st
   const shadowed = findShadowedContextFile(cwd);
   let dir = cwd;
   for (;;) {
-    const file = loadContextFileFromDir(dir);
+    const file = loadContextFileFromDir(dir, paths);
     const isShadowed = shadowed !== undefined && file !== undefined && pathsEqual(join(realPath(dir), basename(file.path)), shadowed);
     if (file && !isShadowed && !seen.has(file.path)) {
       ancestors.unshift(file);

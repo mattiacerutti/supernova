@@ -203,6 +203,60 @@ test.describe("starting a session", () => {
       expect(await project.read("from-worktree.txt"), "the project's own checkout is untouched").toBeUndefined();
     });
 
+    test("leaving a worktree while models are loading doesn't report a failure", async ({app, model, project}) => {
+      model.reply("Ready to work.");
+      await chooseWorktree(app);
+      await app.composer.send("Open the checkout");
+      await expect(app.timeline.text("Ready to work.")).toBeVisible();
+      await project.project.startSession();
+
+      let paused = false;
+      const queued: Array<() => void> = [];
+      await app.page.routeWebSocket(/\/ws$/, (ws) => {
+        ws.connectToServer().onMessage((message) => {
+          if (paused) queued.push(() => ws.send(message));
+          else ws.send(message);
+        });
+      });
+      await app.reload();
+      await expect(app.composer.editor).toBeEditable();
+      paused = true;
+      await app.sidebar.open(ScriptedModel.title);
+      await expect.poll(() => queued.length).toBeGreaterThan(0);
+      await project.project.startSession();
+      paused = false;
+      for (const deliver of queued) deliver();
+      await app.composer.type("$missing");
+      await expect(app.page.getByText("No items", {exact: true})).toBeVisible();
+      await expect(app.page.getByText("Unable to load models")).toHaveCount(0);
+    });
+
+    test("the composer follows the worktree's skills and files, not the project's", async ({app, model, project}) => {
+      model.useTools(
+        [
+          {name: "write", arguments: {path: "checkout-only.txt", content: "local"}},
+          {name: "write", arguments: {path: ".agents/skills/publish/SKILL.md", content: "---\nname: publish\ndescription: Publish this checkout\n---\nShip it."}},
+        ],
+        "Checkout ready."
+      );
+      await chooseWorktree(app);
+      await app.composer.send("Set up my checkout");
+      await expect(app.timeline.text("Checkout ready.")).toBeVisible();
+      await app.composer.type("use $pub");
+      await app.composer.suggestion("Publish").click();
+      await app.composer.type("on @checkout-on");
+      await app.composer.suggestion("checkout-only.txt").click();
+      model.reply("Published.");
+      await app.composer.submit();
+      await expect(app.timeline.text("Published.")).toBeVisible();
+      expect(model.requests.at(-1)?.prompt).toContain("Ship it.");
+      expect(model.requests.at(-1)?.prompt).toContain("@checkout-only.txt");
+
+      await project.project.startSession();
+      await app.composer.type("$pub");
+      await expect(app.page.getByText("No items", {exact: true})).toBeVisible();
+    });
+
     test("that cannot be created returns to the new-session screen with the message kept", async ({app, project}) => {
       await chooseWorktree(app);
       // The base branch disappears between choosing it and sending, as when another tool deletes it.

@@ -2,13 +2,13 @@ import type {Facet, FacetHost} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import type {TerminalList} from "@supernova/contracts/services/workspace/services";
-import {TerminalService, WorkspaceDirectoryService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {ComposerService, TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import {PiExtensionsNative} from "@supernova/engine/features/extensions/contract";
 import {ProvidersNative} from "@supernova/engine/features/providers/contract";
 import {browse, createDirectory} from "@supernova/engine/features/workspace/lib/files/directories";
 import {workspaceModels} from "@supernova/engine/features/workspace/operations/models";
-import {toComposerSuggestions} from "@supernova/engine/features/workspace/lib/prompt/suggestions";
-import {TerminalsNative, TerminalsState, WorkspaceResourcesNative} from "@supernova/engine/features/workspace/contract";
+import {skillSuggestions} from "@supernova/engine/features/workspace/lib/prompt/suggestions";
+import {PromptFilesNative, type Skill, TerminalsNative, TerminalsState} from "@supernova/engine/features/workspace/contract";
 import {spawnPty} from "@supernova/engine/features/workspace/lib/terminal/pty";
 import {Terminals} from "@supernova/engine/features/workspace/natives/terminal/terminals";
 import {Workspace} from "@supernova/engine/features/workspace/natives/workspace";
@@ -20,7 +20,7 @@ import {derivedState} from "@supernova/engine/lib/chord/state";
 export const workspaceFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   serveTerminalsState(host);
   serveWorkspaceService(host);
-  serveDirectory(host);
+  serveComposer(host);
   serveFiles(host);
   serveGit(host);
   serveTerminalService(host);
@@ -69,15 +69,22 @@ function serveWorkspaceService(host: FacetHost<RuntimePrincipal>): void {
   });
 }
 
-function serveDirectory(host: FacetHost<RuntimePrincipal>): void {
-  host.serve(WorkspaceDirectoryService, ({path}, principal, self) => {
+function serveComposer(host: FacetHost<RuntimePrincipal>): void {
+  host.serve(ComposerService, ({projectPath, cwd}, principal, self) => {
     if (!isOwner(principal)) throw forbidden("Only the owner uses the workspace.");
-    const resources = nativeOf(self, WorkspaceResourcesNative);
+    const prompts = nativeOf(self, PromptFilesNative);
     const extensions = nativeOf(self, PiExtensionsNative);
     const providers = nativeOf(self, ProvidersNative);
+    const workspace = new Workspace(cwd);
+    const skills = self.writable<readonly Skill[]>([]);
+    self.open(
+      () => prompts().watch(cwd, {skills: (items) => skills.set(items)}),
+      (held) => held.close()
+    );
     return {
-      models: action(() => workspaceModels(path, extensions(), providers())),
-      skills: action(async () => ({items: toComposerSuggestions(await resources().listSkills(path))})),
+      skills: derivedState(self, [skills], ([items]) => skillSuggestions(items)),
+      searchFiles: method((input) => workspace.searchFiles(input)),
+      models: action(() => workspaceModels(projectPath, extensions(), providers())),
     };
   });
 }
@@ -89,7 +96,6 @@ function serveFiles(host: FacetHost<RuntimePrincipal>): void {
     return {
       list: action(() => workspace.listFiles()),
       read: method((input) => workspace.readFile(input)),
-      search: method((input) => workspace.searchFiles(input)),
     };
   });
 }

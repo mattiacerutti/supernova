@@ -1,7 +1,7 @@
 import {execFileSync} from "node:child_process";
 import {chmodSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {afterEach, describe, expect, it} from "vitest";
 import {cleanupTempDirs} from "@tests/support/async";
 import {promptLayout} from "@tests/support/prompt-layout";
 import {loadContextFiles} from "@supernova/engine/features/workspace/lib/prompt/instructions";
@@ -10,7 +10,6 @@ const tempDirs: string[] = [];
 const layout = (files: Readonly<Record<string, string>>) => promptLayout(tempDirs, files);
 
 afterEach(() => {
-  vi.restoreAllMocks();
   cleanupTempDirs(tempDirs);
 });
 
@@ -47,14 +46,12 @@ describe("instructions", () => {
     expect(loadContextFiles({cwd: project, home})).toEqual([]);
   });
 
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("warns about an unreadable file and keeps the others", () => {
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("distinguishes an unreadable file from an absent instruction", () => {
     const {home, project} = layout({".agents/AGENTS.md": "user", "code/repo/app/AGENTS.md": "app"});
     const unreadable = join(home, ".agents", "AGENTS.md");
     chmodSync(unreadable, 0o000);
-    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      expect(loadContextFiles({cwd: project, home}).map((file) => file.content)).toEqual(["app"]);
-      expect(warning).toHaveBeenCalledWith(expect.stringContaining(`Could not read ${unreadable}`));
+      expect(() => loadContextFiles({cwd: project, home})).toThrow(/EACCES/);
     } finally {
       chmodSync(unreadable, 0o600);
     }

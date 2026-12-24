@@ -6,7 +6,7 @@ import type {ConversationId} from "@earendil-works/pi-durable";
 import type {CompactSessionPayload} from "@supernova/contracts/services/chat/procedures";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/catalog/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
-import {type Resources} from "@supernova/engine/features/workspace/contract";
+import type {Prompt} from "@supernova/engine/features/workspace/contract";
 import type {ChatRuntime} from "@supernova/engine/features/chat/contract";
 import type {SettingsFiles} from "@supernova/engine/features/settings/contract";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
@@ -17,7 +17,7 @@ import type {PiExtensions, SessionExtensions} from "@supernova/engine/features/e
 import {errorMessage} from "@supernova/engine/lib/errors";
 
 export interface SessionDeps extends ChatRuntime {
-  readonly resources: Resources;
+  readonly prompt: Prompt;
   readonly models: Models;
   readonly settings: SettingsFiles;
   /** Pi extensions and packages, until Chord plugins replace them. */
@@ -29,10 +29,6 @@ export interface SessionDeps extends ChatRuntime {
 
 export interface SessionPorts {
   readonly report: (report: SessionReport) => Promise<void>;
-}
-
-function cwdOf(record: SessionRecord): string {
-  return record.worktree?.path ?? record.projectPath;
 }
 
 export class Session {
@@ -49,20 +45,16 @@ export class Session {
   }
 
   public static async open(deps: SessionDeps, ports: SessionPorts, context: Context): Promise<Session> {
-    const cwd = cwdOf(deps.record);
-    // Read when the session opens: an edit to AGENTS.md or a skill shows in a session opened after it.
-    const resources = await deps.resources.load(cwd);
+    const {cwd} = deps.prompt;
     const piExtensions = await Session.loadPiExtensions(deps, ports);
     let titled = deps.record.title !== undefined;
     let reportedActivity: SessionActivity | undefined;
     const file = await SessionFile.open(
       {
-        cwd,
+        prompt: deps.prompt,
         models: deps.models,
         settings: () => deps.settings.for(cwd),
         images: deps.images,
-        skills: deps.resources,
-        resources: () => resources,
         extensions: () => [...deps.extensions, ...piExtensions.extensions],
         sessionId: deps.record.id,
         store: deps.store,
@@ -101,7 +93,7 @@ export class Session {
 
   // Pi extensions: loaded per project, their notices reported in the session.
   private static loadPiExtensions(deps: SessionDeps, ports: SessionPorts): Promise<SessionExtensions> {
-    return deps.piExtensions.forSession(cwdOf(deps.record), (notice) => void ports.report({kind: "notice", notice: {level: "warning", ...notice}}).catch(() => undefined));
+    return deps.piExtensions.forSession(deps.prompt.cwd, (notice) => void ports.report({kind: "notice", notice: {level: "warning", ...notice}}).catch(() => undefined));
   }
 
   // Pi extensions: an update replaces this session's with the new ones; running work keeps the old code.
