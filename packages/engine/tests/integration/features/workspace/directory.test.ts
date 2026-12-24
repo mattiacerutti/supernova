@@ -4,7 +4,7 @@ import {join} from "node:path";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {compile} from "@earendil-works/pi-schema";
 import {SkillSuggestions} from "@supernova/contracts/services/workspace/schemas";
-import {ComposerService} from "@supernova/contracts/services/workspace/services";
+import {WorkspaceDirectoryService} from "@supernova/contracts/services/workspace/services";
 import {afterEach, beforeEach, describe, expect, it} from "vitest";
 import {createPiTestRuntime, waitUntil} from "@tests/support/test-runtime";
 import {startTestServerHost} from "@tests/support/server-host";
@@ -14,7 +14,7 @@ async function writeSkill(dir: string, name: string, description: string): Promi
   await writeFile(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n`);
 }
 
-describe("composer suggestions", () => {
+describe("workspace directory", () => {
   let home: string;
   let project: string;
 
@@ -33,7 +33,7 @@ describe("composer suggestions", () => {
     const root = join(home, ".supernova");
     const server = await startTestServerHost({root, home: () => home});
 
-    const service = await server.client.get(ComposerService, {projectPath: project, cwd: project}, context);
+    const service = await server.client.get(WorkspaceDirectoryService, {path: project}, context);
     const watch = await service.skills.watch(context);
     watch.start(async () => undefined);
     return {
@@ -83,17 +83,22 @@ describe("composer suggestions", () => {
     }
   });
 
-  it("loads project extensions and refreshes credentials before listing models even in a worktree", async () => {
+  it("loads the directory's extensions and refreshes credentials only when listing models", async () => {
     const extension = join(project, "provider.ts");
     await writeFile(extension, 'export default (pi) => { pi.registerProvider("anthropic", {name: "Project Anthropic"}); };');
     await mkdir(join(project, ".supernova"));
     await writeFile(join(project, ".supernova", "settings.json"), JSON.stringify({extensions: [extension]}));
     const pi = await createPiTestRuntime();
     try {
-      const composer = await pi.server.client.get(ComposerService, {projectPath: project, cwd: pi.defaultProjectRoot}, context);
-      const models = await composer.models(context).finally(() => composer.release());
-      expect(pi.refreshCount).toBe(1);
-      expect(models).toContainEqual(expect.objectContaining({id: "claude-sonnet", name: "Claude Sonnet", providerId: "anthropic", providerName: "Project Anthropic"}));
+      const directory = await pi.server.client.get(WorkspaceDirectoryService, {path: project}, context);
+      try {
+        expect(pi.refreshCount).toBe(0);
+        const models = await directory.models(context);
+        expect(pi.refreshCount).toBe(1);
+        expect(models).toContainEqual(expect.objectContaining({id: "claude-sonnet", name: "Claude Sonnet", providerId: "anthropic", providerName: "Project Anthropic"}));
+      } finally {
+        directory.release();
+      }
     } finally {
       await pi.unregister();
     }

@@ -122,11 +122,7 @@ interface WorkspacePickerProps {
 
 export default function WorkspacePicker(props: WorkspacePickerProps) {
   const {worktreeBranch} = props;
-  const {
-    disabled,
-    draft,
-    source: {projectPath},
-  } = useComposerContext();
+  const {disabled, draft, projectPath} = useComposerContext();
   const editable = worktreeBranch === undefined;
   const branchesQuery = useWorkspaceBranches(projectPath, {enabled: editable});
 

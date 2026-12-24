@@ -2,7 +2,7 @@ import {chmodSync, mkdirSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {SystemMessage} from "@earendil-works/pi-ai";
-import {ComposerService} from "@supernova/contracts/services/workspace/services";
+import {WorkspaceDirectoryService} from "@supernova/contracts/services/workspace/services";
 import * as discovery from "@supernova/engine/features/workspace/lib/prompt/skills";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, waitUntil} from "@tests/support/test-runtime";
@@ -95,16 +95,15 @@ describe("a workspace's live prompt", () => {
   });
 
   it("shares the last complete load across chats and the picker until the last holder leaves", async () => {
-    const projectPath = pi.defaultProjectRoot;
-    const composer = await pi.server.client.get(ComposerService, {projectPath, cwd: projectPath}, context);
-    const watch = await composer.skills.watch(context);
+    const directory = await pi.server.client.get(WorkspaceDirectoryService, {path: pi.defaultProjectRoot}, context);
+    const watch = await directory.skills.watch(context);
     watch.start(async () => undefined);
     try {
       const {info} = await pi.createSession();
       await send(info.id);
       await pi.chat.stop(info.id);
       skill("Still watching");
-      await waitUntil(() => expect(composer.skills.value[0]?.subtitle).toBe("Still watching"), watched);
+      await waitUntil(() => expect(directory.skills.value[0]?.subtitle).toBe("Still watching"), watched);
 
       // Only a new, independent scan would see the incomplete workspace.
       renameSync(skills, `${skills}.old`);
@@ -118,7 +117,7 @@ describe("a workspace's live prompt", () => {
       await pi.chat.stop(next.info.id);
     } finally {
       await watch.stop();
-      composer.release();
+      directory.release();
     }
     const fresh = await pi.createSession();
     const [system] = await send(fresh.info.id);
@@ -129,8 +128,8 @@ describe("a workspace's live prompt", () => {
 
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("keeps both consumers on the previous load when only instructions fail", async () => {
     const {info} = await pi.createSession();
-    const composer = await pi.server.client.get(ComposerService, {projectPath: info.cwd, cwd: info.cwd}, context);
-    const watch = await composer.skills.watch(context);
+    const directory = await pi.server.client.get(WorkspaceDirectoryService, {path: info.cwd}, context);
+    const watch = await directory.skills.watch(context);
     watch.start(async () => undefined);
     try {
       const initial = await send(info.id);
@@ -138,11 +137,11 @@ describe("a workspace's live prompt", () => {
       chmodSync(instructions, 0);
       skill("New description");
       await waitUntil(() => expect(warning).toHaveBeenCalledWith(expect.stringContaining("EACCES")), watched);
-      expect(composer.skills.value[0]?.subtitle).toBe("Review the diff");
+      expect(directory.skills.value[0]?.subtitle).toBe("Review the diff");
       expect(await send(info.id)).toEqual(initial);
       chmodSync(instructions, 0o600);
       writeFileSync(instructions, "Restored instructions");
-      await waitUntil(() => expect(composer.skills.value[0]?.subtitle).toBe("New description"), watched);
+      await waitUntil(() => expect(directory.skills.value[0]?.subtitle).toBe("New description"), watched);
       expect((await send(info.id)).at(-1)?.sections).toEqual({
         project_context: expect.stringContaining("Restored instructions"),
         skills: expect.stringContaining("New description"),
@@ -150,7 +149,7 @@ describe("a workspace's live prompt", () => {
     } finally {
       chmodSync(instructions, 0o600);
       await watch.stop();
-      composer.release();
+      directory.release();
     }
   });
 });

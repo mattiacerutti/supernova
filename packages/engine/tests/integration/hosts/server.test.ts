@@ -8,7 +8,7 @@ import {CatalogService, SessionReportsService} from "@supernova/contracts/servic
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
-import {ComposerService, TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {TerminalService, WorkspaceDirectoryService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents, waitUntil} from "@tests/support/test-runtime";
 import {shellCommand, testShell, TestViewer} from "@tests/support/terminal";
@@ -315,7 +315,7 @@ describe("the server host over the wire", () => {
     expect(worker.granted.has("worker")).toBe(true);
     expect(worker.granted.has("report")).toBe(true);
     worker.release();
-    await expect(host.get(ComposerService, {projectPath: "/repo", cwd: "/repo"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
+    await expect(host.get(WorkspaceDirectoryService, {path: "/repo"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(CatalogService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(ChatService, {sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
   });
@@ -360,6 +360,7 @@ describe("the server host over the wire", () => {
 
     const created = await workspace.createDirectory({path: `${pi.defaultProjectRoot}/made-over-the-wire`}, context);
     expect(created).toEqual({path: `${pi.defaultProjectRoot}/made-over-the-wire`});
+    await expect(files.search({query: "made-over"}, context)).resolves.toMatchObject({items: [{path: "@made-over-the-wire/"}]});
     // The default project is a plain folder, not a Git repository.
     await expect(git.branches(context)).rejects.toMatchObject({code: "WorkspaceNotARepositoryError"});
     // A member of an error union (`WorkspaceFileError`) keeps its own tag.
