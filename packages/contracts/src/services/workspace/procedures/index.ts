@@ -6,6 +6,6 @@ export * from "./files/list-workspace-files";
 export * from "./files/read-workspace-file";
 export * from "./terminals/terminals";
 export * from "./files/create-folder";
-export * from "./files/search-workspace-files";
+export * from "./files/list-folder-files";
 export * from "./files/list-folder-suggestions";
 export * from "./list-models";

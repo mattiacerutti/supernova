@@ -23,8 +23,8 @@ interface ComposerEditorProps {
 
 export default function ComposerEditor(props: ComposerEditorProps) {
   const {className, editor, onPaste, onSubmit, onSuggestionMatchChange, placeholder, slashCommandActions, suggestionMatch, value} = props;
-  const {source} = useComposerContext();
-  const suggestions = useComposerSuggestions(source, suggestionMatch, slashCommandActions);
+  const {cwd} = useComposerContext();
+  const suggestions = useComposerSuggestions(cwd, suggestionMatch, slashCommandActions);
 
   const handleSelect = (item: ComposerSuggestionItem): void => {
     if (!suggestionMatch || !editor) return;

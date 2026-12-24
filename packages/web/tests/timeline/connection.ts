@@ -13,7 +13,7 @@ import {ExtensionsService} from "@supernova/contracts/services/extensions/servic
 import {ProvidersService} from "@supernova/contracts/services/providers/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {CatalogService} from "@supernova/contracts/services/catalog/services";
-import {ComposerService, TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {TerminalService, WorkspaceDirectoryService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import type {RuntimeClient} from "@/runtime/client";
 import {ownerTick, Published, testRuntimeClient} from "@tests/support/test-server";
 import {assistantEntry, isTurnEntry, page, runningLive, toolCall, transcript, userEntry} from "@tests/support/session";
@@ -119,14 +119,14 @@ class TimelineServer {
         createDirectory: ({path}) => value({path}),
         browse: ({query}) => value({homePath: TIMELINE_PROJECT_PATH, query, queryPath: query || TIMELINE_PROJECT_PATH, queryPathType: "directory", suggestions: []}),
       }));
-      host.serve(ComposerService, (_params, _principal, self) => ({
+      host.serve(WorkspaceDirectoryService, (_params, _principal, self) => ({
         skills: new Published<never[]>([]).member(self),
-        searchFiles: ({query}) => value({items: [], query}),
         models: () => value([timelineModelDetails]),
       }));
       host.serve(WorkspaceFilesService, () => ({
         list: () => value({files: []}),
         read: () => value({content: ""}),
+        search: ({query}) => value({items: [], query}),
       }));
       host.serve(WorkspaceGitService, () => ({
         branches: async () => fail("WorkspaceNotARepositoryError", "Not a repository."),
