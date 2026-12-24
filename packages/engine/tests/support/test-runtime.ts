@@ -4,7 +4,7 @@ import {join, sep} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import type {Api, AssistantMessage as PiAssistantMessage, Context as PiContext, FauxProviderHandle, Model, ModelsSimpleStreamOptions, Provider} from "@earendil-works/pi-ai";
 import {fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, InMemoryModelsStore} from "@earendil-works/pi-ai";
-import type {Resources, Skill} from "@supernova/engine/features/workspace/lib/prompt/resources";
+import {PromptFilesNative} from "@supernova/engine/features/workspace/contract";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {Watchable} from "@earendil-works/chord";
 import {openStore, sqliteBackend} from "@earendil-works/chord";
@@ -115,8 +115,6 @@ export async function createPiTestRuntime(input?: {
   readonly tokensPerSecond?: number;
   /** The global settings.json; `setSettings` changes it as a user edits the file. */
   readonly settings?: SettingsData;
-  readonly skillContentByPath?: Readonly<Record<string, string>>;
-  readonly skills?: readonly Skill[];
   /** The data root; a test that restarts the server passes the same one twice. */
   readonly root?: string;
   /** More providers besides the faux Anthropic, as built-in ones. */
@@ -169,26 +167,14 @@ export async function createPiTestRuntime(input?: {
     providers = created;
     return created;
   };
-  let loadCount = 0;
-  const resources: Resources = {
-    load: async () => {
-      loadCount++;
-      return {contextFiles: [], skills: input?.skills ?? []};
-    },
-    listSkills: async () => input?.skills ?? [],
-    readSkillContent: async (skill) => {
-      const content = input?.skillContentByPath?.[skill.filePath];
-      if (content === undefined) throw new Error(`Missing test skill content for ${skill.filePath}`);
-      return content;
-    },
-  };
 
-  const server = await startTestServerHost({root, providers: providersOf, resources});
+  const server = await startTestServerHost({root, providers: providersOf, home: () => root});
   await providers!.refresh({allowNetwork: false});
   const ctx = BACKGROUND_CONTEXT;
   const owner = server.client;
   const host = server.serverHost.host;
   // The server's own natives, as its objects reach them.
+  const promptFiles = (await host.registry(PromptFilesNative, ctx)).value!.value;
   const catalog = (await host.registry(CatalogNative, ctx)).value!.value;
   const statusNative = (await host.registry(SessionStatusNative, ctx)).value!.value;
   const sessionHosts = (await host.registry(SessionHostsNative, ctx)).value!.value;
@@ -419,9 +405,7 @@ export async function createPiTestRuntime(input?: {
     defaultProjectRoot,
     store,
     faux,
-    get loadCount() {
-      return loadCount;
-    },
+    promptFiles,
     providers: providers!,
     models: providers!.models,
     credentials: providers!.stored.credentials,
@@ -432,7 +416,6 @@ export async function createPiTestRuntime(input?: {
     get refreshCount() {
       return refreshCount;
     },
-    resources,
     chat,
     sessionStorageRoot,
     sendMessage,

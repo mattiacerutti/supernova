@@ -8,8 +8,6 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ServerHost} from "@supernova/contracts/lib/protocol";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
 import {chatFacet} from "@supernova/engine/features/chat/facet";
-import type {Resources} from "@supernova/engine/features/workspace/contract";
-import {createResources} from "@supernova/engine/features/workspace/contract";
 import {SupernovaTools} from "@supernova/engine/features/chat/tools/web-fetch/tool";
 import {extensionsFacet} from "@supernova/engine/features/extensions/facet";
 import {PiExtensions} from "@supernova/engine/features/extensions/natives/pi-extensions";
@@ -25,6 +23,7 @@ import {settingsFacet} from "@supernova/engine/features/settings/facet";
 import {SettingsFiles} from "@supernova/engine/features/settings/natives/settings-files";
 import {TerminalsNative} from "@supernova/engine/features/workspace/contract";
 import {workspaceFacet} from "@supernova/engine/features/workspace/facet";
+import {PromptFiles} from "@supernova/engine/features/workspace/natives/prompt-files";
 import type {TerminalSocket} from "@supernova/engine/features/workspace/natives/terminal/terminal-viewer";
 import type {TerminalAdmission, Terminals} from "@supernova/engine/features/workspace/natives/terminal/terminals";
 import type {RuntimePaths} from "@supernova/engine/hosts/contract";
@@ -40,7 +39,6 @@ export interface ServerHostOptions {
   readonly root: string;
   /** Tests only. */
   readonly providers?: () => Providers;
-  readonly resources?: Resources;
   readonly home?: () => string;
 }
 
@@ -128,7 +126,7 @@ async function startServer(options: ServerHostOptions, serverStore: ChordStore, 
   const instances: ProcessInstances = {
     providers,
     settings,
-    resources: options.resources ?? createResources({home}),
+    promptFiles: new PromptFiles(home),
     chat: {
       extensions: [SupernovaTools],
       images: await images(),

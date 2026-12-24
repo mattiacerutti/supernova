@@ -6,15 +6,14 @@ import type {UserInput} from "@earendil-works/pi-durable";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import type {SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {UserEntryData, UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {Resources} from "@supernova/engine/features/workspace/contract";
+import type {Prompt} from "@supernova/engine/features/workspace/contract";
 import {agentFor, selectedModel} from "@supernova/engine/features/chat/lib/model-selection";
 import {prepareImages} from "@supernova/engine/features/chat/lib/user-message/images";
 import {messageText} from "@supernova/engine/features/chat/lib/user-message/text";
 
 export interface MessagePreparation {
-  readonly cwd: string;
+  readonly prompt: Prompt;
   readonly models: Models;
-  readonly skills: Resources;
   readonly images: ImageProcessor | undefined;
   readonly settings: () => {readonly imageAutoResize: boolean};
 }
@@ -28,7 +27,7 @@ function imagesOf(contentParts: readonly UserMessageContentPart[]): ImageContent
 export async function prepareMessage(deps: MessagePreparation, input: SendMessagePayload, turnIndex: number, context: Context) {
   const model = selectedModel(deps.models, input.modelReference);
   if (!(await awaitWithContext(deps.models.checkAuth(model.provider), context))) throw new Error(`No API key for ${model.provider}/${model.id}`);
-  const prompt = await awaitWithContext(messageText({contentParts: input.contentParts, projectPath: deps.cwd, resources: deps.skills}), context);
+  const prompt = await awaitWithContext(messageText(input.contentParts, deps.prompt), context);
   // Images are shown from the entry's content, other attachments are in the text.
   const contentParts = input.contentParts.map((part) => (part.type === "attachment" ? {...part, contentBase64: undefined} : part));
   const {images, hints} = await awaitWithContext(

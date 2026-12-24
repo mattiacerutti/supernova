@@ -1,5 +1,5 @@
 import {matchSorter} from "match-sorter";
-import type {ComposerSuggestionItem, ComposerSuggestionTriggerKind as ResourceTriggerKind} from "@supernova/contracts/services/workspace/procedures";
+import type {SkillSuggestion} from "@supernova/contracts/services/workspace/schemas";
 import type {Editor} from "@tiptap/core";
 import {Node} from "@tiptap/core";
 import type {ComposerSuggestionMatch, ComposerSuggestionTriggerKind} from "@/features/sessions/types/composer-suggestion";
@@ -53,16 +53,10 @@ function createSuggestionPlugin(input: {
   });
 }
 
-export function filterComposerSuggestions(items: readonly ComposerSuggestionItem[], kind: ResourceTriggerKind, query: string): ComposerSuggestionItem[] {
-  const candidates = items.filter((item) => (kind === "skill" ? item.kind === "skill" : item.kind !== "skill"));
-  const normalizedQuery = query.trim();
-  return (
-    normalizedQuery
-      ? matchSorter(candidates, normalizedQuery, {
-          keys: [(item) => ("name" in item ? item.name : item.title), (item) => item.subtitle ?? "", (item) => (item.kind === "prompt-template" ? item.prompt : "")],
-        })
-      : candidates
-  ).slice(0, MAX_SUGGESTIONS);
+export function filterSkills(items: readonly SkillSuggestion[], query: string): SkillSuggestion[] {
+  const term = query.trim();
+  const matches = term ? matchSorter(items, term, {keys: ["name", "subtitle"]}) : items;
+  return matches.slice(0, MAX_SUGGESTIONS);
 }
 
 export function findComposerSuggestionMatch(input: {char: string; startOfLine: boolean}): NonNullable<SuggestionOptions["findSuggestionMatch"]> {

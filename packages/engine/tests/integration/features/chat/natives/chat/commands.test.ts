@@ -49,11 +49,11 @@ describe("exclusive session commands", () => {
     await pi.chat.stop(sessionId);
     const started = gate();
     const resume = gate();
-    const load = pi.resources.load.bind(pi.resources);
-    vi.spyOn(pi.resources, "load").mockImplementationOnce(async (project) => {
+    const watch = pi.promptFiles.watch.bind(pi.promptFiles);
+    vi.spyOn(pi.promptFiles, "watch").mockImplementationOnce(async (...args) => {
       started.release();
       await resume.wait;
-      return load(project);
+      return watch(...args);
     });
     const opening = pi.chat.current(sessionId);
     await started.wait;
@@ -75,11 +75,11 @@ describe("exclusive session commands", () => {
     await pi.chat.undo({sessionId});
     const started = gate();
     const resume = gate();
-    const read = pi.resources.listSkills.bind(pi.resources);
-    vi.spyOn(pi.resources, "listSkills").mockImplementationOnce(async (project) => {
+    const check = pi.models.checkAuth.bind(pi.models);
+    vi.spyOn(pi.models, "checkAuth").mockImplementationOnce(async (...args) => {
       started.release();
       await resume.wait;
-      return read(project);
+      return check(...args);
     });
     const pending = expect(
       pi.chat.sendMessage({

@@ -5,9 +5,7 @@ import {json, serverHost} from "@supernova/contracts/lib/protocol";
 import type {
   FolderCreateResult,
   FolderSuggestionsListResult,
-  FolderFilesListResult,
   ListModelsResult,
-  ListSkillsResult,
   TerminalChannelResult,
   TerminalOpenResult,
   WorkspaceBranchesListResult,
@@ -15,12 +13,12 @@ import type {
   WorkspaceDiffContentsGetResult,
   WorkspaceFileReadResult,
   WorkspaceFilesListResult,
+  WorkspaceFilesSearchResult,
   WorkspaceRepositoriesListResult,
 } from "@supernova/contracts/services/workspace/procedures";
 import {
   FolderCreatePayload,
   FolderSuggestionsListPayload,
-  FolderFilesListPayload,
   TerminalClosePayload,
   TerminalOpenPayload,
   TerminalResizePayload,
@@ -28,8 +26,9 @@ import {
   WorkspaceChangesGetPayload,
   WorkspaceDiffContentsGetPayload,
   WorkspaceFileReadPayload,
+  WorkspaceFilesSearchPayload,
 } from "@supernova/contracts/services/workspace/procedures";
-import type {Terminal} from "@supernova/contracts/services/workspace/schemas";
+import type {SkillSuggestions, Terminal} from "@supernova/contracts/services/workspace/schemas";
 import {TerminalError, TerminalNotFoundError, WorkspaceFileError, WorkspaceGitError} from "@supernova/contracts/services/workspace/schemas";
 
 export interface TerminalList {
@@ -51,24 +50,24 @@ export const WorkspaceService = remote("supernova.service.workspace", {
   },
 });
 
-export const WorkspaceDirectoryService = remote("supernova.service.workspace-directory", {
+export const ComposerService = remote("supernova.service.composer", {
   version: 1,
-  params: {path: str({min: 1})},
+  params: {projectPath: str({min: 1}), cwd: str({min: 1})},
   hostAddress: serverHost,
+  state: {skills: json<SkillSuggestions>()},
   methods: {
-    skills: method(undefined, json<ListSkillsResult>()),
+    searchFiles: method(WorkspaceFilesSearchPayload, json<WorkspaceFilesSearchResult>()),
     models: method(undefined, json<ListModelsResult>()),
   },
 });
 
 export const WorkspaceFilesService = remote("supernova.service.workspace-files", {
-  version: 1,
+  version: 2,
   params: {path: str({min: 1})},
   hostAddress: serverHost,
   methods: {
     list: method(undefined, json<WorkspaceFilesListResult>()),
     read: method(WorkspaceFileReadPayload, json<WorkspaceFileReadResult>()),
-    search: method(FolderFilesListPayload, json<FolderFilesListResult>()),
   },
 });
 

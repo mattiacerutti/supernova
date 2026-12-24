@@ -184,7 +184,7 @@ interface SessionComposerProps {
 
 export default function SessionComposer(props: SessionComposerProps) {
   const {autoFocus = false, bottomBar, children, onInterrupt, onSubmit, placeholder = DEFAULT_PLACEHOLDER, slashCommandActions, streamStatus = "idle", topExtension} = props;
-  const {attachments, disabled, draft, projectPath} = useComposerContext();
+  const {attachments, disabled, draft} = useComposerContext();
 
   const [draftText, setDraftText] = useState(() => textFromComposerContentParts(draft.contentParts));
   const [suggestionMatch, setSuggestionMatch] = useState<ComposerSuggestionMatch | null>(null);
@@ -268,7 +268,6 @@ export default function SessionComposer(props: SessionComposerProps) {
               onSubmit={submit}
               onSuggestionMatchChange={setSuggestionMatch}
               placeholder={placeholder}
-              projectPath={projectPath}
               slashCommandActions={slashCommandActions}
               suggestionMatch={suggestionMatch}
               value={draftText}

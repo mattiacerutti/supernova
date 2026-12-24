@@ -3,9 +3,10 @@ import type {Context} from "@earendil-works/chord/context";
 import {allow, constant, defineFacet, deny} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService} from "@supernova/contracts/services/chat/services";
+import type {SessionReport} from "@supernova/contracts/services/catalog/procedures";
 import {SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
-import {WorkspaceResourcesNative} from "@supernova/engine/features/workspace/contract";
+import {PromptFilesNative} from "@supernova/engine/features/workspace/contract";
 import {chatDocument, contextKey} from "@supernova/engine/features/chat/lib/transcript/document";
 import {ChatNative, ChatRuntimeNative, ChatState, SessionStoreNative} from "@supernova/engine/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/engine/features/extensions/contract";
@@ -32,24 +33,30 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
 
   host.serve(ChatState, (_params, self) => {
     const info = self.get(SessionInfo, {});
-    const resources = nativeOf(self, WorkspaceResourcesNative);
+    const promptFiles = nativeOf(self, PromptFilesNative);
     const runtime = nativeOf(self, ChatRuntimeNative);
     const providers = nativeOf(self, ProvidersNative);
     const settings = nativeOf(self, SettingsNative);
     const piExtensions = nativeOf(self, PiExtensionsNative);
     const store = nativeOf(self, SessionStoreNative);
     const status = self.get(SessionReportsService, {});
+    // Async: a reference the host's close ended rejects instead of throwing.
+    const report = async (value: SessionReport, context: Context) => {
+      await status.report!(value, context);
+    };
 
+    const prompt = self.open(
+      (context) =>
+        promptFiles().watch(info.record.value.worktree?.path ?? info.record.value.projectPath, {
+          warn: (message) => void report({kind: "notice", notice: {level: "warning", message}}, context).catch(() => undefined),
+        }),
+      (held) => held.close()
+    );
     const chat = self.open(
       (context) =>
         Chat.open(
-          {...runtime(), resources: resources(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
-          {
-            // Async: a reference the host's close ended rejects instead of throwing.
-            report: async (report) => {
-              await status.report!(report, context);
-            },
-          },
+          {...runtime(), prompt: prompt.value, models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
+          {report: (value) => report(value, context)},
           context
         ),
       (opened, _reason, context) => opened.close(context)

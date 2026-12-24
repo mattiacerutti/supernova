@@ -129,6 +129,7 @@ export default function SessionPage(props: SessionPageProps) {
     initialModelReference: agent?.model && {id: agent.model.modelId, providerId: agent.model.provider, thinkingLevel: agent.thinkingLevel ?? "off"},
     modelDefaults: configuration.data?.modelDefaults,
     projectPath,
+    worktreePath: worktree?.path,
     sessionId,
   });
   const {replaceContentParts} = composer.draft;

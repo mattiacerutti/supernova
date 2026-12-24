@@ -11,6 +11,7 @@ All notable changes to Supernova are documented in this file.
 ### Changed
 
 - Changed agent replies and reasoning to format Markdown as it arrives instead of waiting for the next paragraph.
+- Changed open chats to pick up edits to instructions and skills on the next model request and refresh the `$` menu automatically.
 
 ### Fixed
 

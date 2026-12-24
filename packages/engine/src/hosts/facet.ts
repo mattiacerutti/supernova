@@ -1,7 +1,7 @@
 import type {Facet, FacetHost, FacetSelf, ChordStore} from "@earendil-works/chord";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {WorkspaceResourcesNative, type Resources} from "@supernova/engine/features/workspace/contract";
+import {PromptFilesNative, type PromptFiles} from "@supernova/engine/features/workspace/contract";
 import type {ChatRuntime} from "@supernova/engine/features/chat/contract";
 import {ChatRuntimeNative, SessionStoreNative} from "@supernova/engine/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/engine/features/extensions/contract";
@@ -22,7 +22,7 @@ export interface ProcessInstances {
   readonly providers: Providers;
   readonly settings: SettingsFiles;
   readonly chat: ChatRuntime;
-  readonly resources: Resources;
+  readonly promptFiles: PromptFiles;
   readonly piExtensions: PiExtensions;
 }
 
@@ -35,8 +35,9 @@ function serveInstances(host: FacetHost<RuntimePrincipal>, self: FacetSelf, path
   serveNative(host, SettingsNative);
   self.contribute(SettingsNative, {value: instances.settings});
 
-  serveNative(host, WorkspaceResourcesNative);
-  self.contribute(WorkspaceResourcesNative, {value: instances.resources});
+  serveNative(host, PromptFilesNative);
+  self.contribute(PromptFilesNative, {value: instances.promptFiles});
+
   serveNative(host, ChatRuntimeNative);
   self.contribute(ChatRuntimeNative, {value: instances.chat});
 

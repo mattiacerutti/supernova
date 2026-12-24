@@ -8,7 +8,7 @@ import {CatalogService, SessionReportsService} from "@supernova/contracts/servic
 import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
 import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
-import {TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
+import {ComposerService, TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents, waitUntil} from "@tests/support/test-runtime";
 import {shellCommand, testShell, TestViewer} from "@tests/support/terminal";
@@ -97,11 +97,11 @@ describe("the server host over the wire", () => {
     const paused = new Promise<void>((resolve) => {
       resume = resolve;
     });
-    const load = pi.resources.load.bind(pi.resources);
-    const gate = vi.spyOn(pi.resources, "load").mockImplementation(async (cwd: string) => {
+    const watch = pi.promptFiles.watch.bind(pi.promptFiles);
+    const gate = vi.spyOn(pi.promptFiles, "watch").mockImplementation(async (...args) => {
       loaded();
       await paused;
-      return load(cwd);
+      return watch(...args);
     });
     pi.faux.setResponses([fauxAssistantMessage("Finished without the browser.")]);
     try {
@@ -315,6 +315,7 @@ describe("the server host over the wire", () => {
     expect(worker.granted.has("worker")).toBe(true);
     expect(worker.granted.has("report")).toBe(true);
     worker.release();
+    await expect(host.get(ComposerService, {projectPath: "/repo", cwd: "/repo"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(CatalogService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     await expect(host.get(ChatService, {sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
   });
