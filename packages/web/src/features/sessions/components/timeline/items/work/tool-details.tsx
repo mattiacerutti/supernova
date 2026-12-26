@@ -1,5 +1,6 @@
 import type {ReactNode} from "react";
 import DiffViewer from "@/features/workspace/components/file-viewer/diff-viewer";
+import ScriptDetails from "@/features/sessions/components/timeline/items/work/script-details";
 import ContentPanel from "@/features/sessions/components/timeline/items/content-panel";
 import {parseFilePatch} from "@/lib/diffs/parse-patch";
 import {fileName, hasToolDetails, toolOutputText, toolView} from "@/features/sessions/lib/timeline/work/tool-details";
@@ -144,6 +145,8 @@ function FileMutationToolDetails(props: FileMutationToolDetailsProps) {
 }
 
 interface ToolDetailsProps {
+  readonly children: ReactNode;
+  readonly id: string;
   readonly tool: SessionToolCall;
 }
 
@@ -152,6 +155,12 @@ export default function ToolDetails(props: ToolDetailsProps): ReactNode {
   const view = toolView(tool);
 
   switch (view.kind) {
+    case "script":
+      return (
+        <ScriptDetails code={view.code} id={props.id} tool={tool}>
+          {props.children}
+        </ScriptDetails>
+      );
     case "command":
       return CommandToolDetails({tool, view});
     case "file-read":

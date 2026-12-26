@@ -2,11 +2,10 @@ import {useState} from "react";
 import type {CSSProperties, ReactNode} from "react";
 import Icon from "@/components/ui/icon";
 import type {IconName} from "@/components/ui/icon";
-import ToolDetails from "@/features/sessions/components/timeline/items/work/tool-details";
 import ToolTitle from "@/features/sessions/components/timeline/items/work/tool-title";
 import {useWorkExpansion} from "@/features/sessions/hooks/use-work-expansion";
-import {hasToolDetails, toolIcon} from "@/features/sessions/lib/timeline/work/tool-details";
-import type {SessionWorkEvent} from "@/features/sessions/types/session-timeline-item";
+import {toolIcon} from "@/features/sessions/lib/timeline/work/tool-details";
+import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 import {cn} from "@/lib/cn";
 
 /** Row geometry (px); the rail is drawn from these so trunk, elbow, and icon line up at any row height. */
@@ -92,17 +91,19 @@ function Rail(props: RailProps) {
 interface WorkRowProps {
   readonly continuationDelay: number | undefined;
   readonly continues: boolean;
-  readonly event: SessionWorkEvent;
+  readonly id: string;
+  readonly tool: SessionToolCall;
+  readonly children?: ReactNode;
+  readonly annotation?: ReactNode;
   readonly hasPredecessor: boolean;
   readonly revealDelay: number | undefined;
 }
 
 export default function WorkRow(props: WorkRowProps) {
-  const {continuationDelay, continues, event, hasPredecessor, revealDelay} = props;
-  const tool = event.tool;
-  const error = tool?.status === "error";
-  const expandable = hasToolDetails(tool);
-  const {expanded, toggle} = useWorkExpansion(event.id);
+  const {continuationDelay, continues, id, tool, hasPredecessor, revealDelay, children, annotation} = props;
+  const error = tool.status === "error";
+  const expandable = Boolean(children);
+  const {expanded, toggle} = useWorkExpansion(id);
   // Details are expensive: mounted on first request, then kept so collapsing can animate.
   const [detailsRequested, setDetailsRequested] = useState(false);
   const open = expandable && expanded;
@@ -114,14 +115,19 @@ export default function WorkRow(props: WorkRowProps) {
     setDetailsRequested(true);
   };
 
-  const detailBody: ReactNode = expandable && (open || detailsRequested) && <ToolDetails tool={tool} />;
+  const detailBody = (open || detailsRequested) && children;
 
   const header = (
     <div className={cn("flex min-w-0 items-baseline gap-3 text-sm leading-8", error ? "text-danger-ink" : "text-ink-muted")} style={{height: ROW_HEIGHT}}>
       <ToolTitle tool={tool} />
+      {annotation}
       {expandable && (
         <Icon
-          className={cn("ml-auto shrink-0 self-center opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/row:opacity-100", open && "rotate-90")}
+          className={cn(
+            "shrink-0 self-center opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/row:opacity-100 group-focus-visible/row:opacity-100 motion-reduce:transition-none",
+            !annotation && "ml-auto",
+            open && "rotate-90"
+          )}
           name="chevron-right"
           size="xs"
         />
@@ -132,14 +138,11 @@ export default function WorkRow(props: WorkRowProps) {
   return (
     <div className="flex min-w-0">
       <Rail continuationDelay={continuationDelay} continues={continues} error={error} hasPredecessor={hasPredecessor} icon={icon} revealDelay={revealDelay} />
-      <div
-        className={cn("min-w-0 flex-1 motion-reduce:animate-none", expandable && "group/row", revealDelay !== undefined && "animate-work-reveal")}
-        style={phase(revealDelay, BRANCH)}
-      >
+      <div className={cn("min-w-0 flex-1 motion-reduce:animate-none", revealDelay !== undefined && "animate-work-reveal")} style={phase(revealDelay, BRANCH)}>
         {/* Keep the title mounted when arguments or results make the row expandable. */}
         <button
           aria-expanded={expandable ? open : undefined}
-          className={cn("block w-full text-left", expandable && "cursor-pointer")}
+          className={cn("block w-full text-left", expandable && "group/row cursor-pointer")}
           disabled={!expandable}
           onClick={handleToggle}
           type="button"

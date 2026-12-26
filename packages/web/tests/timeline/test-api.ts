@@ -12,6 +12,7 @@ export interface TimelineMockController {
   readonly emitLines: (lineCount: number) => void;
   readonly getState: () => TimelineMockState;
   readonly releaseHistoryPage: () => void;
+  readonly scriptReads: (paths: string[]) => void;
   readonly showDrawer: (shown: boolean) => void;
 }
 

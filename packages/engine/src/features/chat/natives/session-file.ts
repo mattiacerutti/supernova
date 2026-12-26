@@ -2,6 +2,8 @@ import {type Context, withCancel} from "@earendil-works/chord/context";
 import type {ChordStore} from "@earendil-works/chord";
 import {copyJson} from "@earendil-works/chord/json";
 import type {Api, Model} from "@earendil-works/pi-ai";
+import {CodemodeSandbox} from "@earendil-works/pi-codemode";
+import {createCodemodeExtension} from "@earendil-works/pi-durable/codemode";
 import type {AgentState, EntryId, Harness, Registry, Report} from "@earendil-works/pi-durable";
 import {configure, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
@@ -16,7 +18,7 @@ import {createPromptSections} from "@supernova/engine/features/chat/lib/prompt/s
 import {getConversation, getConversationView, getEntries, getState} from "@supernova/engine/features/chat/lib/storage/reads";
 import {initializeSession, SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
 import {isTurnStart} from "@supernova/engine/features/chat/lib/transcript/history-pages";
-import {startTurn} from "@supernova/engine/features/chat/lib/turns/admission";
+import {startTurn, type TurnSetup} from "@supernova/engine/features/chat/lib/turns/admission";
 import type {MessagePreparation} from "@supernova/engine/features/chat/lib/user-message/prepare";
 import {Transcript} from "@supernova/engine/features/chat/natives/transcript";
 import {createCodingTools} from "@supernova/engine/features/chat/tools/coding";
@@ -43,7 +45,9 @@ interface OpenSession extends SessionFileSetup {
 
 export class SessionFile {
   public readonly transcript: Transcript;
-  private readonly preparation: MessagePreparation;
+  private readonly preparation: TurnSetup;
+  private readonly sandbox: CodemodeSandbox;
+  private readonly codemode: SessionExtension;
   private readonly onPlaced: OpenSession["onPlaced"];
   // Preparation runs before Durable has the message, so only this process knows a send is in progress.
   private cancelPreparation?: () => void;
@@ -54,7 +58,10 @@ export class SessionFile {
 
   private constructor(input: OpenSession, harness: Harness, registry: Registry, env: NodeExecutionEnv) {
     const {cwd, models, skills, images, settings} = input;
-    this.preparation = {cwd, models, skills, images, settings};
+    // Workers and WASM are only loaded when a script starts. Keep the heap cap stable for replay.
+    this.sandbox = new CodemodeSandbox({memoryLimitBytes: 64 * 1024 * 1024});
+    this.codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
+    this.preparation = {cwd, models, skills, images, settings, codemode: this.codemode};
     this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
@@ -107,6 +114,7 @@ export class SessionFile {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
+      this.codemode,
     ];
     this.replaceExtensions(setup.extensions());
   }
@@ -198,6 +206,7 @@ export class SessionFile {
   public async close(context: Context): Promise<void> {
     this.cancelPreparation?.();
     await this.harness.close(context);
+    await this.sandbox.close();
     await this.env.cleanup(context);
   }
 

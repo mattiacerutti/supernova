@@ -1,3 +1,4 @@
+import {getCurrentSystemMessage, getCurrentTools} from "@earendil-works/pi-ai";
 import {afterEach, describe, expect, it} from "vitest";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference} from "@tests/support/test-runtime";
@@ -8,6 +9,26 @@ describe("live settings", () => {
   afterEach(async () => {
     while (cleanups.length > 0) await cleanups.pop()!();
     cleanupTempDirs(dirs);
+  });
+
+  it("switches code mode and its prompt together without removing direct coding tools", async () => {
+    const pi = await createPiTestRuntime();
+    cleanups.push(() => pi.unregister());
+    const {info} = await pi.createSession();
+    const requests: {tools: string[]; prompt: boolean}[] = [];
+    for (const settings of [{}, {codemode: false}, {codemode: true}]) {
+      pi.setSettings(settings);
+      pi.faux.setResponses([
+        ({messages}) => {
+          requests.push({tools: getCurrentTools(messages).map((tool) => tool.name), prompt: Boolean(getCurrentSystemMessage(messages)?.sections?.codemode)});
+          return fauxAssistantMessage("Done.");
+        },
+      ]);
+      await pi.sendMessage({message: "Check tools", modelReference: selectedModelReference, sessionId: info.id});
+    }
+    expect(requests.map(({prompt}) => prompt)).toEqual([true, false, true]);
+    expect(requests.map(({tools}) => tools.includes("codemode"))).toEqual([true, false, true]);
+    for (const {tools} of requests) expect(tools).toEqual(expect.arrayContaining(["read", "edit", "write", "bash", "web_fetch"]));
   });
 
   it("applies a settings.json edit to an open session's next turn, without reopening it", async () => {

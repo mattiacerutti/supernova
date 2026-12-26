@@ -356,6 +356,46 @@ test.describe("session timeline visual stability", () => {
     await timeline.expectDetached();
   });
 
+  test("scrolling over a long script's calls scrolls the conversation", async ({page, timeline}) => {
+    await timeline.sendMessage();
+    await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(Array.from({length: 24}, (_, i) => `file-${i}.ts`)));
+    await page.getByRole("button", {name: /^Running script/}).click();
+    const first = page.getByRole("button", {name: /^Reading\s*file-0\.ts/});
+    await first.hover();
+    await timeline.waitForScrollToSettle();
+    const before = await timeline.scrollTop();
+    await page.mouse.wheel(0, 160);
+    await expect.poll(() => timeline.scrollTop()).toBeGreaterThan(before);
+  });
+
+  test("script calls reveal once and expanding source holds the reading position", async ({page, timeline}) => {
+    await timeline.sendMessage();
+    await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(["first.ts"]));
+    await page.getByRole("button", {name: /^Running script/}).click();
+    const first = page.getByRole("button", {name: /^Reading\s*first.ts/});
+    await expect(first).toBeVisible();
+    await timeline.waitForScrollToSettle();
+    await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(["first.ts", "second.ts"]));
+    const second = page.getByRole("button", {name: /^Reading\s*second.ts/});
+    await expect(second).toBeVisible();
+    const animation = (button: HTMLElement | SVGElement) => getComputedStyle(button.parentElement!).animationName;
+    expect(await second.evaluate(animation)).toBe("work-reveal");
+    expect(await first.evaluate(animation)).toBe("none");
+    await timeline.clickScrollToBottom();
+    // scrollTop reaches the end before the canvas finishes easing into place.
+    await expect.poll(() => page.locator("[data-timeline-virtual-content]").evaluate((canvas) => canvas.getAnimations().length)).toBe(0);
+    const source = page.getByRole("button", {name: "JavaScript", exact: true});
+    const top = await source.evaluate((element) => element.getBoundingClientRect().top);
+    await timeline.resetVisualProbe();
+    await source.click();
+    await expect(page.locator("pre.shiki")).toBeVisible();
+    await timeline.waitForScrollToSettle();
+    expect(await source.evaluate((element) => element.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+    const frames = await timeline.visualSamples();
+    expect(new Set(frames.map((frame) => frame.scrollHeight)).size).toBeGreaterThan(2);
+    expect(new Set(frames.map((frame) => frame.scrollTop)).size).toBe(1);
+  });
+
   test("/undo from the bottom removes the latest message and stays at the bottom in the same frame", async ({timeline}) => {
     await timeline.expectAtBottom();
     const beforeScrollHeight = await timeline.scrollHeight();

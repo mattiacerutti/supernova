@@ -3,6 +3,7 @@ import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 
 /** Arguments are untyped JSON from the model, so each field is checked; unknown tools are `custom`. */
 export type ToolView =
+  | {readonly kind: "script"; readonly code: string | undefined}
   | {readonly kind: "command"; readonly command: string | undefined; readonly output: string | undefined; readonly truncated: boolean}
   | {readonly kind: "file-read"; readonly path: string | undefined; readonly offset: number | undefined; readonly limit: number | undefined; readonly truncated: boolean}
   | {readonly kind: "file-edit" | "file-write"; readonly path: string | undefined; readonly patch: string | undefined}
@@ -43,8 +44,10 @@ function newFilePatch(path: string | undefined, content: string | undefined): st
 export function toolView(tool: SessionToolCall): ToolView {
   const args = tool.arguments;
   const details = tool.result?.details;
-  const done = tool.status === "completed";
+  const done = tool.status === "completed" && tool.result !== undefined;
   switch (tool.name) {
+    case "codemode":
+      return {kind: "script", code: stringField(args, "code")};
     case "bash":
       return {kind: "command", command: stringField(args, "command"), output: toolOutputText(tool), truncated: truncated(details)};
     case "read":
@@ -106,6 +109,8 @@ export function hasToolDetails(tool: SessionToolCall): boolean {
 export function toolIcon(tool: SessionToolCall): IconName {
   const view = toolView(tool);
   switch (view.kind) {
+    case "script":
+      return "code";
     case "command":
       return "tool-command";
     case "file-read":

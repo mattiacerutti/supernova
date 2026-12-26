@@ -71,6 +71,14 @@ When a conversation nears the model's context window, Supernova summarizes the o
 | `httpIdleTimeoutMs`         | milliseconds, or `"disabled"`                    | `300000`       | How long an HTTP connection may stay silent.                                                |
 | `websocketConnectTimeoutMs` | milliseconds, or `"disabled"`                    | the provider's | How long opening a WebSocket may take.                                                      |
 
+## Code mode
+
+`codemode` (boolean, default `true`) lets the agent run JavaScript that calls several tools and returns selected output. Set it to `false` to disable scripts from the next turn. The regular coding tools remain available.
+
+Expand a script in the conversation to inspect its code, calls and output. After it finishes, individual calls keep argument previews and errors, not their full results. Scripts can store values for later scripts in the same conversation. Undo and redo restore those values without changing files. A fork copies the conversation history but starts with empty script storage.
+
+The JavaScript sandbox has no direct access to your system. Its tools, including shell commands, have the same access as when the agent calls them directly.
+
 ## Shell and images
 
 | Setting              | Type    | Default          | Meaning                                                                     |

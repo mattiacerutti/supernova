@@ -123,6 +123,10 @@ export class Settings {
     return parseTimeout(this.data.websocketConnectTimeoutMs, "websocketConnectTimeoutMs");
   }
 
+  public get codemode(): boolean {
+    return this.data.codemode ?? true;
+  }
+
   public get shellPath(): string | undefined {
     return this.data.shellPath || undefined;
   }

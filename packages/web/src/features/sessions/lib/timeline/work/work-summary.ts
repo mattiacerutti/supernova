@@ -1,4 +1,5 @@
 import {toolView} from "@/features/sessions/lib/timeline/work/tool-details";
+import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 import type {SessionWorkEvent} from "@/features/sessions/types/session-timeline-item";
 
 function plural(count: number, one: string, many: string): string {
@@ -14,21 +15,24 @@ export function summarizeWork(events: readonly SessionWorkEvent[]): string {
   let reads = 0;
   let searches = 0;
   let fetches = 0;
+  let scripts = 0;
   let other = 0;
   let failed = 0;
   const edited = new Set<string>();
 
-  for (const event of events) {
-    if (event.tool.status === "error") failed += 1;
-    const view = toolView(event.tool);
-
+  function count(tool: SessionToolCall, id: string): void {
+    if (tool.status === "error") failed += 1;
+    const view = toolView(tool);
     switch (view.kind) {
+      case "script":
+        scripts += 1;
+        break;
       case "command":
         commands += 1;
         break;
       case "file-edit":
       case "file-write":
-        edited.add(view.path ?? `unknown:${event.id}`);
+        edited.add(view.path ?? `unknown:${id}`);
         break;
       case "file-read":
         reads += 1;
@@ -45,12 +49,24 @@ export function summarizeWork(events: readonly SessionWorkEvent[]): string {
     }
   }
 
+  for (const {id, tool} of events) {
+    if (!tool.calls?.length) {
+      count(tool, id);
+      continue;
+    }
+    const before = failed;
+    for (const call of tool.calls) count(call, `${id}:${call.callId}`);
+    // A thrown script can fail independently of its calls. Don't count a propagated failure twice.
+    if (tool.status === "error" && before === failed) failed += 1;
+  }
+
   const segments: string[] = [];
   if (commands > 0) segments.push(`ran ${plural(commands, "command", "commands")}`);
   if (edited.size > 0) segments.push(`edited ${plural(edited.size, "file", "files")}`);
   if (reads > 0) segments.push(`read ${plural(reads, "file", "files")}`);
   if (searches > 0) segments.push(`searched ${plural(searches, "time", "times")}`);
   if (fetches > 0) segments.push(`fetched ${plural(fetches, "page", "pages")}`);
+  if (scripts > 0) segments.push(`ran ${plural(scripts, "script", "scripts")}`);
   if (other > 0) segments.push(`called ${plural(other, "tool", "tools")}`);
   if (segments.length === 0) segments.push(plural(events.length, "tool", "tools"));
   if (failed > 0) segments.push(`${failed} failed`);

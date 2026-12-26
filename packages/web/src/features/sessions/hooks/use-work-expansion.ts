@@ -20,6 +20,7 @@ export function useWorkExpansion(id: string, fallback = false) {
   const expanded = choice ?? fallback;
   return {
     expanded,
+    automatic: choice === undefined,
     toggle: (): void => {
       context?.onToggle();
       saved?.set(id, !expanded);

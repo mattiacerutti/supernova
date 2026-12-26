@@ -6,6 +6,6 @@ export interface ToolPrompt {
 }
 
 /** Keep prompt text on the tool until Durable provides a field for it. */
-export type PromptedTool = ToolRegistration & {readonly prompt: ToolPrompt};
+export type PromptedTool = ToolRegistration & {readonly prompt?: ToolPrompt};
 
 export type SessionExtension = Extension<PromptedTool>;

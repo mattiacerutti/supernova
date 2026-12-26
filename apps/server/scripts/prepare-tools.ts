@@ -156,6 +156,16 @@ async function preparePhoton(): Promise<void> {
   await cp(source, target, {dereference: true, recursive: true});
 }
 
+/** Code mode resolves its worker relative to its own module and QuickJS loads its WASM from disk. */
+async function prepareCodemode(): Promise<void> {
+  const name = "@earendil-works/pi-codemode";
+  const entry = Bun.resolveSync(name, import.meta.dir);
+  const quickjs = createRequire(entry).resolve("quickjs-wasi/package.json");
+  await cp(dirname(dirname(entry)), join(distNodeModulesDir, name), {dereference: true, recursive: true});
+  await cp(dirname(quickjs), join(distNodeModulesDir, "quickjs-wasi"), {dereference: true, recursive: true});
+}
+
+await prepareCodemode();
 await prepareFd();
 await preparePty();
 await preparePhoton();

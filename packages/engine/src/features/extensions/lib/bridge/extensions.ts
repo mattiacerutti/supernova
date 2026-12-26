@@ -64,7 +64,9 @@ function bridgeExtension(source: PiExtension, input: BridgeInput, report: (diagn
     if (registered && registered.size > 0) report({extensionPath: source.path, message: `${REGISTRATION_LABELS[registration]} not shown: ${[...registered.keys()].join(", ")}`});
   }
 
-  const tools = [...source.tools.values()].map(({definition}) => fromToolDefinition(definition as ToolDefinition<TSchema, unknown>, providers));
+  const tools = [...source.tools.values()]
+    .filter(({definition: {exposure, defaultActive}}) => exposure !== "hidden" && (defaultActive !== false || exposure === "codemode" || exposure === "deferred"))
+    .map(({definition}) => fromToolDefinition(definition as ToolDefinition<TSchema, unknown>, providers));
 
   const hooks = eventHooks(new Set(handlers.keys()), emitter(handlers, input));
   return defineExtension({name: `extension:${source.path}`, hooks, tools});
