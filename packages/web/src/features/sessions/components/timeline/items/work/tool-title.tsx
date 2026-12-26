@@ -217,6 +217,21 @@ export default function ToolTitle(props: ToolTitleProps) {
   const pending = tool.status === "pending";
 
   switch (view.kind) {
+    case "script": {
+      const count = tool.calls?.length ?? 0;
+      const failed = tool.calls?.filter((call) => call.status === "error").length ?? 0;
+      return (
+        <>
+          <Label>{verb(pending, "Running script", "Ran script")}</Label>
+          {count > 0 && (
+            <Argument>
+              <RollingText>{`· ${count} ${count === 1 ? "call" : "calls"}`}</RollingText>
+            </Argument>
+          )}
+          {failed > 0 && <span className="text-danger-ink">{failed} failed</span>}
+        </>
+      );
+    }
     case "command":
       return <CommandTitle pending={pending} view={view} />;
     case "file-read":

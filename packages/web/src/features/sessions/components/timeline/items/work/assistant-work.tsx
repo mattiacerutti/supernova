@@ -1,32 +1,65 @@
 import {useState} from "react";
-import type {ReactNode} from "react";
-import Icon from "@/components/ui/icon";
-import RollingText from "@/components/ui/rolling-text";
-import WorkRow from "@/features/sessions/components/timeline/items/work/work-row";
+import {ScriptCallDetails, ScriptCallStatus} from "@/features/sessions/components/timeline/items/work/script-details";
+import ToolDetails from "@/features/sessions/components/timeline/items/work/tool-details";
 import VirtualWorkList from "@/features/sessions/components/timeline/items/work/virtual-work-list";
-import WorkExpansionBody from "@/features/sessions/components/timeline/items/work/work-expansion-body";
+import WorkRow from "@/features/sessions/components/timeline/items/work/work-row";
+import WorkSection from "@/features/sessions/components/timeline/items/work/work-section";
 import {useWorkExpansion} from "@/features/sessions/hooks/use-work-expansion";
+import {hasToolDetails} from "@/features/sessions/lib/timeline/work/tool-details";
 import {summarizeWork} from "@/features/sessions/lib/timeline/work/work-summary";
-import type {WorkSessionTimelineItem} from "@/features/sessions/types/session-timeline-item";
-import {cn} from "@/lib/cn";
+import type {SessionWorkEvent, WorkSessionTimelineItem} from "@/features/sessions/types/session-timeline-item";
+import type {ScriptCall} from "@/features/sessions/types/session-turn";
 
 /** Only the first batch waits for the header. */
 const FIRST_BATCH_DELAY_MS = 90;
 
 interface WorkRowsProps {
-  readonly item: WorkSessionTimelineItem;
-  readonly renderRow: (index: number) => ReactNode;
+  readonly id: string;
+  readonly live: boolean;
+  readonly rows: readonly (SessionWorkEvent | ScriptCall)[];
+  readonly entering?: boolean;
 }
 
 function WorkRows(props: WorkRowsProps) {
-  const {item, renderRow} = props;
+  const {id, live, rows, entering} = props;
   // Keep the live DOM through automatic closure; the next historical opening can virtualize it.
-  const [liveAtMount] = useState(item.live);
-  return liveAtMount ? (
-    item.events.map((_, index) => renderRow(index))
-  ) : (
-    <VirtualWorkList count={item.events.length} estimateSize={() => 32} getKey={(index) => item.events[index]!.id} id={item.id} renderRow={renderRow} />
-  );
+  const [liveAtMount] = useState(live);
+  const [initialCount] = useState(rows.length);
+  // Opening existing work reveals it together. Only new arrivals draw their branches.
+  const revealDelayFor = (index: number) => (index >= initialCount ? 0 : entering ? FIRST_BATCH_DELAY_MS : undefined);
+  const getKey = (index: number) => {
+    const row = rows[index]!;
+    return "tool" in row ? row.id : `${id}:${row.callId}`;
+  };
+  const renderRow = (index: number) => {
+    const row = rows[index]!;
+    const key = getKey(index);
+    const nested = !("tool" in row);
+    const tool = nested ? row : row.tool;
+    return (
+      <WorkRow
+        annotation={nested && <ScriptCallStatus call={row} />}
+        continuationDelay={index + 1 < rows.length ? revealDelayFor(index + 1) : undefined}
+        continues={index + 1 < rows.length}
+        hasPredecessor={index > 0}
+        id={key}
+        key={key}
+        revealDelay={revealDelayFor(index)}
+        tool={tool}
+      >
+        {nested ? (
+          <ScriptCallDetails call={row} />
+        ) : (
+          hasToolDetails(tool) && (
+            <ToolDetails id={key} tool={tool}>
+              {tool.name === "codemode" && <WorkRows id={`${key}:calls`} live={tool.status === "pending"} rows={tool.calls ?? []} />}
+            </ToolDetails>
+          )
+        )}
+      </WorkRow>
+    );
+  };
+  return liveAtMount ? rows.map((_, index) => renderRow(index)) : <VirtualWorkList count={rows.length} estimateSize={() => 32} getKey={getKey} id={id} renderRow={renderRow} />;
 }
 
 interface AssistantWorkProps {
@@ -35,57 +68,10 @@ interface AssistantWorkProps {
 
 export default function AssistantWork(props: AssistantWorkProps) {
   const {item} = props;
-  const {expanded: open, toggle} = useWorkExpansion(item.id, item.live);
-
-  const [initialCount] = useState(() => (item.live ? 0 : item.events.length));
-  const [revealed, setRevealed] = useState<{batchStart: number; count: number}>({batchStart: initialCount, count: initialCount});
-  if (revealed.count !== item.events.length) setRevealed({batchStart: Math.min(revealed.count, item.events.length), count: item.events.length});
-
-  const revealDelayFor = (index: number): number | undefined => {
-    if (!item.live || index < revealed.batchStart) return undefined;
-    return initialCount === 0 && revealed.batchStart === 0 ? FIRST_BATCH_DELAY_MS : 0;
-  };
-
-  const handleToggle = (): void => {
-    if (!open) setRevealed({batchStart: item.events.length, count: item.events.length});
-    toggle();
-  };
-
-  const summary = summarizeWork(item.events);
-  const headerAnimates = initialCount === 0;
-
-  const renderRow = (index: number) => (
-    <WorkRow
-      continuationDelay={index + 1 < item.events.length ? revealDelayFor(index + 1) : undefined}
-      continues={index + 1 < item.events.length}
-      event={item.events[index]!}
-      hasPredecessor={index > 0}
-      key={item.events[index]!.id}
-      revealDelay={revealDelayFor(index)}
-    />
-  );
-
+  const expansion = useWorkExpansion(item.id, item.live);
   return (
-    <section className="flex flex-col">
-      <button
-        aria-expanded={open}
-        className={cn(
-          "group/header flex h-7 w-full cursor-pointer items-center gap-1.5 text-left text-sm text-ink-muted transition-colors hover:text-ink motion-reduce:animate-none",
-          headerAnimates && "animate-work-reveal [animation-duration:360ms]"
-        )}
-        onClick={handleToggle}
-        type="button"
-      >
-        <span className="grid w-[15px] shrink-0 place-items-center justify-items-start">
-          <Icon className={cn("transition-transform duration-150 ease-out", open ? "-translate-x-[3px]" : "-translate-x-[4.5px] -rotate-90")} name="chevron-down" size="xs" />
-        </span>
-        <RollingText className="[--shimmer-duration:3.4s]" shimmer={item.live}>
-          {summary}
-        </RollingText>
-      </button>
-      <WorkExpansionBody expanded={open}>
-        <WorkRows item={item} renderRow={renderRow} />
-      </WorkExpansionBody>
-    </section>
+    <WorkSection expansion={expansion} live={item.live} title={summarizeWork(item.events)}>
+      <WorkRows id={item.id} live={item.live} rows={item.events} entering={item.live && expansion.automatic} />
+    </WorkSection>
   );
 }

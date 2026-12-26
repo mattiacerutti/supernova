@@ -1,4 +1,5 @@
 import type {AssistantMessage, Message, TextContent, ImageContent} from "@earendil-works/pi-ai";
+import type {JsonValue} from "@earendil-works/chord/json";
 import type {HookRegistration, LiveState} from "@earendil-works/pi-durable";
 import {CompactionTask, GenerationTask, hook, LiveDoc, ToolTask} from "@earendil-works/pi-durable";
 
@@ -26,7 +27,7 @@ export const DELIVERED_EVENTS = new Set([
   "session_before_compact",
 ]);
 
-type ToolReplacement = {content?: (TextContent | ImageContent)[]; details?: unknown; isError?: boolean} | undefined;
+type ToolReplacement = {structuredContent?: JsonValue; content?: (TextContent | ImageContent)[]; details?: unknown; isError?: boolean} | undefined;
 
 /** Map each legacy event to the closest hook in Durable. */
 export function eventHooks(subscribed: ReadonlySet<string>, emit: Emit): HookRegistration[] {
@@ -80,24 +81,25 @@ export function eventHooks(subscribed: ReadonlySet<string>, emit: Emit): HookReg
         beforeTool: async (call) => {
           // Old handlers mutate `event.input` in place to change arguments.
           const args = structuredClone(call.arguments) as Record<string, unknown>;
-          const results = await emit("tool_call", {toolCallId: call.id, toolName: call.name, input: args});
+          const identity = {toolCallId: call.id, toolName: call.name, parentToolCallId: call.parent?.callId};
+          const results = await emit("tool_call", {...identity, input: args});
           const blocked = results.find((result) => (result as {block?: boolean} | undefined)?.block) as {reason?: string} | undefined;
           if (blocked) return {block: blocked.reason ?? "Blocked by an extension."};
-          await emit("tool_execution_start", {toolCallId: call.id, toolName: call.name, args});
+          await emit("tool_execution_start", {...identity, args});
           return {arguments: args as never};
         },
         afterTool: async (call, result) => {
+          const identity = {toolCallId: call.id, toolName: call.name, parentToolCallId: call.parent?.callId};
           await emit("tool_execution_end", {
-            toolCallId: call.id,
-            toolName: call.name,
-            result: {content: result.output ?? [], details: result.details},
+            ...identity,
+            result: {content: result.output ?? [], details: result.details, structuredContent: result.structuredOutput},
             isError: result.isError ?? false,
           });
           let current = result;
           for (const replaced of (await emit("tool_result", {
-            toolCallId: call.id,
-            toolName: call.name,
+            ...identity,
             input: call.arguments,
+            structuredContent: current.structuredOutput,
             content: current.output ?? [],
             details: current.details,
             isError: current.isError ?? false,
@@ -105,7 +107,9 @@ export function eventHooks(subscribed: ReadonlySet<string>, emit: Emit): HookReg
             if (!replaced) continue;
             current = {
               ...current,
-              ...(replaced.content ? {output: replaced.content} : {}),
+              // A text redaction must not leave the original machine-readable value available to a script.
+              ...(replaced.content ? {output: replaced.content, structuredOutput: undefined} : {}),
+              ...(replaced.structuredContent !== undefined ? {structuredOutput: replaced.structuredContent} : {}),
               ...(replaced.isError === undefined ? {} : {isError: replaced.isError}),
               ...(replaced.details === undefined ? {} : {details: replaced.details as never}),
             };

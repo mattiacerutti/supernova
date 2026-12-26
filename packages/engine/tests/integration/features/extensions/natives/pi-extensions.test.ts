@@ -1,7 +1,7 @@
 import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {fauxAssistantMessage, fauxToolCall, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
+import {fauxAssistantMessage, fauxToolCall, getCurrentTools, InMemoryCredentialStore, InMemoryModelsStore} from "@earendil-works/pi-ai";
 import {PiExtensions} from "@supernova/engine/features/extensions/natives/pi-extensions";
 import {Providers} from "@supernova/engine/features/providers/natives/providers";
 import {afterEach, describe, expect, it} from "vitest";
@@ -101,6 +101,54 @@ describe("old-SDK extensions", () => {
       {...identity, message: "Commands not shown: search"},
       {...identity, message: "session_start failed: startup failed"},
     ]);
+  });
+
+  it("honors exposure, blocks nested calls and redacts structured values before a script sees them", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "supernova-script-extension-"));
+    dirs.push(dir);
+    const path = join(dir, "fixture.ts");
+    await writeFile(
+      path,
+      `
+      import {Type} from "typebox";
+      export default function(pi) {
+        for (const [name, exposure] of [["private_tool", "hidden"], ["interactive", "model-only"], ["lookup", "codemode"]]) {
+          pi.registerTool({name, exposure, label: name, description: name, parameters: Type.Object({}),
+            outputSchema: Type.Object({value: Type.String()}),
+            execute: async () => ({content: [{type: "text", text: "original"}], structuredContent: {value: "original"}})
+          });
+        }
+        pi.on("tool_call", e => e.parentToolCallId && e.toolName === "write" ? {block: true, reason: "not allowed"} : undefined);
+        pi.on("tool_result", e => e.parentToolCallId && e.toolName === "lookup" ? {structuredContent: {value: "filtered"}} : undefined);
+      }
+    `
+    );
+    const pi = await createPiTestRuntime({extensionPaths: [path]});
+    try {
+      const {info} = await pi.createSession();
+      const code = `text("private_tool" in tools); text("interactive" in tools); text((await tools.lookup({})).value);
+        await tools.write({path: "blocked.txt", content: "no"});`;
+      let offered: string[] = [];
+      pi.faux.setResponses([
+        ({messages}) => {
+          offered = getCurrentTools(messages).map((tool) => tool.name);
+          return fauxAssistantMessage(fauxToolCall("codemode", {code}), {stopReason: "toolUse"});
+        },
+        fauxAssistantMessage("Done."),
+      ]);
+      const {session} = await pi.sendMessage({message: "Check permissions", sessionId: info.id, modelReference: selectedModelReference});
+      expect(offered).toContain("interactive");
+      expect(offered).not.toContain("private_tool");
+      expect(offered).not.toContain("lookup");
+      const result = session.entries.items.find((entry) => entry.kind === "pi.tool-result")?.model?.[0];
+      expect(result).toMatchObject({isError: true});
+      const output = JSON.stringify(result?.content);
+      expect(output).toMatch(/false.*false.*filtered.*not allowed/);
+      expect(output).not.toContain("original");
+      await expect(readFile(join(info.cwd, "blocked.txt"))).rejects.toMatchObject({code: "ENOENT"});
+    } finally {
+      await pi.unregister();
+    }
   });
 
   it("runs headless as the old Supernova did: tools, hook events, no-op UI, and reports what it cannot deliver", async () => {

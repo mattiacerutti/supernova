@@ -8,6 +8,8 @@ All notable changes to Supernova are documented in this file.
 
 ### Added
 
+- Added code mode so the agent can combine tool calls in a script and return only the output it needs.
+
 ### Changed
 
 - Changed agent replies and reasoning to format Markdown as it arrives instead of waiting for the next paragraph.

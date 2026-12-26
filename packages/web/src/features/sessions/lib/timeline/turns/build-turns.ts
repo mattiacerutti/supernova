@@ -10,7 +10,8 @@ import type {
   ToolResultMessage,
   UserMessageContentPart,
 } from "@supernova/contracts/services/chat/schemas";
-import type {SessionToolCall, SessionTurn, SessionTurnEvent, SessionUserMessage} from "@/features/sessions/types/session-turn";
+import {liveScriptCalls, scriptCalls} from "@/features/sessions/lib/timeline/turns/script-calls";
+import type {ScriptCall, SessionToolCall, SessionTurn, SessionTurnEvent, SessionUserMessage} from "@/features/sessions/types/session-turn";
 
 /** pi-durable wraps compaction summaries for the model; the timeline shows the summary itself. */
 const SUMMARY_PREFIX = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
@@ -95,19 +96,20 @@ class TurnDraft {
     const timestamp = isoTimestamp(message.timestamp);
     const status = message.isError ? "error" : "completed";
     if (message.isError) this.failed = true;
+    const calls = scriptCalls(message);
     const index = this.toolIndexes.get(message.toolCallId);
     const call = index === undefined ? undefined : this.events[index];
     if (call?.type !== "tool") {
-      this.push({type: "tool", timestamp, tool: {callId: message.toolCallId, name: message.toolName, arguments: undefined, status, result: message, output: undefined}});
+      this.push({type: "tool", timestamp, tool: {callId: message.toolCallId, name: message.toolName, arguments: undefined, status, calls, result: message, output: undefined}});
       return;
     }
-    this.events[index!] = {...call, durationMs: Date.parse(timestamp) - Date.parse(call.timestamp), tool: {...call.tool, status, result: message}};
+    this.events[index!] = {...call, durationMs: Date.parse(timestamp) - Date.parse(call.timestamp), tool: {...call.tool, status, calls, result: message}};
   }
 
-  public addToolOutput(callId: string, output: string): void {
+  public addToolOutput(callId: string, output: string | undefined, calls?: ScriptCall[]): void {
     const index = this.toolIndexes.get(callId);
     const call = index === undefined ? undefined : this.events[index];
-    if (call?.type === "tool" && call.tool.status === "pending") this.events[index!] = {...call, tool: {...call.tool, output}};
+    if (call?.type === "tool" && call.tool.status === "pending") this.events[index!] = {...call, tool: {...call.tool, output, calls}};
   }
 
   public addCompaction(timestamp: string, summary: string | undefined): void {
@@ -133,8 +135,10 @@ class TurnDraft {
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 function addLive(draft: TurnDraft, live: LiveState): void {
+  const nested = live.nestedTools?.length ? liveScriptCalls(live) : undefined;
   for (const slot of live.tools ?? []) {
-    if (slot.status === "running" && slot.output !== undefined) draft.addToolOutput(slot.callId, slot.output);
+    const calls = slot.name === "codemode" ? nested?.get(slot.callId) : undefined;
+    if (slot.status === "running" && (slot.output !== undefined || calls)) draft.addToolOutput(slot.callId, slot.output, calls);
   }
   for (const compaction of live.compactions ?? []) {
     if (compaction.blocking || compaction.trigger === "manual") draft.addCompaction(new Date().toISOString(), undefined);

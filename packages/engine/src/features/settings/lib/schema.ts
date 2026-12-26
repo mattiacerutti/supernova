@@ -34,6 +34,7 @@ const SettingsSchema = obj(
     httpProxy: opt(str()),
     httpIdleTimeoutMs: timeout,
     websocketConnectTimeoutMs: timeout,
+    codemode: opt(bool()),
     shellPath: opt(str()),
     shellCommandPrefix: opt(str()),
     images: group({autoResize: opt(bool())}),

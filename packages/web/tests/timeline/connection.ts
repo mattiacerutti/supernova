@@ -15,7 +15,7 @@ import {CatalogService} from "@supernova/contracts/services/catalog/services";
 import {TerminalService, WorkspaceDirectoryService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import type {RuntimeClient} from "@/runtime/client";
 import {ownerTick, Published, testRuntimeClient} from "@tests/support/test-server";
-import {assistantEntry, isTurnEntry, page, runningLive, transcript, userEntry} from "@tests/support/session";
+import {assistantEntry, isTurnEntry, page, runningLive, toolCall, transcript, userEntry} from "@tests/support/session";
 import {
   createTimelineSessions,
   PAGED_SESSION_ID,
@@ -61,6 +61,7 @@ class TimelineServer {
       emitLines: (lineCount) => this.emitLines(lineCount),
       releaseHistoryPage: () => this.heldPages.shift()?.(),
       showDrawer: (shown) => this.showDrawer(shown),
+      scriptReads: (paths) => this.scriptReads(paths),
       getState: () => {
         const session = this.session(TIMELINE_SESSION_ID);
         const count = (entries: ChatDocument["entries"]) => entries.items.filter(isTurnEntry).length;
@@ -329,6 +330,30 @@ class TimelineServer {
     if (this.status !== "streaming" || this.reasoningBreaks.includes(this.lineCount)) return;
 
     this.reasoningBreaks.push(this.lineCount);
+  }
+
+  private scriptReads(paths: string[]): void {
+    const session = this.session(this.activeSessionId);
+    const live = runningLive();
+    const taskId = live.run!.taskId;
+    const callId = "script";
+    const entries = session.live.tools
+      ? session.entries
+      : page([
+          ...session.entries.items,
+          ...transcript([assistantEntry([toolCall(callId, "codemode", {code: "for (const path of files) await tools.read({path});"})])], {firstId: this.nextEntryId(session)}),
+        ]);
+    live.tools = [{name: "codemode", callId, status: "running", taskId}];
+    live.nestedTools = paths.map((path, i) => ({
+      parentCallId: callId,
+      parentTaskId: taskId,
+      taskId: (i + 2) as typeof taskId,
+      callId: `script/c${i}`,
+      name: "read",
+      arguments: {path},
+      status: "running",
+    }));
+    this.commit({...session, entries, live}, "running");
   }
 
   private streamLive(): LiveState {

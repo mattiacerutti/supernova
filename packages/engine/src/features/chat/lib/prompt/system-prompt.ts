@@ -18,7 +18,7 @@ function renderProjectContext(contextFiles: PromptResources["contextFiles"]): st
 }
 
 function renderTools(tools: readonly PromptedTool[]): string {
-  const lines = tools.flatMap(({name, prompt}) => (prompt.snippet ? [`- ${name}: ${prompt.snippet}`] : []));
+  const lines = tools.flatMap(({name, prompt}) => (prompt?.snippet ? [`- ${name}: ${prompt.snippet}`] : []));
   return `${lines.length > 0 ? lines.join("\n") : "(none)"}\n\nAdditional tools may be available.`;
 }
 
@@ -46,7 +46,7 @@ function renderRules(tools: readonly PromptedTool[]): string {
   }
 
   for (const tool of tools) {
-    for (const rule of tool.prompt.guidelines) addRule(rule);
+    for (const rule of tool.prompt?.guidelines ?? []) addRule(rule);
   }
   addRule("Be concise in your responses");
   addRule("Show file paths clearly when working with files");

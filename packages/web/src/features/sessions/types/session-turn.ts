@@ -4,9 +4,15 @@ export interface SessionToolCall {
   readonly callId: string;
   readonly name: string;
   readonly arguments: Readonly<Record<string, unknown>> | undefined;
-  readonly status: "pending" | "completed" | "error";
+  readonly status: "pending" | "completed" | "error" | "cancelled";
+  readonly calls?: readonly ScriptCall[];
   readonly result: ToolResultMessage | undefined;
   readonly output: string | undefined;
+}
+
+export interface ScriptCall extends SessionToolCall {
+  readonly durationMs: number | undefined;
+  readonly preview?: string;
 }
 
 export interface SessionUserMessage {
