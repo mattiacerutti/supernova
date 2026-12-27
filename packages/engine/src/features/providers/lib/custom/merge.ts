@@ -1,5 +1,5 @@
 // How models.json fields merge over a provider's models and auth, borrowed from Pi's provider composer
-// (packages/coding-agent/src/core/provider-composer.ts at v1.9.1), chat models only.
+// (packages/coding-agent/src/core/provider-composer.ts at v1.12.0), chat models only.
 
 import type {AnyModel, Api, ApiKeyAuth, AuthContext, AuthInteraction, AuthResult, Model, ModelAuth, OAuthAuth, ProviderAuth, ProviderHeaders} from "@earendil-works/pi-ai";
 import {isModelType} from "@earendil-works/pi-ai";

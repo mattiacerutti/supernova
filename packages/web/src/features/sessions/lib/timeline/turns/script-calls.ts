@@ -24,7 +24,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Durable keeps a bounded JSON preview, not the nested result or necessarily the complete arguments. */
+/** Keep the original argument preview for expansion. The subject describes the call after hooks ran. */
 function argumentsOf(preview: string): Pick<ScriptCall, "arguments" | "preview"> {
   try {
     const args: unknown = JSON.parse(preview);
@@ -50,6 +50,7 @@ export function scriptCalls(message: ToolResultMessage): readonly ScriptCall[] |
       callId: `${message.toolCallId}/c${call.id}`,
       name: call.name,
       ...argumentsOf(call.args),
+      ...(record(call.subject) ? {subject: call.subject} : {}),
       status: call.status === "ok" ? "completed" : call.status === "error" ? "error" : "cancelled",
       output: typeof call.error === "string" ? call.error : undefined,
       result: undefined,

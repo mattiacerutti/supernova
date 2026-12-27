@@ -27,6 +27,7 @@ export const webFetchTool: PromptedTool = {
     description: "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.",
     parameters,
     executionMode: "parallel",
+    subject: ({url}) => ({url}),
     async execute(args, _api, context) {
       const result = await fetchWebContent({format: args.format, signal: context.abortSignal, timeoutSeconds: args.timeout, url: args.url});
       return {output: [{text: result.output, type: "text"}], details: {...result}};

@@ -42,7 +42,7 @@ function newFilePatch(path: string | undefined, content: string | undefined): st
 }
 
 export function toolView(tool: SessionToolCall): ToolView {
-  const args = tool.arguments;
+  const args = tool.subject ?? tool.arguments;
   const details = tool.result?.details;
   const done = tool.status === "completed" && tool.result !== undefined;
   switch (tool.name) {
