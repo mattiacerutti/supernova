@@ -1,4 +1,4 @@
-// models.json's schema, borrowed from Pi's (packages/coding-agent/src/core/model-config.ts at v1.9.1)
+// models.json's schema, borrowed from Pi's (packages/coding-agent/src/core/model-config.ts at v1.12.0)
 
 import {readFile} from "node:fs/promises";
 import type {Static} from "@earendil-works/pi-schema";

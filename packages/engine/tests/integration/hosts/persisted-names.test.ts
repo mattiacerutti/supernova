@@ -1,4 +1,4 @@
-import {mkdirSync, mkdtempSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
@@ -33,6 +33,24 @@ describe("persisted names", () => {
   afterEach(async () => {
     while (runtimes.length > 0) await runtimes.pop()!.unregister();
     cleanupTempDirs(dirs);
+  });
+
+  it.skipIf(process.platform === "win32")("makes existing server and new session stores private before use", async () => {
+    const root = mkdtempSync(join(tmpdir(), "supernova-permissions-"));
+    dirs.push(root);
+    const server = join(root, "server");
+    mkdirSync(server);
+    chmodSync(server, 0o755);
+    const file = join(server, "store.sqlite");
+    writeFileSync(file, "");
+    chmodSync(file, 0o644);
+    const pi = await createPiTestRuntime({root});
+    runtimes.push(pi);
+    const {info} = await pi.createSession();
+    for (const dir of [server, join(root, "sessions", info.id)]) {
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(join(dir, "store.sqlite")).mode & 0o777).toBe(0o600);
+    }
   });
 
   it("keeps the server's and each session's stores under their fixed names", async () => {

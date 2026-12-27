@@ -1,4 +1,4 @@
-import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
+import type {BashToolInput, ImageProcessor, ReadToolInput} from "@earendil-works/pi-durable/tools";
 import {createBashTool, createEditTool, createReadTool, createWriteTool} from "@earendil-works/pi-durable/tools";
 import {userProcessEnv} from "@supernova/engine/lib/user-process-env";
 import type {Settings} from "@supernova/engine/features/settings/contract";
@@ -17,7 +17,11 @@ const WRITE_PROMPT: ToolPrompt = {snippet: "Create or overwrite files", guidelin
 
 export function createCodingTools(input: {readonly settings: () => Settings; readonly images: ImageProcessor | undefined}): PromptedTool[] {
   return [
-    {...createReadTool(input.images ? {images: input.images} : undefined), prompt: READ_PROMPT},
+    {
+      ...createReadTool(input.images ? {images: input.images} : undefined),
+      subject: ({path, offset, limit}: ReadToolInput) => ({path, ...(offset === undefined ? {} : {offset}), ...(limit === undefined ? {} : {limit})}),
+      prompt: READ_PROMPT,
+    },
     {
       ...createBashTool({
         prepare: (execution) => {
@@ -28,6 +32,7 @@ export function createCodingTools(input: {readonly settings: () => Settings; rea
           execution.inheritEnv = false;
         },
       }),
+      subject: ({command}: BashToolInput) => ({command}),
       prompt: BASH_PROMPT,
     },
     {...createEditTool(), prompt: EDIT_PROMPT},

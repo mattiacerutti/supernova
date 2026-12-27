@@ -1,5 +1,5 @@
 // settings.json's keys and defaults, borrowed from Pi's (packages/coding-agent/src/core/settings-manager.ts and
-// settings-defaults.ts at v1.9.1). Ours to change: docs/settings.md is the reference.
+// settings-defaults.ts at v1.12.0). Ours to change: docs/settings.md is the reference.
 import {StringEnum} from "@earendil-works/pi-ai";
 import {ModelThinkingLevelSchema} from "@earendil-works/pi-ai/providers/model-schema";
 import type {Static} from "@earendil-works/pi-schema";

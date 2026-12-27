@@ -13,7 +13,7 @@ export async function admitCompaction(tx: Tx, models: Models, reference: ModelRe
   await dropRedo(tx, state);
   await configure(tx, conversationId, agentFor(model, reference.thinkingLevel));
 
-  // Manual path of pi-durable 1.9.1 createCompaction: `blocking` means generation-owned, not exclusive.
+  // Manual path of pi-durable 1.12.0 createCompaction: `blocking` means generation-owned, not exclusive.
   // TODO(pi-durable): replace with conversation.admitCompaction(tx) once https://github.com/earendil-works/pi/pull/13169 ships.
   const taskId = await tx.createTask(CompactionTask, {reason: "manual"}, {ownership: {kind: "conversation"}, conversationId});
   const live = await tx.doc(LiveDoc, conversationId);

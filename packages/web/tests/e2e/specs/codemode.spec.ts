@@ -34,6 +34,31 @@ return "Saved with models " + typeof models;`;
   await expect(app.timeline.text(/Saved with models undefined/)).toBeVisible();
 });
 
+test("long script calls keep their titles and count a file only once after reload", async ({app, model, project}) => {
+  const code = `const content = "a".repeat(300);
+await tools.write({content, path: "saved.txt"});
+await tools.edit({edits: [{oldText: content, newText: "updated"}], path: "saved.txt"});
+await tools.read({path: "./".repeat(110) + "saved.txt", offset: 1, limit: 2});
+await tools.bash({command: "echo " + content + " done"});
+await tools.web_fetch({url: "file:///" + content + "/offline"});`;
+  model.useTools([script(code)], "Finished script.");
+  await app.composer.send("Change and inspect the file");
+  await expect(app.timeline.text("Finished script.")).toBeVisible();
+  expect(await project.read("saved.txt")).toBe("updated");
+  await app.reload();
+  await app.timeline.expandWork("Ran 1 command · edited 1 file · read 1 file · fetched 1 page · 1 failed");
+  await app.timeline.tool(/^Ran script.*5 calls/).click();
+  const write = app.timeline.tool(/^Wrote\s*saved.txt/);
+  await expect(write).toBeVisible();
+  await expect(write).not.toContainText("content");
+  await expect(app.timeline.tool(/^Edited\s*saved.txt/)).toBeVisible();
+  await expect(app.timeline.tool(/^Read\s*saved.txt.*L1–2/)).toBeVisible();
+  await expect(app.timeline.tool(/^Ran\s*echo .* done/)).toBeVisible();
+  await expect(app.timeline.tool(/^Fetched\s*file:.*offline.*Failed/)).toBeVisible();
+  await write.click();
+  await expect(app.timeline.text(/"content":"aaaa/)).toBeVisible();
+});
+
 test("a script failure shows the nested error without double counting it", async ({app, model}) => {
   model.useTools([script('await tools.read({path: "absent.txt"})')], "File unavailable.");
   await app.composer.send("Try reading");
