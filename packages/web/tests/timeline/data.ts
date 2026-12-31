@@ -1,6 +1,6 @@
-import type {ListedSession} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 import type {ModelDetails, ModelReference} from "@supernova/contracts/services/providers/schemas";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {TextContent, ThinkingContent} from "@supernova/contracts/services/chat/schemas";
 import type {EntryDraft} from "@tests/support/session";
 import {assistantEntry, sessionDocument, transcript, userEntry} from "@tests/support/session";
@@ -38,8 +38,8 @@ function timestamp(offsetMs: number): string {
 }
 
 export interface TimelineSession {
-  readonly record: ListedSession;
-  readonly session: ChatDocument;
+  readonly record: SessionSummary;
+  readonly session: ChatView;
 }
 
 function historySession(input: {readonly historyTurnCount: number; readonly id: string; readonly title: string}): TimelineSession {
@@ -50,9 +50,8 @@ function historySession(input: {readonly historyTurnCount: number; readonly id: 
 
   const updatedAt = timestamp(input.historyTurnCount * 1_000);
   return {
-    record: {id: input.id, title: input.title, forked: false, pinned: false, projectPath: TIMELINE_PROJECT_PATH, updatedAt},
+    record: {id: input.id, conversation: 1, title: input.title, forked: false, pinned: false, projectPath: TIMELINE_PROJECT_PATH, updatedAt},
     session: sessionDocument({
-      id: input.id,
       entries: transcript(drafts),
       agent: {model: {modelId: timelineModel.id, provider: timelineModel.providerId}, thinkingLevel: "high"},
       context: {contextWindow: 200_000, usedTokens: 20_000},

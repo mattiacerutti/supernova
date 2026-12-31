@@ -36,7 +36,7 @@ Derive values from their source, including mutation results. Keep store actions 
 
 ### Showing pending changes
 
-Read live session records, status, and notices from their Chord views. Subscribe to the part that matters with `useWatched`. Keep the document and its loaded pages together in one history per open chat. Copying these values into a store or query cache creates a second version that can fall behind.
+Read live session records, status, and notices from their Chord views. Subscribe to the part that matters with `useWatched`. Keep the view and its loaded pages together. When the main conversation changes, keep the timeline mounted and bind its history to the new address. Ignore late pages from the old chat. Copying these values into a store or query cache creates a second version that can fall behind.
 
 Keep pending intent separately. The command owns reconciliation. Apply intent once in the shared session view so every consumer sees the same result. If a rename fails, remove that pending title. Restoring a saved title could hide a newer rename from another client. When a command succeeds, its reply can precede the update that replaces the pending value. See [session publication](session-runtime.md#observation-and-publication).
 

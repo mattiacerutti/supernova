@@ -4,9 +4,9 @@ import type {Context} from "@earendil-works/chord/context";
 import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {SessionHost as SessionHostKind} from "@supernova/contracts/lib/protocol";
-import type {ChatServer} from "@supernova/contracts/services/chat/services";
-import {ChatService} from "@supernova/contracts/services/chat/services";
+import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
 import {expectGranted} from "@supernova/engine/lib/chord/principals";
+import {SessionRuntime} from "@supernova/engine/features/chat/contract";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
 
 interface SessionHost {
@@ -52,16 +52,11 @@ export class SessionHosts {
     );
   }
 
-  public async abort(sessionId: string): Promise<void> {
-    // A late Stop must not reopen a closed session and resume its work.
-    if (this.hosts.has(sessionId)) await this.withChat(sessionId, (chat) => chat.abort(BACKGROUND_CONTEXT));
-  }
-
   public async release(sessionId: string, options?: {readonly abort?: boolean}): Promise<void> {
     const starting = this.hosts.get(sessionId);
 
     // Before the suspension, which would hold the abort back with every other call.
-    if (starting && options?.abort) await this.withChat(sessionId, (chat) => chat.abort(BACKGROUND_CONTEXT), RELEASE_READY_MS).catch(() => undefined);
+    if (starting && options?.abort) await this.abort(sessionId, RELEASE_READY_MS).catch(() => undefined);
     this.route.suspend(SessionHostKind({id: sessionId}));
     if (!starting) return;
 
@@ -81,7 +76,15 @@ export class SessionHosts {
   // Pi extensions: their update reloads every open session's.
   public async reload(): Promise<void> {
     await Promise.all(
-      [...this.hosts.keys()].map((sessionId) => this.withChat(sessionId, (chat) => chat.reloadExtensions(BACKGROUND_CONTEXT), RELOAD_READY_MS).catch(() => undefined))
+      [...this.hosts.keys()].map(async (sessionId) => {
+        const session = await this.deps.server.get(SessionService, {sessionId}, BACKGROUND_CONTEXT, {readyTimeout: RELOAD_READY_MS}).catch(() => undefined);
+        if (!session) return;
+        try {
+          await session.reloadExtensions(BACKGROUND_CONTEXT).catch(() => undefined);
+        } finally {
+          session.release();
+        }
+      })
     );
   }
 
@@ -89,10 +92,22 @@ export class SessionHosts {
     await Promise.all([...this.hosts.keys()].map((sessionId) => this.release(sessionId)));
   }
 
-  private async withChat<T>(sessionId: string, call: (chat: ChatServer) => Promise<T>, readyTimeout?: number): Promise<T> {
-    const chat = await this.deps.server.get(ChatService, {sessionId}, BACKGROUND_CONTEXT, {readyTimeout});
+  public async abort(sessionId: string, readyTimeout?: number): Promise<void> {
+    // Don't open a host for a late Stop. A restarted host may be ahead of the catalog.
+    const current = this.hosts.get(sessionId);
+    if (!current) return;
+    const {host} = await current;
+    const runtime = await host.get(SessionRuntime, {}, BACKGROUND_CONTEXT, {readyTimeout});
+    let conversationId: number;
     try {
-      return await call(expectGranted(chat, "server"));
+      conversationId = runtime.sessionState.value.conversation;
+    } finally {
+      runtime.release();
+    }
+    if (current !== this.hosts.get(sessionId)) return;
+    const chat = await this.deps.server.get(ChatService, {sessionId, conversationId}, BACKGROUND_CONTEXT, {readyTimeout});
+    try {
+      await expectGranted(chat, "server").abort(BACKGROUND_CONTEXT);
     } finally {
       chat.release();
     }

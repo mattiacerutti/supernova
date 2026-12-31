@@ -1,6 +1,6 @@
 import type {SessionWorkspaceSelection} from "@supernova/contracts/services/catalog/schemas";
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
-import type {ListedSession} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 import {create} from "zustand";
 
 export interface PendingMessage {
@@ -12,7 +12,7 @@ export interface PendingMessage {
 // What the user did that the runtime does not show yet.
 export interface SessionOptimism {
   // The record of a session this client is creating, until the catalog has it.
-  readonly created?: ListedSession;
+  readonly created?: SessionSummary;
   readonly message?: PendingMessage;
   readonly navigation?: {readonly lastTurnId: string | null};
   readonly waitingForChat?: AbortController;

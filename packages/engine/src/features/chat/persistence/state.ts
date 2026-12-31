@@ -20,7 +20,7 @@ export const SessionStateDoc = defineDoc<SessionState & JsonObject>({
 });
 
 /** Only the opening transaction needs the session id: v2 inferred copied turns from snapshot ownership. */
-export async function initializeSession(tx: Tx, sessionId: string): Promise<void> {
+export async function initializeSession(tx: Tx, sessionId: string): Promise<ConversationId> {
   const doc = defineDoc<SessionState & JsonObject>({
     ...SessionStateDoc.definition,
     migrate(value, version) {
@@ -34,5 +34,5 @@ export async function initializeSession(tx: Tx, sessionId: string): Promise<void
       return next;
     },
   });
-  await tx.doc(doc);
+  return (await tx.doc(doc)).conversation;
 }

@@ -6,7 +6,7 @@ import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
 import {migrateUserData} from "@supernova/engine/migrations/user-data/migrate";
 import {durableStorage, openHostStore} from "@supernova/engine/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
-import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
+import {oldFolder, oldSessionFile, openMigratedSession, writeOldCatalog} from "@tests/support/old-layout";
 import {OldSessionFile} from "@tests/support/old-session-file";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel, turnContents} from "@tests/support/test-runtime";
 
@@ -107,6 +107,7 @@ describe("migrating a data root to stores", () => {
     expect(JSON.parse(readFileSync(join(root, "settings.json"), "utf8"))).toEqual({compaction: {enabled: false}});
     expect(existsSync(join(root, "models.json"))).toBe(true);
     expect(await pi.store.find("forked")).toEqual({
+      conversation: 1,
       id: "forked",
       projectPath,
       title: "Forked",
@@ -117,7 +118,11 @@ describe("migrating a data root to stores", () => {
       worktree: {branch: "supernova/x", path: "/wt"},
     });
     expect(await pi.store.find("archived")).toMatchObject({archivedAt: now});
-    expect((await pi.list(projectPath)).map((item) => item.id)).toEqual(["plain", "forked"]);
+    expect((await pi.list(projectPath)).map(({id, conversation}) => [id, conversation])).toEqual([
+      ["plain", 1],
+      ["forked", 1],
+    ]);
+    expect(pi.loadCount).toBe(0);
     expect(await pi.credentials.list()).toEqual(
       expect.arrayContaining([
         {providerId: "openai", type: "api_key"},
@@ -130,7 +135,8 @@ describe("migrating a data root to stores", () => {
       {type: "text", text: "One"},
       {type: "text", text: "Two"},
     ]);
-    const forked = await pi.chat.current("forked");
+    const forked = await openMigratedSession(pi, "forked");
+    expect(await pi.store.record("forked")).toMatchObject({conversation: 7});
     expect(turnContents(forked).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
     expect(forked.undone.items.length).toBeGreaterThan(0);
 
@@ -214,7 +220,7 @@ describe("migrating a data root to stores", () => {
 
     expect(errors).toHaveBeenCalledWith(expect.stringContaining("Session plain keeps its old file"));
     expect(existsSync(join(old, "sessions", "plain", "session.sqlite"))).toBe(true);
-    expect(turnContents(await pi.chat.current("forked")).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
+    expect(turnContents(await openMigratedSession(pi, "forked")).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
   });
 
   it("redoes a session a crash left half built", async () => {

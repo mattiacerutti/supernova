@@ -1,36 +1,43 @@
 import type {Facet} from "@earendil-works/chord";
+import {allow, broken, constant, defineFacet, deny} from "@earendil-works/chord";
 import type {Context} from "@earendil-works/chord/context";
-import {allow, constant, defineFacet, deny} from "@earendil-works/chord";
+import {withoutAbortSignal} from "@earendil-works/chord/context";
+import type {ConversationId, ConversationView} from "@earendil-works/pi-durable";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {ChatService} from "@supernova/contracts/services/chat/services";
+import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
 import {SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
 import {WorkspaceResourcesNative} from "@supernova/engine/features/workspace/contract";
-import {chatDocument, contextKey} from "@supernova/engine/features/chat/lib/transcript/document";
-import {ChatNative, ChatRuntimeNative, ChatState, SessionStoreNative} from "@supernova/engine/features/chat/contract";
+import type {Navigation} from "@supernova/engine/features/chat/lib/navigation/turns";
+import {StaleConversation} from "@supernova/engine/features/chat/lib/active-work";
+import {PAGE_TURNS, turnsThrough} from "@supernova/engine/features/chat/lib/transcript/history-pages";
+import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
+import {chatDocument} from "@supernova/engine/features/chat/lib/transcript/document";
+import {ChatRuntimeNative, FollowedChat, SessionNative, SessionRuntime, SessionStoreNative} from "@supernova/engine/features/chat/contract";
 import {PiExtensionsNative} from "@supernova/engine/features/extensions/contract";
 import {ProvidersNative} from "@supernova/engine/features/providers/contract";
 import {SessionInfo} from "@supernova/engine/features/catalog/contract";
 import {SettingsNative} from "@supernova/engine/features/settings/contract";
-import {Chat} from "@supernova/engine/features/chat/natives/chat";
-import type {Transcript, TranscriptFrame} from "@supernova/engine/features/chat/natives/transcript";
+import {Session} from "@supernova/engine/features/chat/natives/session";
+import type {RedoPage} from "@supernova/engine/features/chat/natives/transcript";
 import {action, method} from "@supernova/engine/lib/chord/methods";
 import {nativeOf, serveNative} from "@supernova/engine/lib/chord/natives";
+import {forbidden} from "@supernova/engine/lib/chord/principals";
 import {derivedState} from "@supernova/engine/lib/chord/state";
 
 interface ContextRead {
-  readonly key: string;
-  readonly contextUsage: ChatContextUsage;
+  readonly through: number | undefined;
+  readonly usage: ChatContextUsage;
 }
 
-async function readContext(transcript: Transcript, frame: Pick<TranscriptFrame, "state" | "view">, context: Context): Promise<ContextRead> {
-  return {key: contextKey(frame), contextUsage: await transcript.contextUsage(frame.state.conversation, frame.view, context)};
+function checkAddress(sessionState: SessionState, conversationId: number): void {
+  if (sessionState.conversation !== conversationId) throw broken(new StaleConversation());
 }
 
 export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
-  serveNative(host, ChatNative);
+  serveNative(host, SessionNative);
 
-  host.serve(ChatState, (_params, self) => {
+  host.serve(SessionRuntime, (_params, self) => {
     const info = self.get(SessionInfo, {});
     const resources = nativeOf(self, WorkspaceResourcesNative);
     const runtime = nativeOf(self, ChatRuntimeNative);
@@ -40,9 +47,9 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     const store = nativeOf(self, SessionStoreNative);
     const status = self.get(SessionReportsService, {});
 
-    const chat = self.open(
+    const session = self.open(
       (context) =>
-        Chat.open(
+        Session.open(
           {...runtime(), resources: resources(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
           {
             // Async: a reference the host's close ended rejects instead of throwing.
@@ -54,52 +61,99 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
         ),
       (opened, _reason, context) => opened.close(context)
     );
-    self.contribute(ChatNative, chat);
+    self.contribute(SessionNative, session);
+    const sessionState = self.follow<SessionState>((observer, ctx) => session.value.file.observeState(observer, ctx));
+    // The first value also repairs a catalog left behind by a crash. Chord serializes and retries reports.
+    let reported: number | undefined;
+    self.on(sessionState, async ({value}, ctx) => {
+      if ((reported ?? info.record.value.conversation) === value.conversation) return;
+      await status.report!({kind: "conversation", conversation: value.conversation}, ctx);
+      reported = value.conversation;
+    });
+    return {sessionState};
+  });
 
-    // Read before the follow attaches, so the first document already holds its context usage.
-    const initial = self.open(
-      async (context) => readContext(chat.value.transcript, await chat.value.transcript.currentFrame(context), context),
+  host.serve(SessionService, (_params, principal, self) => {
+    if (principal.kind !== "server") throw forbidden("Only the server may manage a session.");
+    self.get(SessionRuntime, {});
+    const session = nativeOf(self, SessionNative);
+    return {
+      history: method(({turnId}, ctx) => session().file.history(turnId, ctx)),
+      seed: method((seed, ctx) => session().file.seed(seed, ctx)),
+      reloadExtensions: action(() => session().reloadExtensions()),
+    };
+  });
+
+  host.serve(FollowedChat, ({conversationId}, self) => {
+    const {sessionState} = self.get(SessionRuntime, {});
+    const session = nativeOf(self, SessionNative);
+    const transcript = self.open(
+      async () => {
+        checkAddress(sessionState.value, conversationId);
+        return session().file.transcript(conversationId as ConversationId);
+      },
       () => undefined
     );
+    const redo = self.writable<RedoPage>({undone: []});
     const context = self.writable<ContextRead | undefined>(undefined);
-
-    const frame = self.follow((observer, attaching) => chat.value.transcript.follow(observer, attaching));
-
-    const document = derivedState(self, [frame, context], ([value, read]) => {
-      const {contextUsage} = read ?? initial.value;
-      return chatDocument({record: info.record.value, ...value, contextUsage});
+    const page = self.writable(0);
+    const through = (view: ConversationView) => view.entries.at(-1)?.id ?? view.before;
+    const readContext = async (view: ConversationView, ctx: Context) => {
+      context.set({through: through(view), usage: await transcript.value.contextUsage(view, ctx)});
+    };
+    const raw = self.follow<number, ConversationView>(page, async (_, observer, ctx) => {
+      const reading = await transcript.value.follow(observer, ctx);
+      try {
+        if (!context.value) {
+          redo.set(await transcript.value.redoPage(sessionState.value, ctx));
+          await readContext(reading.value, ctx);
+        }
+        return reading;
+      } catch (error) {
+        reading.detach();
+        throw error;
+      }
     });
-
-    self.on(frame, async ({value}, ctx) => {
-      const {key} = context.value ?? initial.value;
-      if (key !== contextKey(value)) context.set(await readContext(chat.value.transcript, value, ctx));
+    self.on(raw, async ({value}, ctx) => {
+      // Rebase the Durable window once a page. Chord keeps the last value while the replacement attaches.
+      const next = Math.floor(turnsThrough(value.entries) / PAGE_TURNS);
+      if (next !== page.value) page.set(next);
+      if (context.value?.through !== through(value)) await readContext(value, ctx);
     });
-
-    self.on(frame, async ({value}) => {
-      await chat.value.updateActivity(value);
+    self.on(sessionState, async ({value}, ctx) => {
+      const target = value.conversation === conversationId ? value.redoConversation : undefined;
+      if (redo.value.conversation !== target) redo.set(await transcript.value.redoPage(value, ctx));
     });
-
-    return {document};
+    const view = derivedState(self, [raw, sessionState, redo, context], ([current, state, tail, read]) => {
+      const matching = state.conversation === conversationId && state.redoConversation === tail.conversation;
+      return chatDocument({view: current, state, ...(matching ? tail : {undone: []}), contextUsage: read!.usage});
+    });
+    return {view};
   });
 
   host.serve(
     ChatService,
-    (_params, _principal, _admitted, self) => {
-      const store = self.get(ChatState, {});
-      const chat = nativeOf(self, ChatNative);
-
+    ({conversationId}, principal, _admitted, self) => {
+      const {sessionState} = self.get(SessionRuntime, {});
+      const session = nativeOf(self, SessionNative);
+      const id = conversationId as ConversationId;
+      // Owners open FollowedChat, which checks the address before loading history. The server needs no view.
+      if (principal.kind === "server") {
+        self.open(
+          async () => checkAddress(sessionState.value, id),
+          () => undefined
+        );
+      }
+      const navigate = (input: Navigation, ctx: Context) => session().file.navigate(id, input, withoutAbortSignal(ctx));
       return {
-        document: () => store.document,
-        sendMessage: method((input, ctx) => chat().sendMessage(input, ctx)),
-        abort: action((ctx) => chat().abort(ctx)),
-        loadHistory: method((input, ctx) => chat().loadHistory(input, ctx)),
-        compact: method((input, ctx) => chat().compact(input, ctx)),
-        undo: action((ctx) => chat().undo(ctx)),
-        redo: action((ctx) => chat().redo(ctx)),
-        revertToMessage: method((input, ctx) => chat().revertToMessage(input, ctx)),
-        historyUntil: method(({turnId}, ctx) => chat().historyUntil(turnId, ctx)),
-        importHistory: method((seed, ctx) => chat().importHistory(seed, ctx)),
-        reloadExtensions: action(() => chat().reloadExtensions()),
+        view: () => self.get(FollowedChat, {conversationId}).view,
+        send: method((input, ctx) => session().file.send(id, input, withoutAbortSignal(ctx))),
+        abort: action((ctx) => session().file.abort(id, ctx)),
+        history: method((input, ctx) => session().file.transcript(id).loadHistory(input, ctx)),
+        compact: method((input, ctx) => session().compact(id, input, ctx)),
+        undo: action((ctx) => navigate({kind: "undo"}, ctx)),
+        redo: action((ctx) => navigate({kind: "redo"}, ctx)),
+        revert: method(({turnId}, ctx) => navigate({kind: "revert", turnId}, ctx)),
       };
     },
     {

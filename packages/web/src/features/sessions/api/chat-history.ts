@@ -1,14 +1,15 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
 import type {ChatService} from "@supernova/contracts/services/chat/services";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {withHistoryPage, withKnownBranch} from "@/features/sessions/lib/history-merge";
 import type {ChatOwner, RuntimeClient} from "@/runtime/client";
 import type {OwnerOf} from "@/runtime/references";
 import {follow, whenLive} from "@/runtime/references";
 
 export interface ChatHistorySnapshot {
-  readonly document: ChatDocument | undefined;
+  readonly conversationId?: number;
+  readonly document: ChatView | undefined;
   readonly loadError: string | undefined;
 }
 
@@ -17,16 +18,14 @@ const EMPTY: ChatHistorySnapshot = {document: undefined, loadError: undefined};
 // Sessions nothing uses keep their loaded pages, so going back finds them; past this many, the oldest drop them.
 const KEPT_UNUSED = 4;
 
-/** A session's chat document as this client has it: each value its held chats publish, joined with the pages loaded since. */
+/** Keep the main timeline mounted through an address change. Only the new chat can extend its history. */
 export class ChatHistory {
   private readonly listeners = new Set<() => void>();
   private users = 0;
+  private target: number | undefined;
   private snapshot: ChatHistorySnapshot = EMPTY;
 
-  public constructor(
-    private readonly sessionId: string,
-    private readonly onUnused: (history: ChatHistory) => void
-  ) {}
+  public constructor(private readonly onUnused: (history: ChatHistory) => void) {}
 
   public get used(): boolean {
     return this.users > 0;
@@ -39,13 +38,14 @@ export class ChatHistory {
     return this.use(() => this.listeners.delete(listener));
   };
 
-  public follow(chat: OwnerOf<typeof ChatService>): () => void {
+  public follow(conversationId: number, chat: OwnerOf<typeof ChatService>): () => void {
+    this.target = conversationId;
     let following = true;
     whenLive(chat).catch((cause: unknown) => {
-      if (following) this.set({...this.snapshot, loadError: cause instanceof Error ? cause.message : "Unable to load this session."});
+      if (following && this.target === conversationId) this.failed(cause);
     });
-    const stop = follow(chat.document, (document) => {
-      if (document?.id === this.sessionId) this.set({document: withKnownBranch(this.snapshot.document, document), loadError: undefined});
+    const stop = follow(chat.view, (document) => {
+      if (this.target === conversationId) this.set({conversationId, document: withKnownBranch(this.snapshot.document, document), loadError: undefined});
     });
     return this.use(() => {
       following = false;
@@ -54,7 +54,7 @@ export class ChatHistory {
   }
 
   // A session this client is creating has no chat to hold until the server created it.
-  public importHistory(document: ChatDocument): void {
+  public importHistory(document: ChatView): void {
     if (!this.snapshot.document) this.set({...this.snapshot, document});
   }
 
@@ -62,9 +62,15 @@ export class ChatHistory {
     const document = this.snapshot.document;
     const edge = side === "entries" ? document?.entries.items[0]?.id : document?.undone.items.at(-1)?.id;
     if (edge === undefined) return;
-    const page = await chat.loadHistory({side, edge}, context);
+    const target = this.snapshot.conversationId;
+    if (target === undefined || this.target !== target) return;
+    const page = await chat.history({side, edge}, context);
     const current = this.snapshot.document;
-    if (current) this.set({...this.snapshot, document: withHistoryPage(current, side, edge, page)});
+    if (current && this.target === target) this.set({...this.snapshot, document: withHistoryPage(current, side, edge, page)});
+  }
+
+  public failed(cause: unknown): void {
+    this.set({...this.snapshot, loadError: cause instanceof Error ? cause.message : "Unable to load this session."});
   }
 
   public clear(): void {
@@ -110,7 +116,7 @@ export function historyOf(runtime: RuntimeClient, sessionId: string): ChatHistor
   let history = histories.get(sessionId);
   if (!history) {
     const registry = histories;
-    history = new ChatHistory(sessionId, (unused) => dropUnusedPastLimit(registry, unused, sessionId));
+    history = new ChatHistory((unused) => dropUnusedPastLimit(registry, unused, sessionId));
     histories.set(sessionId, history);
   }
   return history;

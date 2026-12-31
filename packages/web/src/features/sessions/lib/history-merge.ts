@@ -1,5 +1,5 @@
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
-import type {ChatDocument, ChatEntries} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView, ChatEntries} from "@supernova/contracts/services/chat/schemas";
 
 function reuseEntries(known: ChatEntries, next: ChatEntries): ChatEntries {
   // Merging a paged window must not make every streaming partial rebuild the loaded transcript.
@@ -11,7 +11,7 @@ function reuseEntries(known: ChatEntries, next: ChatEntries): ChatEntries {
     : next;
 }
 
-export function withKnownBranch(known: ChatDocument | undefined, next: ChatDocument): ChatDocument {
+export function withKnownBranch(known: ChatView | undefined, next: ChatView): ChatView {
   if (!known) return next;
   const branch = [...known.entries.items, ...known.undone.items];
   let {entries, undone} = next;
@@ -28,7 +28,7 @@ export function withKnownBranch(known: ChatDocument | undefined, next: ChatDocum
 }
 
 // A page that no longer starts where it was asked for belongs to a conversation the document has left.
-export function withHistoryPage(document: ChatDocument, side: HistorySide, edge: number, page: ChatEntries): ChatDocument {
+export function withHistoryPage(document: ChatView, side: HistorySide, edge: number, page: ChatEntries): ChatView {
   if (side === "entries") return document.entries.items[0]?.id === edge ? {...document, entries: {...page, items: [...page.items, ...document.entries.items]}} : document;
   return document.undone.items.at(-1)?.id === edge
     ? {...document, undone: {...document.undone, items: [...document.undone.items, ...page.items], remaining: page.remaining}}

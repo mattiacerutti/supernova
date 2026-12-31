@@ -1,8 +1,8 @@
 import type {Context} from "@earendil-works/chord/context";
-import {configure, type Extension, type Harness} from "@earendil-works/pi-durable";
+import {configure, type ConversationId, type Extension, type Harness} from "@earendil-works/pi-durable";
 import {SendCancelledError, type SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
-import {idleSession} from "@supernova/engine/features/chat/lib/active-work";
+import {getValidatedSession} from "@supernova/engine/features/chat/lib/active-work";
 import {getConversation, getLastTurnIn} from "@supernova/engine/features/chat/lib/storage/reads";
 import {dropRedo} from "@supernova/engine/features/chat/lib/storage/writes";
 import {type MessagePreparation, prepareMessage} from "@supernova/engine/features/chat/lib/user-message/prepare";
@@ -12,18 +12,17 @@ export interface TurnSetup extends MessagePreparation {
   readonly settings: () => {readonly imageAutoResize: boolean; readonly codemode: boolean};
 }
 
-export async function startTurn(harness: Harness, deps: TurnSetup, input: SendMessagePayload, context: Context) {
+export async function startTurn(harness: Harness, target: ConversationId, deps: TurnSetup, input: SendMessagePayload, context: Context) {
   try {
-    const start = await harness.commit(async (tx) => {
-      const {conversation} = await idleSession(tx);
+    const turnIndex = await harness.commit(async (tx) => {
+      const {conversation} = await getValidatedSession(tx, target);
       const previous = userEntryData(await getLastTurnIn(tx, conversation));
-      return {conversation, turnIndex: (previous?.turnIndex ?? -1) + 1};
+      return (previous?.turnIndex ?? -1) + 1;
     }, context);
-    const {model, agent, content, data} = await prepareMessage(deps, input, start.turnIndex, context);
-    const conversation = await getConversation(harness, start.conversation, context);
+    const {model, agent, content, data} = await prepareMessage(deps, input, turnIndex, context);
+    const conversation = await getConversation(harness, target, context);
     await conversation.commit(async (tx) => {
-      const state = await idleSession(tx);
-      if (state.conversation !== conversation.id) throw new Error("The conversation changed before the message was placed.");
+      const state = await getValidatedSession(tx, target);
       await dropRedo(tx, state);
       // Select for this turn rather than uninstalling the extension a recovered call may still need.
       await configure(tx, conversation.id, {...agent, extensions: deps.settings().codemode ? null : {remove: [deps.codemode]}});

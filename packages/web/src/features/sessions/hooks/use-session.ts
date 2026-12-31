@@ -21,15 +21,15 @@ export function useSessionRecord(sessionId: string | undefined) {
   return record ?? created;
 }
 
-export function useSession(sessionId: string): SessionView & {readonly loadError: string | undefined} {
+export function useSession(sessionId: string): SessionView & {readonly conversationId: number | undefined; readonly loadError: string | undefined} {
   const runtime = useRuntime();
   const history = historyOf(runtime, sessionId);
-  const {document, loadError} = useSyncExternalStore(history.subscribe, history.read);
+  const {conversationId, document, loadError} = useSyncExternalStore(history.subscribe, history.read);
   const record = useSessionRecord(sessionId);
   const entry = useWatched(runtime.catalog.statuses, (statuses) => statuses?.sessions[sessionId]);
   const optimism = useSessionOptimismStore((state) => state.optimism[sessionId]);
   // eslint-disable-next-line supernova/manual-memo -- building turns walks every entry, and the page re-renders on every keystroke in the composer.
-  return useMemo(() => ({...sessionView({entry, optimism, record, session: document}), loadError}), [document, entry, loadError, optimism, record]);
+  return useMemo(() => ({...sessionView({entry, optimism, record, session: document}), conversationId, loadError}), [conversationId, document, entry, loadError, optimism, record]);
 }
 
 export function readSessionView(runtime: RuntimeClient, sessionId: string): SessionView {

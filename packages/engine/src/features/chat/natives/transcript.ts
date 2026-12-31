@@ -1,201 +1,64 @@
 import type {Context} from "@earendil-works/chord/context";
-import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {Models} from "@earendil-works/pi-ai";
 import type {AgentState, ConversationId, ConversationView, EntryId, EntryRecord, Observation, Observer} from "@earendil-works/pi-durable";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
 import type {ChatContextUsage, ChatEntries} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
-import {SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
 import type {HarnessReader} from "@supernova/engine/features/chat/lib/storage/reads";
 import {getConversation, getEntries, getLastEntryId, getLastTurn, getState, readEntries} from "@supernova/engine/features/chat/lib/storage/reads";
 import {contextUsage} from "@supernova/engine/features/chat/lib/transcript/context-usage";
-import {entriesSize, historyPage, isTurnStart, joinsPage, PAGE_TURNS, turnsThrough} from "@supernova/engine/features/chat/lib/transcript/history-pages";
+import {entriesSize, historyPage, isTurnStart, joinsPage, PAGE_TURNS} from "@supernova/engine/features/chat/lib/transcript/history-pages";
 
-export interface TranscriptFrame {
-  readonly state: SessionState;
-  readonly view: ConversationView;
+export interface RedoPage {
+  readonly conversation?: ConversationId;
   readonly undone: readonly EntryRecord[];
   readonly lastUndoneTurnIndex?: number;
 }
 
-interface ConversationObservation {
-  readonly conversation: ConversationId;
-  readonly undone: readonly EntryRecord[];
-  readonly lastUndoneTurnIndex: number | undefined;
-  view(): ConversationView;
-  detach(): void;
-}
-
-// Changes on a navigation, and once per page of new turns.
-function observationKey(state: SessionState, turns: number): string {
-  // With turns undone the conversation cannot grow.
-  if (state.redoConversation !== undefined) return `${state.conversation}:${state.redoConversation}`;
-  return `${state.conversation}:${Math.floor(turns / PAGE_TURNS)}`;
-}
-
-function turnsOf(observation: ConversationObservation): number {
-  return turnsThrough(observation.view().entries);
-}
-
-function frameOf(state: SessionState, observation: ConversationObservation): TranscriptFrame {
-  if (state.redoConversation === undefined) return {state, view: observation.view(), undone: []};
-  return {
-    state,
-    view: observation.view(),
-    undone: observation.undone,
-    ...(observation.lastUndoneTurnIndex === undefined ? {} : {lastUndoneTurnIndex: observation.lastUndoneTurnIndex}),
-  };
-}
-
 export class Transcript {
+  private readonly id: ConversationId;
   private readonly harness: HarnessReader;
   private readonly models: Pick<Models, "getModel">;
-  private latest: TranscriptFrame | undefined;
 
-  public constructor(input: {readonly harness: HarnessReader; readonly models: Pick<Models, "getModel">}) {
+  public constructor(id: ConversationId, input: {readonly harness: HarnessReader; readonly models: Pick<Models, "getModel">}) {
+    this.id = id;
     this.harness = input.harness;
     this.models = input.models;
   }
 
-  public async follow(observer: Observer<TranscriptFrame>, attaching: Context): Promise<Observation<TranscriptFrame>> {
-    let state: SessionState | undefined;
-    let conversationObservation: ConversationObservation | undefined;
-    let requestedKey: string | undefined;
-    let detached = false;
-    // The follow outlives the attach call; its replacements keep the call's telemetry, not its cancellation.
-    const following = withoutAbortSignal(attaching);
-
-    const emit = (at: Context) => {
-      if (detached || !conversationObservation || conversationObservation.conversation !== state!.conversation) return;
-      this.latest = frameOf(state!, conversationObservation);
-      observer.advance({kind: "value", value: this.latest, ops: [["r", this.latest as never]], retired: false}, at);
-    };
-
-    const detach = () => {
-      detached = true;
-      this.latest = undefined;
-      stateObservation?.detach();
-      conversationObservation?.detach();
-    };
-
-    const fail = (end: Parameters<Observer<unknown>["end"]>[0]) => {
-      if (end.kind !== "failed" || detached) return;
-      detach();
-      observer.end(end);
-    };
-
-    const replaceObservation = async (target: SessionState, key: string) => {
-      const next = await this.observeCurrentConversation(target, {changed: step, end: fail}, following);
-      if (detached || requestedKey !== key) return next.detach();
-      conversationObservation?.detach();
-      conversationObservation = next;
-      // From the new view's turns: the request's key may predate turns it already has.
-      requestedKey = observationKey(target, turnsOf(next));
-      emit(following);
-    };
-
-    const step = (at: Context) => {
-      if (!conversationObservation) return;
-
-      emit(at);
-
-      const observed = conversationObservation.conversation === state!.conversation;
-      const key = observationKey(state!, observed ? turnsOf(conversationObservation) : 0);
-      if (key === requestedKey) return;
-      requestedKey = key;
-      const target = state!;
-
-      // Durable's rule: an observer only records, so the read starts after `advance` returns.
-      queueMicrotask(() => void replaceObservation(target, key).catch((error: unknown) => fail({kind: "failed", error: error as Error})));
-    };
-
-    const stateObservation = await this.harness.observeDoc(
-      SessionStateDoc,
-      {
-        advance: (call, at) => {
-          if (call.kind !== "value") return;
-          state = call.value as SessionState;
-          step(at);
-        },
-        end: fail,
-      },
-      attaching
-    );
-    if (!stateObservation) throw new Error("The session's state is missing.");
-
-    // An advance during the attachment is newer than its value.
-    const initialState = state ?? (stateObservation.value as SessionState);
-    state = initialState;
-
-    conversationObservation = await this.observeCurrentConversation(initialState, {changed: step, end: fail}, attaching);
-    requestedKey = observationKey(initialState, turnsOf(conversationObservation));
-
-    const firstFrame = frameOf(initialState, conversationObservation);
-    this.latest = firstFrame;
-
-    // A state change during the attachment could not emit yet; Chord applies this advance over the first frame.
-    step(attaching);
-
-    return {value: firstFrame, detach};
+  public async follow(observer: Observer<ConversationView>, context: Context): Promise<Observation<ConversationView>> {
+    const from = await this.windowStart(this.id, context);
+    // Durable counts entries, not whole turns. Never trim a single commit, even a large fork seed.
+    return this.harness.observeConversation(this.id, observer, context, {
+      min: Number.MAX_SAFE_INTEGER,
+      max: Number.MAX_SAFE_INTEGER,
+      ...(from === undefined ? {} : {from: from as EntryId}),
+    });
   }
 
-  public async currentFrame(context: Context): Promise<TranscriptFrame> {
-    if (this.latest) return this.latest;
-    const state = await getState(this.harness, context);
-    const observation = await this.observeCurrentConversation(state, {changed: () => undefined, end: () => undefined}, context);
-    observation.detach();
-    return frameOf(state, observation);
+  public async redoPage(state: SessionState, context: Context): Promise<RedoPage> {
+    const conversation = state.redoConversation;
+    if (state.conversation !== this.id || conversation === undefined) return {undone: []};
+    const end = (await getLastEntryId(this.harness, this.id, context)) ?? null;
+    const undone = await this.readPage(conversation, "undone", end, context);
+    const lastUndoneTurnIndex = userEntryData(await getLastTurn(this.harness, conversation, undefined, context))?.turnIndex;
+    return {conversation, undone, ...(lastUndoneTurnIndex === undefined ? {} : {lastUndoneTurnIndex})};
   }
 
-  private async observeCurrentConversation(
-    state: SessionState,
-    events: {readonly changed: (at: Context) => void; readonly end: Observer<unknown>["end"]},
-    at: Context
-  ): Promise<ConversationObservation> {
-    const {conversation, redoConversation} = state;
-    // Entries after the conversation's end are the undone turns'.
-    const end = redoConversation === undefined ? undefined : ((await getLastEntryId(this.harness, conversation, at)) ?? null);
-    const undone = redoConversation === undefined ? [] : await this.readPage(redoConversation, "undone", end!, at);
-    const lastUndoneTurnIndex = redoConversation === undefined ? undefined : userEntryData(await getLastTurn(this.harness, redoConversation, undefined, at))?.turnIndex;
-    const from = await this.windowStart(conversation, at);
-
-    let view: ConversationView | undefined;
-    const observed = await this.harness.observeConversation(
-      conversation,
-      {
-        advance: (call, callAt) => {
-          if (call.kind !== "value") return;
-          view = call.value;
-          events.changed(callAt);
-        },
-        end: events.end,
-      },
-      at,
-      // Never trimmed, so a commit of any size (a fork's seed) arrives whole.
-      {min: Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER, ...(from === undefined ? {} : {from: from as EntryId})}
-    );
-    return {
-      conversation,
-      undone,
-      lastUndoneTurnIndex,
-      // Commits during the attachment advanced it past its value.
-      view: () => view ?? observed.value,
-      detach: () => observed.detach(),
-    };
-  }
-
-  public async contextUsage(conversation: ConversationId, view: ConversationView, context: Context): Promise<ChatContextUsage> {
+  public async contextUsage(view: ConversationView, context: Context): Promise<ChatContextUsage> {
     const agent = view.docs["pi.agent"] as AgentState | undefined;
     const contextWindow = agent?.model ? (this.models.getModel(agent.model.provider, agent.model.modelId)?.contextWindow ?? 0) : 0;
 
-    const {entries, messages} = await (await getConversation(this.harness, conversation, context)).context(context);
+    const {entries, messages} = await (await getConversation(this.harness, this.id, context)).context(context);
     return entries.length > 0 ? contextUsage({contextWindow, entries, messages}) : {contextWindow, usedTokens: 0};
   }
 
   public async loadHistory(input: {readonly side: HistorySide; readonly edge: number}, context: Context): Promise<ChatEntries> {
     const {side, edge} = input;
-    const {conversation, redoConversation} = await getState(this.harness, context);
+    const conversation = this.id;
+    const state = await getState(this.harness, context);
+    const redoConversation = state.conversation === conversation ? state.redoConversation : undefined;
     const lastShownEntryId = redoConversation === undefined ? undefined : ((await getLastEntryId(this.harness, conversation, context)) ?? null);
     // A stale edge (another conversation, or the other side of a moved undo point) has no page here.
     const onSide =

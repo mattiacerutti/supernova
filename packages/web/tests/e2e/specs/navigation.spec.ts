@@ -1,3 +1,4 @@
+import {App} from "@tests/e2e/harness/app";
 import {expect, test} from "@tests/e2e/harness/fixtures";
 
 test.describe("turn navigation", () => {
@@ -26,6 +27,32 @@ test.describe("turn navigation", () => {
     await app.reload();
     await app.timeline.expectExchange("Look first", "Rewrite the notes");
     expect(await project.read("notes.md")).toBe("original\n");
+  });
+
+  test("opening a missing session reports the failure instead of waiting for a chat", async ({app}) => {
+    await app.page.goto("/session/missing");
+    await expect(app.page.getByText("Unable to load this session.")).toBeVisible();
+  });
+
+  test("another window follows undo and redo without replacing its draft", async ({app, context, model}) => {
+    model.reply("First answer.").reply("Second answer.");
+    await app.composer.send("One");
+    await expect(app.timeline.text("First answer.")).toBeVisible();
+    await app.composer.send("Two");
+    await expect(app.timeline.text("Second answer.")).toBeVisible();
+
+    const other = new App(await context.newPage());
+    await other.page.goto(app.page.url());
+    await expect(other.timeline.text("Second answer.")).toBeVisible();
+    await other.composer.editor.fill("Still drafting");
+    await app.composer.command("undo");
+    await expect(other.timeline.text("Second answer.")).toHaveCount(0);
+    await expect(other.timeline.text("First answer.")).toBeVisible();
+    await expect(other.composer.editor).toHaveText("Still drafting");
+    await app.composer.command("redo");
+    await expect(other.timeline.text("Second answer.")).toBeVisible();
+    await expect(other.composer.editor).toHaveText("Still drafting");
+    await other.page.close();
   });
 
   test("reverting to a message hides that turn and later turns without removing files", async ({app, model, project}) => {

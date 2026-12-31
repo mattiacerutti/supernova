@@ -1,11 +1,12 @@
 import type {RowOf, Table, TableOf} from "@earendil-works/chord";
-import {bool, defineTable, json, opt, query, str} from "@earendil-works/chord";
+import {bool, defineTable, evolveTable, int, json, opt, query, str} from "@earendil-works/chord";
+import {ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {SessionWorktree} from "@supernova/contracts/services/catalog/schemas";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
 import {resolveProjectPath} from "@supernova/engine/lib/project-path";
 
 // `Catalog` is the only writer.
-export const SessionRows = defineTable("catalog", {
+const SessionRowsV1 = defineTable("catalog", {
   version: 1,
   columns: {
     id: str(),
@@ -22,6 +23,8 @@ export const SessionRows = defineTable("catalog", {
   key: ["id"],
   indexes: {recent: ["updatedAt"]},
 });
+
+export const SessionRows = evolveTable(SessionRowsV1, (table) => table.add("conversation", int({default: ROOT_CONVERSATION_ID})));
 
 export type SessionTable = TableOf<typeof SessionRows>;
 export type SessionRow = SessionTable extends Table<infer C, readonly string[]> ? RowOf<C> : never;

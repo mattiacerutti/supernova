@@ -1,4 +1,4 @@
-import {lit, obj, oneOf, opt, type Static, str, union} from "@earendil-works/chord";
+import {int, lit, obj, oneOf, opt, type Static, str, union} from "@earendil-works/chord";
 import type {LiveState} from "@supernova/contracts/services/chat/schemas";
 
 export const SessionSetupStep = oneOf("worktree");
@@ -20,6 +20,7 @@ const NoticeFields = {
 export const SessionNotice = obj({...NoticeFields, id: str(), at: str()});
 
 export const SessionReport = union([
+  obj({kind: lit("conversation"), conversation: int({min: 1})}),
   // A busy run carries its user entry's time; settlement carries its finish time. Initial idle has neither.
   obj({kind: lit("activity"), activity: SessionActivity, at: opt(str())}),
   obj({kind: lit("entries"), at: str()}),

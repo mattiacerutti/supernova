@@ -2,7 +2,7 @@ import {compile} from "@earendil-works/pi-schema";
 import {estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import type {AssistantMessage, Message, Usage} from "@earendil-works/pi-ai";
 import type {EntryRecord} from "@earendil-works/pi-durable";
-import {ChatDocument, USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
+import {ChatView, USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import {describe, expect, it} from "vitest";
 import type {ConversationId, ConversationView} from "@earendil-works/pi-durable";
 import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
@@ -16,18 +16,13 @@ function turnEntry(id: number, turnIndex: number, text = ""): EntryRecord {
 }
 
 /** The document of a conversation whose entries before the undo point are `history` and after it `undone`, with a run from `runStart`. */
-function buildSession(input: {
-  readonly record: {readonly id: string};
-  readonly history: readonly EntryRecord[];
-  readonly undone: readonly EntryRecord[];
-  readonly runStart: number | undefined;
-}) {
+function buildSession(input: {readonly history: readonly EntryRecord[]; readonly undone: readonly EntryRecord[]; readonly runStart: number | undefined}) {
   const live = input.runStart === undefined ? {} : {run: {first: input.runStart}};
   // With undone turns, the current conversation (2) ends at the last shown entry, and they are on conversation 1.
   const undone = input.undone.length > 0;
   const view = {conversation: {id: undone ? 2 : 1}, entries: input.history, docs: {"pi.live": live}} as unknown as ConversationView;
   const state: SessionState = {conversation: (undone ? 2 : 1) as ConversationId, ...(undone ? {redoConversation: 1 as ConversationId} : {}), forks: {}};
-  return chatDocument({record: input.record, view, undone: input.undone, state, contextUsage: {contextWindow: 0, usedTokens: 0}});
+  return chatDocument({view, undone: input.undone, state, contextUsage: {contextWindow: 0, usedTokens: 0}});
 }
 
 function usage(totalTokens: number): Usage {
@@ -55,14 +50,14 @@ describe("session entries", () => {
     // An extension's continuation is pi-durable's own user entry, so it belongs to the turn before it.
     const continuation = {id: 2, conversationId: 1, kind: "pi.user", model: [{role: "user", content: "Continue", timestamp: 0}]} as unknown as EntryRecord;
     const undone = turnEntry(3, 1);
-    const session = buildSession({record: {id: "s"}, history: [authored, continuation], undone: [undone], runStart: undefined});
+    const session = buildSession({history: [authored, continuation], undone: [undone], runStart: undefined});
 
     expect(session.entries.items).toEqual([authored, continuation]);
     expect(session.entries.items[0]).toBe(authored);
     expect(session.undone.items).toEqual([undone]);
     expect(session.undone.precedingEntryId).toBe(continuation.id);
     expect(session).not.toHaveProperty("title");
-    expect(compile(ChatDocument).errors(session)).toEqual([]);
+    expect(compile(ChatView).errors(session)).toEqual([]);
   });
 });
 

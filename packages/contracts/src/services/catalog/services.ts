@@ -20,24 +20,22 @@ import {
 } from "@supernova/contracts/services/catalog/procedures";
 import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 
-export type ListedSession = SessionSummary & {readonly projectPath: string};
-
 export interface ProjectWindow {
   readonly depth: number;
   /** Not yet queried at this depth: `items` are the previous depth's. */
   readonly loading: boolean;
-  readonly items: readonly ListedSession[];
+  readonly items: readonly SessionSummary[];
   readonly hasMore: boolean;
 }
 
 export interface CatalogView {
   readonly projects: Readonly<Record<string, ProjectWindow>>;
-  readonly open: ListedSession | null;
+  readonly open: SessionSummary | null;
 }
 
 /** Every browser shares the owner principal, so `clientId` keeps one tab's view from another's. */
 export const CatalogService = remote("supernova.service.catalog", {
-  version: 8,
+  version: 9,
   params: {clientId: str()},
   hostAddress: serverHost,
   state: {view: json<CatalogView>(), statuses: json<SessionStatuses>()},
@@ -49,7 +47,7 @@ export const CatalogService = remote("supernova.service.catalog", {
 
     create: method(CreateSessionPayload, nul()),
     abort: method(SessionIdPayload, nul()),
-    fork: method(ForkSessionPayload, json<ListedSession>()),
+    fork: method(ForkSessionPayload, json<SessionSummary>()),
     rename: method(RenameSessionPayload, nul()),
     pin: method(PinSessionPayload, nul()),
     archive: method(ArchiveSessionPayload, json<ArchiveSessionResult>()),
@@ -76,7 +74,7 @@ export interface SessionStatuses {
 }
 
 export const SessionReportsService = remote("supernova.service.session-reports", {
-  version: 6,
+  version: 7,
   params: {},
   hostAddress: serverHost,
 

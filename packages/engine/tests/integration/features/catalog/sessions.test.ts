@@ -19,7 +19,7 @@ describe("sessions", () => {
     const projectPath = pi.defaultProjectRoot;
     const session = await pi.sessions.create({id: "client-chosen-id", projectPath: `${projectPath}/child/..`});
 
-    expect(session).toMatchObject({id: "client-chosen-id", entries: {items: []}});
+    expect(session).toMatchObject({entries: {items: []}});
     expect(await pi.sessions.record({sessionId: "client-chosen-id"})).toMatchObject({projectPath, title: "Untitled session"});
     expect(existsSync(join(pi.sessionStorageRoot, "client-chosen-id", "store.sqlite"))).toBe(true);
     expect(await pi.store.find("client-chosen-id")).toMatchObject({projectPath});
@@ -33,12 +33,13 @@ describe("sessions", () => {
   it("deletes the session file and its record", async () => {
     const pi = await createPiTestRuntime();
     runtimes.push(pi);
-    const session = await pi.sessions.create({id: crypto.randomUUID(), projectPath: "/workspace"});
+    const id = crypto.randomUUID();
+    await pi.sessions.create({id, projectPath: "/workspace"});
 
-    await pi.sessions.delete({sessionId: session.id});
+    await pi.sessions.delete({sessionId: id});
 
-    expect(existsSync(join(pi.sessionStorageRoot, session.id))).toBe(false);
-    expect(await pi.store.find(session.id)).toBeUndefined();
+    expect(existsSync(join(pi.sessionStorageRoot, id))).toBe(false);
+    expect(await pi.store.find(id)).toBeUndefined();
   });
 
   it("renames a session; the generated title never replaces a rename", async () => {

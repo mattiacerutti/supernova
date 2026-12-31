@@ -9,6 +9,7 @@ import type {Columns, ChordStore, Table, TableDefinition, Tx} from "@earendil-wo
 import {createHost, defineFacet, local, query} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {Credential} from "@earendil-works/pi-ai";
+import {ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import type {StoreStorage} from "@earendil-works/pi-durable/storage/store";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {withCompleted} from "@supernova/engine/migrations/completed";
@@ -122,6 +123,7 @@ function readOldCatalog(path: string): SessionRow[] {
       const archivedAt = text(row.archived_at);
       return {
         id: String(row.id),
+        conversation: ROOT_CONVERSATION_ID,
         // Version 2 resolved project paths in SQL; version 1's are resolved here.
         projectPath: resolveProjectPath(String(row.project_path)),
         ...(branch !== undefined && worktreePath !== undefined ? {worktree: {branch, path: worktreePath}} : {}),

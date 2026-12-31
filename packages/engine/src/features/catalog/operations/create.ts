@@ -37,23 +37,23 @@ export async function createSession(payload: CreateSessionPayload, deps: Operati
       if (setup.context.abortSignal?.aborted) throw new SendCancelledError();
     }
 
-    await deps.catalog().create({id, projectPath, ...(worktree ? {worktree} : {})});
+    const record = await deps.catalog().create({id, projectPath, ...(worktree ? {worktree} : {})});
     undos.push(() => deps.catalog().delete({sessionId: id}));
     undos.push(() => releaseSession(id, deps));
 
     if (setup.context.abortSignal?.aborted) throw new SendCancelledError();
     try {
-      const chat = expectGranted(await awaitWithContext(ctx.get(ChatService, {sessionId: id}), setup.context), "server");
+      const chat = expectGranted(await awaitWithContext(ctx.get(ChatService, {sessionId: id, conversationId: record.conversation}), setup.context), "server");
       setup.context.abortSignal?.throwIfAborted();
       if (message) {
         // Dispatch before handing Stop to the chat, without yielding between the two.
-        const sent = chat.sendMessage(message, ctx);
+        const sent = chat.send(message, ctx);
         starting.delete(id);
         await sent;
       }
     } catch (cause) {
       // The chat's error arrives as a plain PluginError; the sessions contract declares its own.
-      if (setup.context.abortSignal?.aborted || failureOf(cause, ChatErrors.sendMessage) === "SendCancelledError") throw new SendCancelledError();
+      if (setup.context.abortSignal?.aborted || failureOf(cause, ChatErrors.send) === "SendCancelledError") throw new SendCancelledError();
       throw new CreateSessionError({cause, message: errorMessage(cause, "Failed to start the session.")});
     }
   } catch (cause) {

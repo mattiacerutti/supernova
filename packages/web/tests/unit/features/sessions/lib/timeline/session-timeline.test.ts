@@ -1,4 +1,4 @@
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {describe, expect, it} from "vitest";
 import {sessionView} from "@/features/sessions/lib/session-view";
 import {buildCommittedTimelineItems, buildLiveTimelineItems} from "@/features/sessions/lib/timeline/rows/build-session-timeline";
@@ -26,7 +26,7 @@ function outline(items: readonly SessionTimelineItem[]): unknown[] {
   });
 }
 
-function shown(session: ChatDocument) {
+function shown(session: ChatView) {
   const view = sessionView({entry: undefined, record: undefined, session});
   return {
     committed: outline(buildCommittedTimelineItems(view.turns)),
@@ -117,12 +117,13 @@ describe("a session document as the timeline shows it", () => {
     const entries = transcript([userEntry("First"), assistantEntry("Old"), userEntry("Second")]);
     const live = runningLive({
       compacting: true,
+      first: entries[2]!.id,
       partial: [
         {text: "Stream", type: "text"},
         {arguments: {command: "l"}, id: "call-2", name: "bash", type: "toolCall"},
       ],
     });
-    const session = sessionDocument({entries, live, runStart: entries[2]!.id});
+    const session = sessionDocument({entries, live});
 
     const view = sessionView({entry: undefined, record: undefined, session});
     expect(view.turns.map((turn) => turn.userMessage.contentParts)).toEqual([[text("First")]]);
@@ -143,8 +144,8 @@ describe("rebuilding the timeline while a turn streams", () => {
 
   it.each([undefined, 3])("reuses settled turns across live-only updates (runStart: %s)", (runStart) => {
     const entries = page(history());
-    const before = buildSessionTurns({entries, live: {}, runStart});
-    const after = buildSessionTurns({entries: {...entries}, live: runningLive({partial: [{text: "New partial", type: "text"}]}), runStart});
+    const before = buildSessionTurns({entries, live: runningLive({first: runStart})});
+    const after = buildSessionTurns({entries: {...entries}, live: runningLive({first: runStart, partial: [{text: "New partial", type: "text"}]})});
 
     expect(after.turns, "streaming must not rebuild the settled transcript").toBe(before.turns);
     if (runStart === undefined) expect(after.liveTurn).toBeUndefined();
@@ -153,8 +154,8 @@ describe("rebuilding the timeline while a turn streams", () => {
 
   it("reuses settled turns when the running turn commits an entry", () => {
     const items = history();
-    const before = buildSessionTurns({entries: page(items), live: {}, runStart: 3});
-    const after = buildSessionTurns({entries: page([...items, ...transcript([assistantEntry("Step")], {firstId: 4})]), live: {}, runStart: 3});
+    const before = buildSessionTurns({entries: page(items), live: runningLive({first: 3})});
+    const after = buildSessionTurns({entries: page([...items, ...transcript([assistantEntry("Step")], {firstId: 4})]), live: runningLive({first: 3})});
 
     expect(after.turns, "a run's entries must not rebuild the transcript before it").toBe(before.turns);
     expect(after.liveTurn?.events).toMatchObject([{content: "Step", type: "assistant"}]);
@@ -162,7 +163,7 @@ describe("rebuilding the timeline while a turn streams", () => {
 
   it.each(["settlement", "run boundary", "undo", "prepend", "replacement"] as const)("rebuilds settled turns after %s", (change) => {
     const items = history();
-    buildSessionTurns({entries: page(items), live: {}, runStart: 3});
+    buildSessionTurns({entries: page(items), live: runningLive({first: 3})});
     const changed = {
       settlement: items,
       "run boundary": items,
@@ -172,7 +173,7 @@ describe("rebuilding the timeline while a turn streams", () => {
     }[change];
     const runStart = change === "settlement" ? undefined : change === "run boundary" ? 1 : 3;
 
-    const result = buildSessionTurns({entries: page(changed), live: {}, runStart});
+    const result = buildSessionTurns({entries: page(changed), live: runningLive({first: runStart})});
 
     const split = runStart === undefined ? -1 : changed.findIndex((entry) => entry.id >= runStart);
     expect(result.turns).toEqual(buildTurns({entries: split < 0 ? changed : changed.slice(0, split)}));

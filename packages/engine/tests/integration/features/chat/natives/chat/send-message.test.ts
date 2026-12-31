@@ -5,7 +5,7 @@ import {fauxProvider} from "@earendil-works/pi-ai";
 import {estimateMessageTokens} from "@earendil-works/pi-ai/utils/estimate";
 import {Transcript} from "@supernova/engine/features/chat/natives/transcript";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {SessionStatuses} from "@supernova/contracts/services/catalog/services";
 import {
@@ -22,7 +22,7 @@ import {
 } from "@tests/support/test-runtime";
 import {gate} from "@tests/support/async";
 
-function shownToolCalls(versions: readonly ChatDocument[]): Array<{readonly name: string; readonly arguments: Record<string, unknown>}> {
+function shownToolCalls(versions: readonly ChatView[]): Array<{readonly name: string; readonly arguments: Record<string, unknown>}> {
   return versions.flatMap((session) => {
     const partial = session.live.generation?.message;
     const messages = [...session.entries.items.flatMap((entry) => entry.model ?? []), ...(partial ? [partial] : [])];
@@ -34,7 +34,7 @@ function activities(board: readonly SessionStatuses[], sessionId: string): strin
   return board.map((value) => value.sessions[sessionId]?.activity ?? "idle").filter((activity, index, all) => activity !== all[index - 1]);
 }
 
-function compactionsSeen(versions: readonly ChatDocument[]) {
+function compactionsSeen(versions: readonly ChatView[]) {
   return {
     pending: versions.some((session) => (session.live.compactions ?? []).some((compaction) => compaction.blocking)),
     summaries: versions.at(-1)!.entries.items.filter((entry) => entry.kind === "pi.compaction"),
@@ -61,16 +61,16 @@ describe("sending messages", () => {
     expect(session.agent).toMatchObject({model: {modelId: "claude-sonnet", provider: "anthropic"}, thinkingLevel: "high"});
     expect(activities(board, info.id)).toEqual(["idle", "running", "idle"]);
     expect(session).toEqual(await pi.sessions.get({sessionId: info.id}));
-    const running = versions.find((version) => version.runStart !== undefined);
-    expect(userEntryData(running?.entries.items.find((entry) => entry.id === running.runStart))?.contentParts).toEqual([{text: "Fix it", type: "text"}]);
+    const running = versions.find((version) => version.live.run?.first !== undefined);
+    expect(userEntryData(running?.entries.items.find((entry) => entry.id === running.live.run?.first))?.contentParts).toEqual([{text: "Fix it", type: "text"}]);
     expect(turnContents(session)).toEqual([[{text: "Existing request", type: "text"}], [{text: "Fix it", type: "text"}]]);
     expect(assistantTexts(session)).toEqual(["Existing response", "Done."]);
     const answer = session.entries.items.at(-1)?.model?.[0];
     expect(answer?.role === "assistant" && answer.content.map((part) => part.type)).toEqual(["thinking", "text"]);
     expect(session.live.run).toBeUndefined();
-    expect(session.runStart).toBeUndefined();
+    expect(session.live.run?.first).toBeUndefined();
     // While it runs the context grows by the new prompt; the measure settles a moment after each commit.
-    const lastRunning = versions.findLast((version) => version.runStart !== undefined);
+    const lastRunning = versions.findLast((version) => version.live.run?.first !== undefined);
     expect(lastRunning?.context.usedTokens).toBeGreaterThan(before.context.usedTokens!);
   });
 
@@ -506,7 +506,7 @@ describe("observing a run", () => {
       const observation = await pi.observe(info.id);
       try {
         await pi.settled(info.id);
-        const final: ChatDocument = await pi.sessions.get({sessionId: info.id});
+        const final: ChatView = await pi.sessions.get({sessionId: info.id});
         await waitUntil(() => expect(observation.versions.at(-1)).toEqual(final));
       } finally {
         observation.stop();
