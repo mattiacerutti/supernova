@@ -3,7 +3,7 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it} from "vitest";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
-import {oldFolder, oldSessionFile, openMigratedSession, writeOldCatalog} from "@tests/support/old-layout";
+import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
 import {OldSessionFile} from "@tests/support/old-session-file";
 import {cleanupTempDirs} from "@tests/support/async";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, selectedPiModel, turnContents, undoneContents} from "@tests/support/test-runtime";
@@ -59,7 +59,7 @@ describe("a version 1 session file", () => {
     writeOldCatalog(root, [{id: SESSION_ID, projectPath, title: "Old session", pinned: false, createdAt: now, updatedAt: now}]);
     const pi = await createPiTestRuntime({root});
     runtimes.push(pi);
-    return {pi, root, session: await openMigratedSession(pi, SESSION_ID)};
+    return {pi, root, session: await pi.sessions.get({sessionId: SESSION_ID})};
   }
 
   it("keeps only the branch's turns, though the state still has another one's, and keeps the old file", async () => {

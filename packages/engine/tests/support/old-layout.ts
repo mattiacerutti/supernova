@@ -1,12 +1,8 @@
 import {mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
-import {BACKGROUND_CONTEXT} from "@earendil-works/chord/context";
-import {ChatService} from "@supernova/contracts/services/chat/services";
-import type {createPiTestRuntime} from "@tests/support/test-runtime";
-import {waitUntil} from "@tests/support/async";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
-import {OLD_FOLDER} from "@supernova/engine/migrations/user-data/migrate";
+import {OLD_FOLDER} from "@supernova/engine/migrations/002_user-data/migrate";
 
 /** Version 2, the old catalog's last. */
 const OLD_CATALOG_SCHEMA = `
@@ -54,20 +50,6 @@ export function writeOldCatalog(root: string, records: readonly Omit<SessionReco
     }
   } finally {
     db.close();
-  }
-}
-
-/** Like the main pane, follow the catalog if opening the session corrects its default root address. */
-export async function openMigratedSession(pi: Awaited<ReturnType<typeof createPiTestRuntime>>, sessionId: string) {
-  const conversationId = (await pi.store.record(sessionId))!.conversation;
-  const held = pi.server.client.hold(ChatService, {sessionId, conversationId}, BACKGROUND_CONTEXT);
-  try {
-    await waitUntil(async () => {
-      if (held.state.value.kind !== "live" && (await pi.store.record(sessionId))?.conversation === conversationId) throw new Error("Waiting for the main conversation.");
-    });
-    return await pi.chat.current(sessionId);
-  } finally {
-    held.release();
   }
 }
 

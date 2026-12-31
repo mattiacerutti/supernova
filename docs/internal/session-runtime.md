@@ -15,7 +15,7 @@ A successful send means the message was placed. The run can still fail. Publishe
 
 Each session has an in-process host, a store, and a single writer. Different sessions can run concurrently without sharing a commit sequence or storage failure. Idle sessions stay open. Releasing the last browser reference cannot cancel work. A test inspecting what was committed uses a separate read-only connection.
 
-Use the catalog for lookup, project listings, and search. Opening session stores to answer those queries would make sidebar cost depend on conversation history. A session host gets its record at startup. The saved session state, not the catalog, decides which conversation is main. Report changes to the catalog and repair a missed report on reopen. Existing catalog rows default to the root conversation until the session opens and reports its saved main conversation.
+Use the catalog for lookup, project listings, and search. Opening session stores to answer those queries would make sidebar cost depend on conversation history. A session host gets its record at startup. The saved session state, not the catalog, decides which conversation is main. Report changes to the catalog and repair a missed report on reopen. The catalog upgrade backfills this field from each session's saved document without starting its harness.
 
 The catalog's live query refreshes before a write resolves. It includes archived rows, so measure write cost as the catalog grows. Keep listing and search independent of the number of open transcripts.
 
@@ -87,7 +87,7 @@ Upgrade in place. Never require deletion of session data. Refuse unsupported new
 
 - Names of persisted owners, tables, and documents are part of the disk format. A rename needs a migration. The persisted names test includes `supernova.data.conversations`, the owner of Durable records even though no object serves it.
 - Evolve tables with `evolveTable`. Leave applied definitions intact. Version persisted Supernova documents and use pure migrations returning complete current values. When entries also need rewriting, bump the version without a document `migrate` and rewrite the entries in a dedicated migration.
-- Run migrations serially under the [data root lock](architecture.md#data-root) before starting hosts. Give each a completion marker. Keep cleanup of retired data separate from layout changes.
+- [The startup runner](../../packages/engine/src/migrations/run.ts) runs pending migrations in order under the [data root lock](architecture.md#data-root), before starting hosts. It reads completion markers once and records each successful migration separately. Keep cleanup of retired data separate from layout changes.
 
 ### The move to stores
 

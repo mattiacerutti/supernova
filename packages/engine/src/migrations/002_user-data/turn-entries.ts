@@ -8,8 +8,8 @@ import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
 import {SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
 import {durableStorage} from "@supernova/engine/lib/chord/store";
-import type {OldSession} from "@supernova/engine/migrations/user-data/old-session";
-import {conversationEntries, documentValueAt, findOldDocument} from "@supernova/engine/migrations/user-data/old-session";
+import type {OldSession} from "@supernova/engine/migrations/002_user-data/old-session";
+import {conversationEntries, documentValueAt, findOldDocument} from "@supernova/engine/migrations/002_user-data/old-session";
 
 interface OldTurnRecord {
   readonly before?: {readonly sessionId: string};
