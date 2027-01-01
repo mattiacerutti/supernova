@@ -210,22 +210,16 @@ test.describe("starting a session", () => {
       await expect(app.timeline.text("Ready to work.")).toBeVisible();
       await project.project.startSession();
 
-      let paused = false;
-      const queued: Array<() => void> = [];
-      await app.page.routeWebSocket(/\/ws$/, (ws) => {
-        ws.connectToServer().onMessage((message) => {
-          if (paused) queued.push(() => ws.send(message));
-          else ws.send(message);
-        });
-      });
-      await app.reload();
+      const replies = await app.reloadWithReplyGate();
       await expect(app.composer.editor).toBeEditable();
-      paused = true;
-      await app.sidebar.open(ScriptedModel.title);
-      await expect.poll(() => queued.length).toBeGreaterThan(0);
-      await project.project.startSession();
-      paused = false;
-      for (const deliver of queued) deliver();
+      replies.pause();
+      try {
+        await app.sidebar.open(ScriptedModel.title);
+        await replies.waitForReply();
+        await project.project.startSession();
+      } finally {
+        replies.release();
+      }
       await app.composer.type("$missing");
       await expect(app.page.getByText("No items", {exact: true})).toBeVisible();
       await expect(app.page.getByText("Unable to load models")).toHaveCount(0);
