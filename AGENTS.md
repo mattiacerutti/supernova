@@ -17,7 +17,9 @@ The Node server owns execution, credentials, sessions, and workspace access. All
 
 Match the investigation to the consequences. Follow an established local pattern for a local change. For a new public method, a new owner of state, or an operation spanning features, trace a real caller through to the decision first.
 
-**Read the public interface as a whole.** You should be able to describe an object by the actions you can take on it. Before adding a method, look for the same action on this object and its neighbors. Try the proposed call in a real caller. A named option can express a small variation. Several methods about a second concept suggest it may deserve an interface of its own.
+**Design the object before adding the method.** Read the proposed calls alongside the existing ones. You should be able to tell what an object represents from the actions you can take on it. Look for an equivalent action on this object and its neighbors. Try the call in a real caller. Prefer a named option for a small variation of the same action.
+
+When several operations describe a concept of their own, prefer giving it its own interface. A recurring noun in method names can suggest a better receiver. Sharing state, dependencies or a lifetime alone does not make the actions belong together.
 
 **Keep business logic together.** A class can own a concept, its rules, and its lifetime. A function can transform or update the data it receives. State alone doesn't require a class. If extracting a function means passing it most of an object's fields and callbacks, try a private method first.
 
@@ -74,16 +76,14 @@ Explain the decision, invariant, external quirk, or source of ported code. Most 
 
 ## Before you report done
 
-When an interface or its owner changes, review the result from a caller's perspective. Read the code as if you hadn't seen the plan.
+For substantial features and refactors, or changes to public interfaces, ownership or feature boundaries, delegate an independent design review to a fresh subagent using the [review-design skill](.agents/skills/review-design/SKILL.md).
 
-- Can you describe each affected object by the actions a caller can take on it?
-- What must the caller remember to get right that the object could enforce itself?
-- If another agent used this change as an example, what API and file structure would it reproduce?
+Resolve supported findings before reporting completion. Skip this review for routine local changes.
 
 For every change
 
 - Check the paths of new or moved files and the comments on changed code.
 - Run commands with Bun from the repository root. Start with affected tests and broaden for shared boundaries. The full unit and integration suite (`bun run test`) needs `fd` on `PATH` for file search. Run `bun run lint`, `bun run typecheck`, and `bun run prettier`. Explain lint exceptions with `// eslint-disable-next-line <rule> -- <why>`.
-- Update shipped behavior in `docs/` and follow the [changelog skill](.agents/skills/changelog/SKILL.md) for user-facing changes. When committing, follow the [commit-message skill](.agents/skills/commit-message/SKILL.md).
+- Follow the [changelog skill](.agents/skills/changelog/SKILL.md) for user-facing changes. Keep existing documentation accurate within its established scope. A feature can ship without a documentation change. When naming branches or committing, follow [Git conventions](.agents/skills/git-conventions/SKILL.md).
 - **The maintainer owns engineering standards.** Edit `AGENTS.md`, skills, or conventions only when explicitly requested or agreed. Update a guarantee when the agreed design changes it. Flag proposed new rules separately. Follow the [documentation policy](docs/internal/documentation.md#who-changes-what).
 - Report what applied, how you verified it, and any gaps. Separate pre-existing failures from those introduced by the change.

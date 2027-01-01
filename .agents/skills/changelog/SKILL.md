@@ -1,6 +1,6 @@
 ---
 name: changelog
-description: Decide whether a change needs a CHANGELOG.md entry and write it. Use whenever you finish a user-facing change or bug fix, edit CHANGELOG.md, or are asked about release notes.
+description: Decide whether a user-facing change or bug fix needs a changelog entry and write release notes for users upgrading Supernova.
 ---
 
 # Changelog
@@ -11,9 +11,11 @@ description: Decide whether a change needs a CHANGELOG.md entry and write it. Us
 
 Only user-facing, release-relevant changes get one. Internal cleanup, refactors, tests, and documentation-only changes need none unless they affect released behavior or release operations.
 
+For a Pi upgrade, record the new runtime version once and describe distinct compatibility or behavior changes users will encounter. Leave library internals out.
+
 **A change to something that isn't released yet is not a new entry.** Before adding `Fixed`, `Changed`, or `Removed`, check whether the behavior you're changing is in the last stable release:
 
-1. Its entry was added on this branch (`git diff main...HEAD -- CHANGELOG.md`), or it sits under `## [Unreleased]` → it is unreleased. Don't add an entry. Edit the existing entry if what it describes changed; delete it if the feature was removed.
+1. The feature itself was introduced on this branch (`git diff main...HEAD -- CHANGELOG.md`), or its introduction sits under `## [Unreleased]` → it is unreleased. Don't add an entry. Edit the existing entry if what it describes changed; delete it if the feature was removed.
 2. The behavior is described in a released version section, or exists at the latest stable tag (`git tag --list 'v*' --sort=-v:refname | grep -v -- -` gives the tags without a prerelease suffix) → it is released. Add the entry.
 
 **Failure mode:** on a feature branch, the agent adds `Added worktree sessions`, then the review finds two bugs, and the agent appends `Fixed worktree sessions failing on detached HEAD` and `Fixed the worktree picker losing focus`. No user ever had the broken version, so those lines describe bugs nobody will hit. The right result is the single `Added` entry, reworded only if the fixes changed what it says.

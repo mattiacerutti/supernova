@@ -15,7 +15,7 @@ A successful send means the message was placed. The run can still fail. Publishe
 
 Each session has an in-process host, a store, and a single writer. Different sessions can run concurrently without sharing a commit sequence or storage failure. Idle sessions stay open. Releasing the last browser reference cannot cancel work. A test inspecting what was committed uses a separate read-only connection.
 
-Use the catalog for lookup, project listings, and search. Opening session stores to answer those queries would make sidebar cost depend on conversation history. A session host gets its record at startup. The saved session state, not the catalog, decides which conversation is main. Report changes to the catalog and repair a missed report on reopen. The catalog upgrade backfills this field from each session's saved document without starting its harness.
+Use the catalog for lookup, project listings, and search. Opening session stores to answer those queries would make sidebar cost depend on conversation history. A session host gets its record at startup. Saved session state determines which conversation is main. Report changes to the catalog and repair a missed report on reopen.
 
 The catalog's live query refreshes before a write resolves. It includes archived rows, so measure write cost as the catalog grows. Keep listing and search independent of the number of open transcripts.
 
@@ -79,7 +79,7 @@ Commit a navigation fork and the change of main conversation together. If histor
 
 A code-mode `agent` call owns one foreground conversation. On replay, look up the child by task before resolving current defaults and reuse a request ID per attempt. Only the main conversation accepts user messages and navigation. Viewing or closing a child tab never owns its execution. Stopping a child rejects its call; stopping the parent also aborts its outstanding children.
 
-A subagent link names its session and conversation, never a label. A fork copies the containing script but has no right to open the original child. Durable 1.12 clears nested details on settlement; the [code-mode workaround](../../packages/engine/src/features/chat/tools/subagents/links.ts) publishes completed targets while the script runs and recovers interrupted calls before task documents retire. If a call ends before publishing its target, the UI leaves it unlinked.
+Identify a subagent by its session ID and conversation ID. Labels are for display only. Keep published links usable after completion or interruption. If a call ends before publishing its target, leave it unlinked. Forking into a new session copies the script without granting access to the original child.
 
 ### Paging
 
@@ -93,7 +93,7 @@ Upgrade in place. Never require deletion of session data. Refuse unsupported new
 
 - Names of persisted owners, tables, and documents are part of the disk format. A rename needs a migration. The persisted names test includes `supernova.data.conversations`, the owner of Durable records even though no object serves it.
 - Evolve tables with `evolveTable`. Leave applied definitions intact. Version persisted Supernova documents and use pure migrations returning complete current values. When entries also need rewriting, bump the version without a document `migrate` and rewrite the entries in a dedicated migration.
-- [The startup runner](../../packages/engine/src/migrations/run.ts) runs pending migrations in order under the [data root lock](architecture.md#data-root), before starting hosts. It reads completion markers once and records each successful migration separately. Keep cleanup of retired data separate from layout changes.
+- Run pending migrations in order under the [data root lock](architecture.md#data-root) before starting hosts. Record completion separately for each successful migration so interrupted upgrades can resume. Keep cleanup of retired data separate from layout changes.
 
 ### The move to stores
 

@@ -73,11 +73,9 @@ When a conversation nears the model's context window, Supernova summarizes the o
 
 ## Code mode
 
-`codemode` (boolean, default `true`) lets the agent run JavaScript that calls several tools and returns selected output. Set it to `false` to disable scripts from the next turn. The regular coding tools remain available.
-
-Expand a script in the conversation to inspect its code, calls and output. After it finishes, individual calls keep argument previews and errors, not their full results. Scripts can store values for later scripts in the same conversation. Undo and redo restore those values without changing files. A fork copies the conversation history but starts with empty script storage.
-
-The JavaScript sandbox has no direct access to your system. Its tools, including shell commands, have the same access as when the agent calls them directly.
+| Setting    | Type    | Default | Meaning                                                                                                                                                       |
+| ---------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `codemode` | boolean | `true`  | Let the agent call tools from JavaScript and delegate to subagents. Set to `false` to disable both from the next turn. Regular coding tools remain available. |
 
 ## Shell and images
 

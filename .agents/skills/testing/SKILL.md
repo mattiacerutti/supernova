@@ -1,11 +1,17 @@
 ---
 name: testing
-description: How to write and run Supernova tests. Use when adding or changing a test, fixing a bug, or deciding which suite covers a change, in any package.
+description: Design, write and run Supernova tests when implementing behavior, reproducing a bug or deciding how to verify a change.
 ---
 
 # Testing
 
-Put a test in the **outermost layer that can observe the behavior**. The model is the only fake. Lint rejects `vi.fn`/`vi.mock` and `{} as` casts in engine tests; this covers the judgment. Don't commit recorded output such as snapshots or golden files: assert the behavior directly.
+## Choose what would prove the behavior
+
+Name a plausible broken implementation. What would a user, another client or a subsequent server process observe if it shipped? Pick the outermost layer that can distinguish that failure from success. Fake only the model.
+
+For example, seeing a submitted message in the timeline can prove that the UI displayed it. The same assertion can pass if the server never receives it. Inspect the model request to prove delivery. To prove persistence, read the committed data independently.
+
+For a regression, run the test against the broken behavior when possible. Check that it fails for the expected reason. If it passes, revisit the setup and observation before changing the assertion. Keep unrelated work intact when comparing revisions.
 
 ## Layers
 
@@ -18,15 +24,16 @@ Put a test in the **outermost layer that can observe the behavior**. The model i
 
 A user-facing feature needs an E2E test for its main flow and for each failure the user can see. A race the E2E suite shows only under load gets a deterministic integration test that holds the step open (a `vi.spyOn` on the real object that awaits a gate), never a sleep. Do not unit-test hooks, small components, or rendering; cover them through E2E. A test of an outcome rather than a frame belongs in E2E, not the timeline suite.
 
-**Failure mode:** asserting what the implementation calls instead of what happens. `expect(chat.sendMessage).toHaveBeenCalled()` passes while the message never reaches the model; `model.requests` and the timeline text do not.
+For a race, identify the interval in which the wrong outcome is possible. Hold the first operation there, observe that it reached the gate, then perform the competing action. Release the gate even on failure. Wait until the late operation has had a chance to change the result before checking the final state.
+
+Assert the behavior directly. Keep recorded output such as snapshots and golden files out of Git.
 
 ## Real objects
 
 - Integration: start the server host with `tests/support/test-runtime.ts` (`createPiTestRuntime`, with `providers` from pi-ai's `fauxProvider`) over a temporary data root, and observe it with `observe()`. Its `store` and `operations` reach the server's own objects, as the services do. Use `tests/support/server-host.ts` when payload parsing, error codes, or replication are part of the behavior; a remote state member holds a value only while subscribed, so subscribe before reading.
 - Seed history by running turns against the faux model, not by writing entries.
 - A migration test writes the old layout with `tests/support/old-layout.ts` (the old catalog) and `tests/support/old-session-file.ts` (an old session file) and starts the server on it, as a user's first start does. Never write an "old" file with the current libraries: it is already in their current format.
-- If a class's test has to construct another feature to run, the feature boundary is wrong: narrow the dependency with `Pick` instead.
-- Web: build chat documents with `tests/support/session.ts`, never cast literals. Reach a server through `tests/support/test-server.ts`: a real Chord host over memory links, with `Published` values the test changes.
+- Web: build typed chat views and session fixtures with `tests/support/session.ts`, never cast literals. Reach a server through `tests/support/test-server.ts`: a real Chord host over memory links, with `Published` values the test changes.
 
 ## Behavior E2E
 

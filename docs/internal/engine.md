@@ -8,18 +8,20 @@ Start with the invariant. Who can tell whether a change is allowed, and who can 
 
 Keep a decision in the feature that owns it, even when another feature needs the result. Choose the [concern](../../AGENTS.md#structure-is-how-the-code-is-read) before following sibling files. A folder of unrelated code gives little guidance about where the next file belongs.
 
-| Within a feature | Responsibility                                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `contract.ts`    | What other features can depend on                                                                          |
-| `facet.ts`       | Admission, object lookup, reference lifetime and adaptation to the wire                                    |
-| `natives/`       | Domain concepts, the rules they enforce and the resources they manage                                      |
-| `operations/`    | Coordinating actions that span several owners                                                              |
-| `persistence/`   | Table and document declarations, storage queries and conversions between stored and domain representations |
-| `lib/`           | Focused supporting logic such as parsing, ordering and transforming supplied data                          |
+| Within a feature | Responsibility                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
+| `contract.ts`    | What other features can depend on                                                                  |
+| `facet.ts`       | Admission, object lookup, reference lifetime and adaptation to the wire                            |
+| `natives/`       | Domain concepts, the decisions they own, the invariants they enforce and the resources they manage |
+| `operations/`    | Coordinating actions that span several owners                                                      |
+| `persistence/`   | Table and document definitions, storage queries and conversions required by the storage format     |
+| `lib/`           | Focused computations and transformations whose inputs describe the work                            |
 
 Add only the folders the implementation needs. Keep a small helper with its only caller by default. Reserve the engine-wide `lib/` for code with no feature knowledge, regardless of caller count.
 
-A table declaration can stand alone. Add a conversion when the stored representation differs from the domain value. Keep decisions about which writes are allowed with the owner that can enforce them.
+A table declaration can stand alone. Add conversions only when the stored representation differs from the domain value. Reading or modifying a value that happens to be persisted does not make an operation persistence logic. Keep decisions about which writes are allowed with the owner that can enforce them.
+
+Imagine the same domain backed by different storage. Ordering rules, eligibility decisions and presentation usually survive that change. Keep them with the concern they serve.
 
 ## Natives
 
@@ -27,7 +29,7 @@ Read a native's public methods together. Each should express a meaningful action
 
 ### Choosing between a method, a function, and another object
 
-- **Keep a decision on its owner.** When an object decides whether a transition is legal, let it perform the transition and handle failure too. Use a private method when a step needs a name and access to that state.
+- **Keep a decision on its owner.** Ask which concept the operation changes and who can keep that change valid. An object can supply information or impose a constraint without owning the operation. Convenient access to dependencies alone does not establish ownership. Let the owner perform the transition and handle failure. Use a private method when a step needs a name and access to that state.
 - **Extract a function when the inputs tell the story.** Computing a page boundary from entries or updating a supplied draft can stand alone. Local mutation is fine. If you have to pass the owner's fields, flags, and callbacks so the function can run the owner's business logic, reconsider the extraction. Bundling those arguments in a dependency object leaves the coupling intact.
 - **Introduce a class for a concept with its own responsibilities.** A resource that needs opening, cancellation, and cleanup often qualifies. A stateless object can still represent a particular resource. If the only connection between methods is that they use the same dependencies, try independent functions. Before splitting a native, check that each object would have a useful interface and could protect its own invariants.
 

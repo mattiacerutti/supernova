@@ -1,6 +1,6 @@
 ---
 name: show-proof
-description: Show a change working in Supernova. Use for local interactive demos, before/after comparisons, and full-app video evidence for pull requests.
+description: Demonstrate a Supernova change with a local interactive demo, a before-and-after comparison or a full-app recording for a pull request.
 ---
 
 # Show proof
@@ -59,7 +59,7 @@ Share a local preview for feedback before publishing. If serving it, bind to `12
 
 ## PR artifact (only when requested)
 
-Add a sentence to `preview/report.md` explaining what to watch. Verify the recorded after commit is on the PR. With GitHub's Pull Request Artifacts preview enabled and `github/gh-pr-artifact` installed, publish from `preview/` with an explicit target and commit:
+Publish only with the user’s approval. Add a sentence to `preview/report.md` explaining what to watch. Verify the recorded after commit is on the PR. With GitHub's Pull Request Artifacts preview enabled and `github/gh-pr-artifact` installed, publish from `preview/` with an explicit target and commit:
 
 ```sh
 gh pr-artifact publish "$PR_URL" --name "Visual comparison" --commit "$AFTER_OID" \

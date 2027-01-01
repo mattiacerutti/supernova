@@ -1,11 +1,15 @@
 ---
 name: create-pr
-description: Create a pull request with conventional branch naming and title, and a concise, human description. Always use when the user asks to create, open, submit, or raise a PR or pull request.
+description: Prepare and publish a pull request that explains the purpose and outcome of the current branch.
 ---
 
 # Create PR
 
-Always read and use the [commit-message skill](../commit-message/SKILL.md) to generate the branch name, PR title, and any commit messages. For the PR title, use the full diff against the base branch rather than only staged changes.
+## Understand the change
+
+Identify the target branch. Read the entire diff from the merge base to the proposed head, then compare it with the original request. Check for local edits that the PR would exclude. Use [Git conventions](../git-conventions/SKILL.md) for branch names, PR titles and any authorized commits.
+
+What was difficult, broken or risky before this work? What can a user or contributor do differently now? Use that answer to draft the title and opening. For a refactor, explain the engineering problem it addresses. If the same description could fit an unrelated change touching the same files, revisit the intent. Check each promised outcome against the diff.
 
 ## Evidence
 
@@ -20,17 +24,10 @@ If approved, use [show-proof’s full-app video workflow](../show-proof/SKILL.md
 
 ## Branch
 
-First determine whether the current branch already has a remote branch.
+Determine whether the current branch already has a remote branch.
 
 - If it exists and has a conventional name, use it. Otherwise stop and flag the name to the user; do not silently rename or replace it.
 - If it does not exist, create it. Reuse the local name if conventional; otherwise choose a conventional remote name based on the overall changes, leaving the local name unchanged.
-- Use `<type>/<short-kebab-case-summary>`, such as `feature/added-session-search`, `fix/fixed-reconnect`, or `refactor/session-runtime`.
-
-## Title
-
-Use Conventional Commits: `type(scope?): summary`, with an imperative summary, such as `feat: add session search`.
-
-Summarize the overall outcome of the full PR, not one minor change or a list of commits. Keep it short and specific; use a scope only when useful.
 
 ## Description
 

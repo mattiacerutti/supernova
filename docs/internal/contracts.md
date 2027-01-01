@@ -13,10 +13,12 @@ Review the contract without the current client's helpers. Could another consumer
 Look for an existing operation across the relevant facets before adding one. Compare the owner, inputs, result, failure behavior, and permissions.
 
 - **Same action, small variation.** A named option can express a condition such as applying a title only when absent. Check the condition where the write happens. A choice used only by the server can stay on the native. It needn't become a client option.
-- **Several actions on the same second concept.** Read the proposed calls with that concept as the receiver. Reading, editing, and reordering queued messages may make more sense together on an inbox. This is a way to test the design. It doesn't by itself justify another remote object.
+- **A distinct concept.** When a group of operations makes more sense on another receiver, prefer exposing that interface directly on the wire. A caller should be able to discover it without regrouping methods in a client helper.
 - **Different obligations.** If the caller must know which action produces a value, silently does nothing, or requires different authority, make those distinctions visible. Combining unrelated actions under one method with a nullable result can leave every caller guessing.
 
-A distinct identity, subscription, lifetime or access boundary can justify a separate Chord object. Even with identical parameters and permissions, two groups of actions may describe different things. Weigh the clarity of separate interfaces against the cost of acquiring and releasing another reference. Several contracts can share a feature and a native.
+Choose the public interface independently of the server implementation. A meaningful domain boundary is enough to justify a separate Chord object, even with identical parameters, permissions and lifetimes. Several remote objects can share a feature, facet or native.
+
+A distinct identity, subscription, lifetime or access boundary can also justify a separate object. Keep operations together when splitting them would obscure their relationship or make callers coordinate work the server should own. Account for the cost of acquiring and releasing references when it materially affects the caller.
 
 ### Identity and data
 
