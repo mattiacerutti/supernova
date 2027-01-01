@@ -6,7 +6,7 @@ import type {ConversationId} from "@earendil-works/pi-durable";
 import type {CompactSessionPayload} from "@supernova/contracts/services/chat/procedures";
 import type {SessionActivity, SessionReport} from "@supernova/contracts/services/catalog/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
-import {type Resources} from "@supernova/engine/features/workspace/contract";
+import type {PromptFiles, PromptHandle} from "@supernova/engine/features/workspace/contract";
 import type {ChatRuntime} from "@supernova/engine/features/chat/contract";
 import type {SettingsFiles} from "@supernova/engine/features/settings/contract";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
@@ -17,7 +17,7 @@ import type {PiExtensions, SessionExtensions} from "@supernova/engine/features/e
 import {errorMessage} from "@supernova/engine/lib/errors";
 
 export interface SessionDeps extends ChatRuntime {
-  readonly resources: Resources;
+  readonly promptFiles: Pick<PromptFiles, "watch">;
   readonly models: Models;
   readonly settings: SettingsFiles;
   /** Pi extensions and packages, until Chord plugins replace them. */
@@ -39,62 +39,73 @@ export class Session {
   private readonly deps: SessionDeps;
   private readonly ports: SessionPorts;
   public readonly file: SessionFile;
+  private readonly prompt: PromptHandle;
   private piExtensions: SessionExtensions;
 
-  private constructor(input: {readonly deps: SessionDeps; readonly ports: SessionPorts; readonly file: SessionFile; readonly piExtensions: SessionExtensions}) {
+  private constructor(input: {
+    readonly deps: SessionDeps;
+    readonly ports: SessionPorts;
+    readonly file: SessionFile;
+    readonly prompt: PromptHandle;
+    readonly piExtensions: SessionExtensions;
+  }) {
     this.deps = input.deps;
     this.ports = input.ports;
     this.file = input.file;
+    this.prompt = input.prompt;
     this.piExtensions = input.piExtensions;
   }
 
   public static async open(deps: SessionDeps, ports: SessionPorts, context: Context): Promise<Session> {
     const cwd = cwdOf(deps.record);
-    // Read when the session opens: an edit to AGENTS.md or a skill shows in a session opened after it.
-    const resources = await deps.resources.load(cwd);
-    const piExtensions = await Session.loadPiExtensions(deps, ports);
-    let titled = deps.record.title !== undefined;
-    let reportedActivity: SessionActivity | undefined;
-    const file = await SessionFile.open(
-      {
-        cwd,
-        models: deps.models,
-        settings: () => deps.settings.for(cwd),
-        images: deps.images,
-        skills: deps.resources,
-        resources: () => resources,
-        extensions: () => [...deps.extensions, ...piExtensions.extensions],
-        sessionId: deps.record.id,
-        store: deps.store,
-        onLive: (live, sentAt) => {
-          const activity = sessionActivityOf(live);
-          if (activity === reportedActivity) return;
-          const at = activity === "idle" && reportedActivity !== undefined ? Date.now() : sentAt;
-          reportedActivity = activity;
-          void ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
-        },
-        onUnanswered: (message) => void ports.report({kind: "notice", notice: {level: "error", message}}).catch(() => undefined),
-        onPlaced: (model, contentParts) => {
-          if (titled) return;
-          titled = true;
-          generateSessionTitle(deps.models, {contentParts, model})
-            .then((title) => ports.report({kind: "title", title}))
-            .catch(() => undefined);
-        },
-        onEntriesCommitted: (at) => void ports.report({kind: "entries", at}).catch(() => undefined),
-        onReport: (report) => {
-          const {kind, error} = report;
-          const level = kind === "task_faulted" ? "error" : "warning";
-          void ports.report({kind: "notice", notice: {level, message: errorMessage(error, String(error))}}).catch(() => undefined);
-        },
-      },
-      context
-    );
+    const prompt = await deps.promptFiles.watch(cwd, {
+      warn: (message) => void ports.report({kind: "notice", notice: {level: "warning", message}}).catch(() => undefined),
+    });
+    let file: SessionFile | undefined;
     try {
+      context.abortSignal?.throwIfAborted();
+      const piExtensions = await Session.loadPiExtensions(deps, ports);
+      let titled = deps.record.title !== undefined;
+      let reportedActivity: SessionActivity | undefined;
+      file = await SessionFile.open(
+        {
+          cwd,
+          prompt,
+          models: deps.models,
+          settings: () => deps.settings.for(cwd),
+          images: deps.images,
+          extensions: () => [...deps.extensions, ...piExtensions.extensions],
+          sessionId: deps.record.id,
+          store: deps.store,
+          onLive: (live, sentAt) => {
+            const activity = sessionActivityOf(live);
+            if (activity === reportedActivity) return;
+            const at = activity === "idle" && reportedActivity !== undefined ? Date.now() : sentAt;
+            reportedActivity = activity;
+            void ports.report({kind: "activity", activity, ...(at === undefined ? {} : {at: new Date(at).toISOString()})}).catch(() => undefined);
+          },
+          onUnanswered: (message) => void ports.report({kind: "notice", notice: {level: "error", message}}).catch(() => undefined),
+          onPlaced: (model, contentParts) => {
+            if (titled) return;
+            titled = true;
+            generateSessionTitle(deps.models, {contentParts, model})
+              .then((title) => ports.report({kind: "title", title}))
+              .catch(() => undefined);
+          },
+          onEntriesCommitted: (at) => void ports.report({kind: "entries", at}).catch(() => undefined),
+          onReport: (report) => {
+            const {kind, error} = report;
+            const level = kind === "task_faulted" ? "error" : "warning";
+            void ports.report({kind: "notice", notice: {level, message: errorMessage(error, String(error))}}).catch(() => undefined);
+          },
+        },
+        context
+      );
       await piExtensions.start();
-      return new Session({deps, ports, file, piExtensions});
+      return new Session({deps, ports, file, prompt, piExtensions});
     } catch (error) {
-      await file.close(withoutAbortSignal(context));
+      await file?.close(withoutAbortSignal(context)).catch((cause) => console.error("[session] Failed to close session file:", cause));
+      await prompt.close().catch((cause) => console.error("[session] Failed to close prompt watch:", cause));
       throw error;
     }
   }
@@ -114,8 +125,15 @@ export class Session {
   }
 
   public async close(context: Context): Promise<void> {
-    await this.piExtensions.stop("quit");
-    await this.file.close(context);
+    try {
+      await this.piExtensions.stop("quit");
+    } finally {
+      try {
+        await this.file.close(context);
+      } finally {
+        await this.prompt.close();
+      }
+    }
   }
 
   public async compact(target: ConversationId, input: CompactSessionPayload, context: Context): Promise<void> {

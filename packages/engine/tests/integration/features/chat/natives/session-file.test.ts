@@ -6,7 +6,7 @@ import {fauxAssistantMessage, fauxProvider, fauxToolCall, InMemoryCredentialStor
 import {afterEach, describe, expect, it} from "vitest";
 import type {SessionFileSetup} from "@supernova/engine/features/chat/natives/session-file";
 import {SessionFile} from "@supernova/engine/features/chat/natives/session-file";
-import {createResources} from "@supernova/engine/features/workspace/lib/prompt/resources";
+import {PromptFiles} from "@supernova/engine/features/workspace/natives/prompt-files";
 import {chatDocument} from "@supernova/engine/features/chat/lib/transcript/document";
 import {BACKGROUND_CONTEXT, withAbortSignal} from "@earendil-works/chord/context";
 import {openHostStore} from "@supernova/engine/lib/chord/store";
@@ -34,14 +34,15 @@ async function waitForTurn(file: SessionFile, id: ConversationId) {
   });
 }
 
-async function openFile(setup: Omit<SessionFileSetup, "images" | "skills"> & {readonly sessionId: string; readonly dir: string}) {
+async function openFile(setup: Omit<SessionFileSetup, "images" | "prompt"> & {readonly sessionId: string; readonly dir: string}) {
   const store = await openHostStore(setup.dir, ctx);
   let main = ROOT_CONVERSATION_ID;
+  const prompt = await new PromptFiles(() => setup.dir).watch(setup.cwd);
   const file = await SessionFile.open(
     {
       ...setup,
       images: undefined,
-      skills: createResources({home: () => setup.dir}),
+      prompt,
       store,
       onReport: () => undefined,
       onPlaced: () => undefined,
@@ -62,6 +63,7 @@ async function openFile(setup: Omit<SessionFileSetup, "images" | "skills"> & {re
   file.close = async (context) => {
     observedState?.detach();
     await close(context);
+    await prompt.close();
     await store.close(context);
   };
   return {file, main: () => main};
@@ -90,7 +92,6 @@ describe("a session file", () => {
       cwd: pi.defaultProjectRoot,
       models: pi.models,
       settings: () => settings,
-      resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
     });
     try {
@@ -168,7 +169,6 @@ describe("a session file", () => {
       cwd: pi.defaultProjectRoot,
       models: pi.models,
       settings: () => settings,
-      resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
     });
     const frames: ConversationView[] = [];
@@ -248,7 +248,6 @@ describe("a session file", () => {
       cwd: project,
       models: providers.models,
       settings: () => new Settings({}),
-      resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
     });
     await file.send(

@@ -1,4 +1,3 @@
-import type {UseQueryResult} from "@tanstack/react-query";
 import type {KeyboardEvent, ReactNode} from "react";
 import {useState} from "react";
 import Button from "@/components/ui/button";
@@ -7,21 +6,7 @@ import {MenuLabel} from "@/components/ui/menu";
 import type {ComposerSuggestionItem} from "@/features/sessions/types/composer-suggestion";
 import {cn} from "@/lib/cn";
 
-interface ComposerSuggestionSection {
-  readonly items: readonly (ComposerSuggestionItem & {readonly index: number})[];
-  readonly title: string;
-}
-
-function suggestionSections(items: readonly ComposerSuggestionItem[]): readonly ComposerSuggestionSection[] {
-  const indexedItems = items.map((item, index) => ({...item, index}));
-
-  return [
-    {items: indexedItems.filter((item) => item.kind === "file"), title: "Files"},
-    {items: indexedItems.filter((item) => item.kind === "skill"), title: "Skills"},
-    {items: indexedItems.filter((item) => item.kind === "prompt-template"), title: "Prompts"},
-    {items: indexedItems.filter((item) => item.kind === "slash-command"), title: "Commands"},
-  ].filter((section) => section.items.length > 0);
-}
+const LABELS = {file: "Files", skill: "Skills", "slash-command": "Commands"};
 
 interface SuggestionIconProps {
   readonly item: ComposerSuggestionItem;
@@ -99,11 +84,12 @@ interface ComposerSuggestionMenuProps {
   readonly onSelect: (item: ComposerSuggestionItem) => void;
   readonly onSubmit: () => void;
   readonly open: boolean;
-  readonly query: UseQueryResult<readonly ComposerSuggestionItem[]>;
+  readonly items: readonly ComposerSuggestionItem[] | undefined;
+  readonly error?: Error | null;
 }
 
 export default function ComposerSuggestionMenu(props: ComposerSuggestionMenuProps) {
-  const {children, onSelect, onSubmit, open, query} = props;
+  const {children, onSelect, onSubmit, open, error} = props;
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
   const [hoveredSuggestionIndex, setHoveredSuggestionIndex] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"keyboard" | "mouse">("keyboard");
@@ -116,13 +102,11 @@ export default function ComposerSuggestionMenu(props: ComposerSuggestionMenuProp
     setSelectionSource("keyboard");
   }
 
-  const items = query.data ?? [];
-  const sections = suggestionSections(items);
-  const showLoadingPanel = open && query.isLoading;
-  const showSettledPanel = open && !query.isLoading && (query.isError || items.length > 0 || query.isSuccess);
+  const items = error ? [] : (props.items ?? []);
+  const loading = props.items === undefined && !error;
   const highlightedIndex = items.length === 0 ? -1 : Math.min(activeSuggestionIndex, items.length - 1);
   const activeSuggestion = highlightedIndex >= 0 ? items[highlightedIndex] : undefined;
-  const visibleHighlightIndex = hoveredSuggestionIndex ?? highlightedIndex;
+  const visibleHighlightIndex = hoveredSuggestionIndex !== null && items[hoveredSuggestionIndex] ? hoveredSuggestionIndex : highlightedIndex;
 
   const handleSuggestionHoverStart = (index: number): void => {
     setHoveredSuggestionIndex(index);
@@ -160,33 +144,27 @@ export default function ComposerSuggestionMenu(props: ComposerSuggestionMenuProp
 
   return (
     <div className="relative" onKeyDownCapture={handleKeyDownCapture}>
-      {showLoadingPanel && (
+      {open && loading && (
         <SuggestionPanel className="opacity-100 delay-200 starting:opacity-0">
           <p className="px-3 py-2 text-sm text-ink-faint">Loading suggestions...</p>
         </SuggestionPanel>
       )}
-      {showSettledPanel && (
+      {open && !loading && (
         <SuggestionPanel>
-          {query.isError && <p className="px-3 py-2 text-sm text-danger-ink">{query.error instanceof Error ? query.error.message : "Unable to load suggestions."}</p>}
-          {!query.isError && items.length === 0 && <p className="px-3 py-2 text-sm text-ink-faint">No items</p>}
-
-          {!query.isError &&
-            sections.map((section) => (
-              <div className="pb-1 last:pb-0" key={section.title}>
-                <MenuLabel>{section.title}</MenuLabel>
-                {section.items.map((item) => (
-                  <ComposerSuggestionItemRow
-                    highlighted={item.index === visibleHighlightIndex}
-                    item={item}
-                    key={`${item.kind}-${item.id}`}
-                    onHoverEnd={() => setHoveredSuggestionIndex(null)}
-                    onPointerHover={() => handleSuggestionHoverStart(item.index)}
-                    onSelect={() => onSelect(item)}
-                    shouldScrollIntoView={selectionSource === "keyboard" && hoveredSuggestionIndex === null && item.index === highlightedIndex}
-                  />
-                ))}
-              </div>
-            ))}
+          {error && <p className="px-3 py-2 text-sm text-danger-ink">{error.message || "Unable to load suggestions."}</p>}
+          {!error && items.length === 0 && <p className="px-3 py-2 text-sm text-ink-faint">No items</p>}
+          {items[0] && <MenuLabel>{LABELS[items[0].kind]}</MenuLabel>}
+          {items.map((item, index) => (
+            <ComposerSuggestionItemRow
+              highlighted={index === visibleHighlightIndex}
+              item={item}
+              key={`${item.kind}-${item.id}`}
+              onHoverEnd={() => setHoveredSuggestionIndex(null)}
+              onPointerHover={() => handleSuggestionHoverStart(index)}
+              onSelect={() => onSelect(item)}
+              shouldScrollIntoView={selectionSource === "keyboard" && hoveredSuggestionIndex === null && index === highlightedIndex}
+            />
+          ))}
         </SuggestionPanel>
       )}
       {children}

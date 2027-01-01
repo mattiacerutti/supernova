@@ -13,6 +13,29 @@ test.describe("a project's instructions and skills", () => {
       projectSkills: [{name: "release-notes", description: "Writes release notes", instructions: "Group changes by kind."}],
     });
 
+    test("removes a malformed skill from the open menu until its description is repaired", async ({app, project}) => {
+      await app.composer.type("$release");
+      const suggestion = app.composer.suggestion("Release Notes");
+      await expect(suggestion).toBeVisible();
+      const file = ".agents/skills/release-notes/SKILL.md";
+      await project.write(file, "---\nname: release-notes\ndescription: [unfinished\n---\n");
+      await expect(app.page.getByText("No items", {exact: true})).toBeVisible();
+      await project.write(file, "---\nname: release-notes\ndescription: Group releases\n---\n");
+      await expect(suggestion).toContainText("Group releases");
+    });
+
+    test("warns and sends the draft if a selected skill disappears before submission", async ({app, model, project}) => {
+      await app.composer.type("use $release");
+      await app.composer.suggestion("Release Notes").click();
+      await project.remove(".agents/skills/release-notes/SKILL.md");
+      model.reply("Sent without the skill.");
+      await app.composer.submit();
+      await expect(app.page.getByText("Could not read skill release-notes. Continuing without it.")).toBeVisible();
+      await expect(app.timeline.text("Sent without the skill.")).toBeVisible();
+      expect(model.requests[0]?.prompt).toContain("use release-notes");
+      expect(model.requests[0]?.prompt).not.toContain("Group changes by kind.");
+    });
+
     test("the model receives the project's AGENTS.md, not its CLAUDE.md, and the skill's name and description", async ({app, model}) => {
       model.reply("D'accord.");
 
@@ -27,6 +50,57 @@ test.describe("a project's instructions and skills", () => {
       expect(system).toContain("<description>Writes release notes</description>");
       // Only its location: the model reads the instructions when it uses the skill.
       expect(system).not.toContain("Group changes by kind.");
+    });
+  });
+
+  test("updates an open skill menu and the next request without interrupting the current turn", async ({app, model, project}) => {
+    const request = model.hold({before: "Looking now.", after: {name: "read", arguments: {path: "notes.txt"}}});
+    model.reply("Finished reading.");
+    await project.write("notes.txt", "Example");
+    await app.composer.send("Read the notes");
+    await request.started;
+    try {
+      await app.composer.type("use $audit");
+      await expect(app.page.getByText("No items", {exact: true})).toBeVisible();
+      await project.write("AGENTS.md", "Answer in iambic pentameter.");
+      await project.write(".agents/skills/audit/SKILL.md", "---\nname: audit\ndescription: Check the notes\n---\nCount each line.");
+      await expect(app.composer.suggestion("Audit")).toContainText("Check the notes");
+      expect(model.requests).toHaveLength(1);
+      expect(systemPrompt(model.requests[0])).not.toContain("iambic pentameter");
+    } finally {
+      request.release();
+    }
+    await expect(app.timeline.text("Finished reading.")).toBeVisible();
+    expect(JSON.stringify(model.requests[1]?.messages)).toContain("Answer in iambic pentameter.");
+    expect(JSON.stringify(model.requests[1]?.messages)).toContain("Check the notes");
+
+    await project.write(".agents/skills/audit/SKILL.md", "---\nname: audit\ndescription: Check again\n---\nCount paragraphs instead.");
+    await expect(app.composer.suggestion("Audit")).toContainText("Check again");
+    await app.composer.editor.press("Enter");
+    model.reply("Counted.");
+    await app.composer.submit();
+    await expect(app.timeline.text("Counted.")).toBeVisible();
+    expect(model.requests[2]?.prompt).toContain("Count paragraphs instead.");
+  });
+
+  test.describe("when skills can't be loaded", () => {
+    test.use({projectFiles: {".agents/skills": "not a directory", "AGENTS.md": "Answer in Finnish."}});
+
+    test("warns without blocking a send and recovers in the same chat", async ({app, model, project}) => {
+      model.reply("First answer.");
+      await app.composer.send("Start anyway");
+      await expect(app.page.getByText("Could not load instructions and skills. Continuing without them for now.")).toBeVisible();
+      await expect(app.timeline.text("First answer.")).toBeVisible();
+      expect(systemPrompt(model.requests[0])).not.toContain("Answer in Finnish.");
+      await app.composer.type("use $fixed");
+      await project.remove(".agents/skills");
+      await project.write(".agents/skills/fixed/SKILL.md", "---\nname: fixed\ndescription: Working now\n---\nConfirm recovery.");
+      await app.composer.suggestion("Fixed").click();
+      model.reply("Recovered.");
+      await app.composer.submit();
+      await expect(app.timeline.text("Recovered.")).toBeVisible();
+      expect(JSON.stringify(model.requests[1]?.messages)).toContain("Answer in Finnish.");
+      expect(model.requests[1]?.prompt).toContain("Confirm recovery.");
     });
   });
 

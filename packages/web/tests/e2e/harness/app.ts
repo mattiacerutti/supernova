@@ -30,6 +30,29 @@ export class App {
     return this.page.locator("header").getByRole("heading");
   }
 
+  /** Playwright can only intercept sockets opened after the route is installed. */
+  public async reloadWithReplyGate() {
+    let paused = false;
+    const queued: Array<() => void> = [];
+    await this.page.routeWebSocket(/\/ws$/, (ws) => {
+      ws.connectToServer().onMessage((message) => {
+        if (paused) queued.push(() => ws.send(message));
+        else ws.send(message);
+      });
+    });
+    await this.reload();
+    return {
+      pause: () => {
+        paused = true;
+      },
+      waitForReply: () => expect.poll(() => queued.length).toBeGreaterThan(0),
+      release: () => {
+        paused = false;
+        for (const deliver of queued.splice(0)) deliver();
+      },
+    };
+  }
+
   public async reload(): Promise<void> {
     await this.page.reload();
     await expect(this.timeline.root.or(this.page.getByRole("heading", {name: /What should we build/})).first()).toBeVisible();

@@ -7,7 +7,7 @@ import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
 import {SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
-import {WorkspaceResourcesNative} from "@supernova/engine/features/workspace/contract";
+import {PromptFilesNative} from "@supernova/engine/features/workspace/contract";
 import type {Navigation} from "@supernova/engine/features/chat/lib/navigation/turns";
 import {StaleConversation} from "@supernova/engine/features/chat/lib/active-work";
 import {PAGE_TURNS, turnsThrough} from "@supernova/engine/features/chat/lib/transcript/history-pages";
@@ -35,7 +35,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
 
   host.serve(SessionRuntime, (_params, self) => {
     const info = self.get(SessionInfo, {});
-    const resources = nativeOf(self, WorkspaceResourcesNative);
+    const promptFiles = nativeOf(self, PromptFilesNative);
     const runtime = nativeOf(self, ChatRuntimeNative);
     const providers = nativeOf(self, ProvidersNative);
     const settings = nativeOf(self, SettingsNative);
@@ -46,7 +46,7 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     const session = self.open(
       (context) =>
         Session.open(
-          {...runtime(), resources: resources(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
+          {...runtime(), promptFiles: promptFiles(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
           {
             // Async: a reference the host's close ended rejects instead of throwing.
             report: async (report) => {

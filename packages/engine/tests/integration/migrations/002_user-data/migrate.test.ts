@@ -3,6 +3,7 @@ import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
+import {Session} from "@supernova/engine/features/chat/natives/session";
 import {migrateUserData} from "@supernova/engine/migrations/002_user-data/migrate";
 import {durableStorage, openHostStore} from "@supernova/engine/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
@@ -100,6 +101,7 @@ describe("migrating a data root to stores", () => {
     mkdirSync(join(root, "checkpoints", "projects"), {recursive: true});
     mkdirSync(join(root, "worktrees"));
     writeFileSync(join(root, "worktrees", "marker"), "keep");
+    const opens = vi.spyOn(Session, "open");
     const pi = await createPiTestRuntime({root});
     runtimes.push(pi);
 
@@ -122,7 +124,7 @@ describe("migrating a data root to stores", () => {
       ["plain", 1],
       ["forked", 7],
     ]);
-    expect(pi.loadCount).toBe(0);
+    expect(opens).not.toHaveBeenCalled();
     expect(await pi.credentials.list()).toEqual(
       expect.arrayContaining([
         {providerId: "openai", type: "api_key"},
@@ -184,10 +186,11 @@ describe("migrating a data root to stores", () => {
     }
     rmSync(dir, {recursive: true});
     renameSync(backup, dir);
+    const opens = vi.spyOn(Session, "open");
     const second = await createPiTestRuntime({root});
     runtimes.push(second);
     expect(await second.store.find("forked")).toMatchObject({conversation: 7});
-    expect(second.loadCount).toBe(0);
+    expect(opens).not.toHaveBeenCalled();
   });
 
   it("continues, undoes and redoes a migrated session", async () => {
@@ -257,10 +260,11 @@ describe("migrating a data root to stores", () => {
     }
 
     writeFileSync(path, backup);
+    const opens = vi.spyOn(Session, "open");
     const second = await createPiTestRuntime({root});
     runtimes.push(second);
     expect(await second.store.find("forked")).toMatchObject({conversation: 7});
-    expect(second.loadCount).toBe(0);
+    expect(opens).not.toHaveBeenCalled();
     expect(turnContents(await second.chat.current("forked")).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
   });
 

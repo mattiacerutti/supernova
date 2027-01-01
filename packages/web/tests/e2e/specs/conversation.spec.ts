@@ -90,24 +90,18 @@ test.describe("a conversation", () => {
     await expect(app.timeline.text("Second answer")).toBeVisible();
 
     // Start with a cold chat reference, then hold the server's replies until after Stop.
-    let paused = false;
-    const queued: Array<() => void> = [];
-    await app.page.routeWebSocket(/\/ws$/, (ws) => {
-      ws.connectToServer().onMessage((message) => {
-        if (paused) queued.push(() => ws.send(message));
-        else ws.send(message);
-      });
-    });
-    await app.reload();
+    const replies = await app.reloadWithReplyGate();
     await expect(app.timeline.text("Second answer")).toBeVisible();
     await expect(app.composer.editor).toBeEditable();
-    paused = true;
-    await app.sidebar.open("First chat");
-    await app.composer.send("Do not send");
-    await app.composer.stop();
-    await expect(app.composer.editor).toHaveText("Do not send");
-    paused = false;
-    for (const deliver of queued) deliver();
+    replies.pause();
+    try {
+      await app.sidebar.open("First chat");
+      await app.composer.send("Do not send");
+      await app.composer.stop();
+      await expect(app.composer.editor).toHaveText("Do not send");
+    } finally {
+      replies.release();
+    }
     await expect(app.timeline.text("First answer")).toBeVisible();
     await expect(app.composer.editor).toHaveText("Do not send");
     await expect(app.timeline.text("Do not send")).toHaveCount(0);

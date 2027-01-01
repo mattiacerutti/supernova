@@ -1,5 +1,5 @@
-import type {UserMessageAttachmentPart, UserMessageContentPart, UserMessageReferencePart} from "@supernova/contracts/services/chat/schemas";
-import type {Resources, Skill} from "@supernova/engine/features/workspace/contract";
+import type {UserMessageAttachmentPart, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
+import type {Prompt} from "@supernova/engine/features/workspace/contract";
 
 function contentFromParts(contentParts: readonly UserMessageContentPart[]): string {
   return contentParts
@@ -29,38 +29,15 @@ function textAttachmentBlocks(contentParts: readonly UserMessageContentPart[]): 
     .filter((block): block is string => Boolean(block));
 }
 
-async function skillBlock(input: {resources: Resources; skill: Skill}): Promise<string> {
-  const content = await input.resources.readSkillContent(input.skill);
-  return [`<skill>`, `<name>${input.skill.name}</name>`, `<path>${input.skill.filePath}</path>`, content.trim(), `</skill>`].join("\n");
-}
-
-async function skillBlocks(input: {contentParts: readonly UserMessageContentPart[]; projectPath: string; resources: Resources}): Promise<string[]> {
-  const skillReferences = input.contentParts.filter((part): part is UserMessageReferencePart => part.type === "reference" && part.kind === "skill");
-  if (skillReferences.length === 0) return [];
-
-  const skillsByName = new Map((await input.resources.listSkills(input.projectPath)).map((skill) => [skill.name, skill]));
-  const seen = new Set<string>();
-  const blocks: string[] = [];
-
-  for (const reference of skillReferences) {
-    const skill = skillsByName.get(reference.value);
-    if (!skill || seen.has(skill.filePath)) continue;
-
-    const block = await skillBlock({resources: input.resources, skill}).catch(() => undefined);
-    if (!block) continue;
-
-    seen.add(skill.filePath);
-    blocks.push(block);
+export async function messageText(parts: readonly UserMessageContentPart[], prompt: Pick<Prompt, "readSkill">): Promise<string> {
+  const names = new Set<string>();
+  for (const part of parts) {
+    if (part.type === "reference" && part.kind === "skill") names.add(part.value);
   }
-
-  return blocks;
-}
-
-export async function messageText(input: {contentParts: readonly UserMessageContentPart[]; projectPath: string; resources: Resources}): Promise<string> {
-  const content = contentFromParts(input.contentParts);
-
-  const skills = await skillBlocks(input);
-  const attachments = textAttachmentBlocks(input.contentParts);
-
-  return [content, ...skills, ...attachments].filter((part) => part.length > 0).join("\n\n");
+  const blocks = [contentFromParts(parts)];
+  for (const name of names) {
+    const skill = await prompt.readSkill(name);
+    if (skill) blocks.push(`<skill>\n<name>${name}</name>\n<path>${skill.filePath}</path>\n${skill.content.trim()}\n</skill>`);
+  }
+  return [...blocks, ...textAttachmentBlocks(parts)].filter(Boolean).join("\n\n");
 }

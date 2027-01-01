@@ -23,7 +23,6 @@ import {getValidatedSession, SessionBusy} from "@supernova/engine/features/chat/
 import {admitCompaction} from "@supernova/engine/features/chat/lib/compaction/admission";
 import {durableSettings} from "@supernova/engine/features/chat/lib/durable-settings";
 import {navigate, type Navigation} from "@supernova/engine/features/chat/lib/navigation/turns";
-import type {PromptResources} from "@supernova/engine/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/engine/features/chat/lib/prompt/system-prompt";
 import {getConversation, getEntries, getLastTurn, getState} from "@supernova/engine/features/chat/lib/storage/reads";
 import {initializeSession, type SessionState, SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
@@ -38,8 +37,8 @@ import type {Settings} from "@supernova/engine/features/settings/contract";
 import {durableStorage} from "@supernova/engine/lib/chord/store";
 
 export interface SessionFileSetup extends MessagePreparation {
+  readonly cwd: string;
   readonly settings: () => Settings;
-  readonly resources: () => PromptResources;
   readonly extensions: () => readonly SessionExtension[];
 }
 
@@ -67,11 +66,11 @@ export class SessionFile {
   private builtIn: readonly SessionExtension[] = [];
 
   private constructor(input: OpenSession, harness: Harness, registry: Registry, env: NodeExecutionEnv) {
-    const {cwd, models, skills, images, settings} = input;
+    const {prompt, models, images, settings} = input;
     // Workers and WASM are only loaded when a script starts. Keep the heap cap stable for replay.
     this.sandbox = new CodemodeSandbox({memoryLimitBytes: 64 * 1024 * 1024});
     const codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
-    this.preparation = {cwd, models, skills, images, settings, codemode: [codemode, subagents(input.sessionId, codemode)]};
+    this.preparation = {prompt, models, images, settings, codemode: [codemode, subagents(input.sessionId, codemode)]};
     this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
@@ -138,7 +137,7 @@ export class SessionFile {
   private replaceSetup(setup: SessionFileSetup): void {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
-      defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
+      defineExtension({name: "prompt", sections: createPromptSections(setup.cwd, setup.prompt)}),
       ...this.preparation.codemode,
     ];
     this.replaceExtensions(setup.extensions());
@@ -205,7 +204,7 @@ export class SessionFile {
 
   public async navigate(target: ConversationId, input: Navigation, context: Context): Promise<void> {
     this.rejectDuringPreparation();
-    await navigate(this.harness, target, this.preparation.cwd, input, context);
+    await navigate(this.harness, target, this.env.cwd, input, context);
   }
 
   public async history(turnId: string, context: Context): Promise<ForkHistory> {
