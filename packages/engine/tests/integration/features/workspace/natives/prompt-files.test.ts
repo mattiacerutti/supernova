@@ -2,7 +2,9 @@ import {chmodSync, mkdirSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {SystemMessage} from "@earendil-works/pi-ai";
+import {ChatService} from "@supernova/contracts/services/chat/services";
 import {WorkspaceDirectoryService} from "@supernova/contracts/services/workspace/services";
+import {CatalogNative} from "@supernova/engine/features/catalog/contract";
 import * as discovery from "@supernova/engine/features/workspace/lib/prompt/skills";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, waitUntil} from "@tests/support/test-runtime";
@@ -62,6 +64,33 @@ describe("a workspace's live prompt", () => {
     expect(system?.sections?.project_context).toContain("Initial guidance");
     expect(system?.sections?.skills).toContain("Review the diff");
     expect(pi.reports).toEqual([]);
+  });
+
+  it("releases the prompt when session initialization fails after discovery", async () => {
+    const catalog = (await pi.server.serverHost.host.registry(CatalogNative, context)).value!.value;
+    const record = await catalog.create({id: "broken", projectPath: pi.defaultProjectRoot});
+    const settings = join(record.projectPath, ".supernova");
+    mkdirSync(settings, {recursive: true});
+    writeFileSync(join(settings, "settings.json"), "{broken");
+    const opens = vi.spyOn(pi.promptFiles, "watch");
+    const chat = pi.server.client.hold(ChatService, {sessionId: record.id, conversationId: record.conversation}, context);
+    try {
+      await waitUntil(() => expect(chat.state.value.kind).toBe("failed"), watched);
+      expect(opens).toHaveBeenCalled();
+    } finally {
+      chat.release();
+      await pi.chat.stop(record.id);
+    }
+
+    // A leaked holder would supply the earlier snapshot despite the failed read.
+    renameSync(skills, `${skills}.old`);
+    writeFileSync(skills, "not a directory");
+    const prompt = await pi.promptFiles.watch(record.projectPath);
+    try {
+      expect(prompt.current().skills).toEqual([]);
+    } finally {
+      await prompt.close();
+    }
   });
 
   it("keeps the first system message and changes only the relevant section, never the skill body", async () => {

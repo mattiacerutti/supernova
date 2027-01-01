@@ -14,12 +14,11 @@ interface Snapshot {
 }
 
 export interface Prompt {
-  readonly cwd: string;
   current(): Snapshot;
   readSkill(name: string): Promise<{filePath: string; content: string} | undefined>;
 }
 
-interface PromptHandle extends Prompt {
+export interface PromptHandle extends Prompt {
   close(): Promise<void>;
 }
 
@@ -76,7 +75,6 @@ class DirectoryPrompt {
     if (!this.snapshot) holder.warn?.("Could not load instructions and skills. Continuing without them for now.");
     holder.skills?.(this.snapshot?.skills ?? []);
     return {
-      cwd: this.input.cwd,
       current: () => this.snapshot ?? EMPTY,
       readSkill: (name) => this.readSkill(name, holder),
       close: async () => {

@@ -5,7 +5,6 @@ import {withoutAbortSignal} from "@earendil-works/chord/context";
 import type {ConversationId, ConversationView} from "@earendil-works/pi-durable";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
-import type {SessionReport} from "@supernova/contracts/services/catalog/procedures";
 import {SessionReportsService} from "@supernova/contracts/services/catalog/services";
 import type {ChatContextUsage} from "@supernova/contracts/services/chat/schemas";
 import {PromptFilesNative} from "@supernova/engine/features/workspace/contract";
@@ -43,23 +42,17 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     const piExtensions = nativeOf(self, PiExtensionsNative);
     const store = nativeOf(self, SessionStoreNative);
     const status = self.get(SessionReportsService, {});
-    // Async: a reference the host's close ended rejects instead of throwing.
-    const report = async (value: SessionReport, context: Context) => {
-      await status.report!(value, context);
-    };
 
-    const prompt = self.open(
-      (context) =>
-        promptFiles().watch(info.record.value.worktree?.path ?? info.record.value.projectPath, {
-          warn: (message) => void report({kind: "notice", notice: {level: "warning", message}}, context).catch(() => undefined),
-        }),
-      (held) => held.close()
-    );
     const session = self.open(
       (context) =>
         Session.open(
-          {...runtime(), prompt: prompt.value, models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
-          {report: (value) => report(value, context)},
+          {...runtime(), promptFiles: promptFiles(), models: providers().models, settings: settings(), piExtensions: piExtensions(), record: info.record.value, store: store()},
+          {
+            // Async: a reference the host's close ended rejects instead of throwing.
+            report: async (report) => {
+              await status.report!(report, context);
+            },
+          },
           context
         ),
       (opened, _reason, context) => opened.close(context)

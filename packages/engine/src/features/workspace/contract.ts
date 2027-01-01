@@ -21,7 +21,7 @@ export const TerminalsNative = nativeRegistry<Terminals>("supernova.native.termi
 
 export type {ContextFile} from "@supernova/engine/features/workspace/lib/prompt/instructions";
 export type {Skill} from "@supernova/engine/features/workspace/lib/prompt/skills";
-export type {Prompt, PromptFiles} from "@supernova/engine/features/workspace/natives/prompt-files";
+export type {Prompt, PromptFiles, PromptHandle} from "@supernova/engine/features/workspace/natives/prompt-files";
 export {createWorktree, removeWorktree} from "@supernova/engine/features/workspace/lib/git/worktrees";
 
 export const PromptFilesNative = nativeRegistry<PromptFiles>("supernova.native.prompt-files");

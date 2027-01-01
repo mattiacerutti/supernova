@@ -37,6 +37,7 @@ import type {Settings} from "@supernova/engine/features/settings/contract";
 import {durableStorage} from "@supernova/engine/lib/chord/store";
 
 export interface SessionFileSetup extends MessagePreparation {
+  readonly cwd: string;
   readonly settings: () => Settings;
   readonly extensions: () => readonly SessionExtension[];
 }
@@ -78,7 +79,7 @@ export class SessionFile {
 
   public static async open(input: OpenSession, context: Context): Promise<SessionFile> {
     // The shell is the environment's, chosen once per open: a `shellPath` edit applies when the session opens again.
-    const env = new NodeExecutionEnv({cwd: input.prompt.cwd, shellPath: input.settings().shellPath});
+    const env = new NodeExecutionEnv({cwd: input.cwd, shellPath: input.settings().shellPath});
     const registry = createRegistry();
     const harness = await HarnessFactory.open(
       await durableStorage(input.store, context),
@@ -93,7 +94,7 @@ export class SessionFile {
     );
     const file = new SessionFile(input, harness, registry, env);
     file.replaceSetup(input);
-    await harness.root(context, {agent: {cwd: input.prompt.cwd}});
+    await harness.root(context, {agent: {cwd: input.cwd}});
     // An absent address cannot be observed: the state document exists from the start.
     let main = await harness.commit((tx) => initializeSession(tx, input.sessionId), context);
     const initial = await harness.snapshot(LiveDoc, main, context);
@@ -136,7 +137,7 @@ export class SessionFile {
   private replaceSetup(setup: SessionFileSetup): void {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
-      defineExtension({name: "prompt", sections: createPromptSections(setup.prompt)}),
+      defineExtension({name: "prompt", sections: createPromptSections(setup.cwd, setup.prompt)}),
       ...this.preparation.codemode,
     ];
     this.replaceExtensions(setup.extensions());

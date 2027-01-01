@@ -34,7 +34,7 @@ async function waitForTurn(file: SessionFile, id: ConversationId) {
   });
 }
 
-async function openFile(setup: Omit<SessionFileSetup, "images" | "prompt"> & {readonly sessionId: string; readonly dir: string; readonly cwd: string}) {
+async function openFile(setup: Omit<SessionFileSetup, "images" | "prompt"> & {readonly sessionId: string; readonly dir: string}) {
   const store = await openHostStore(setup.dir, ctx);
   let main = ROOT_CONVERSATION_ID;
   const prompt = await new PromptFiles(() => setup.dir).watch(setup.cwd);

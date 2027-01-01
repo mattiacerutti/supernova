@@ -64,13 +64,13 @@ function renderCwd({env, agent}: PromptInput, fallback: string): string {
   return (env?.cwd ?? agent.cwd ?? fallback).replace(/\\/g, "/");
 }
 
-export function createPromptSections(prompt: Prompt): PromptSection<PromptedTool>[] {
+export function createPromptSections(cwd: string, prompt: Pick<Prompt, "current">): PromptSection<PromptedTool>[] {
   return [
     section<PromptedTool>("preamble", renderPreamble, {tag: false}),
     section<PromptedTool>("tools", ({agent}) => renderTools(agent.tools)),
     section<PromptedTool>("rules", ({agent}) => renderRules(agent.tools)),
     section<PromptedTool>("project_context", () => renderProjectContext(prompt.current().contextFiles)),
     section<PromptedTool>("skills", ({agent}) => renderSkills(agent.tools, prompt.current().skills)),
-    section<PromptedTool>("cwd", (input) => renderCwd(input, prompt.cwd)),
+    section<PromptedTool>("cwd", (input) => renderCwd(input, cwd)),
   ];
 }
