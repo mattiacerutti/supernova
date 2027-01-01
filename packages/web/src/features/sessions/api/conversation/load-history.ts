@@ -1,11 +1,13 @@
 import {useMutation} from "@tanstack/react-query";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
-import {historyOf} from "@/features/sessions/api/chat-history";
+import type {ChatHistory} from "@/features/sessions/api/chat-history";
 import type {ChatOwner} from "@/runtime/client";
-import {useRuntime} from "@/runtime/hooks/use-runtime";
 
-export function useLoadHistory(sessionId: string, conversationId: number | undefined, chat: ChatOwner | undefined, side: HistorySide) {
-  const history = historyOf(useRuntime(), sessionId);
+export function useLoadHistory(
+  sessionId: string,
+  {conversationId, chat, history}: {conversationId?: number; chat: ChatOwner | undefined; history: ChatHistory},
+  side: HistorySide
+) {
   // `useMutation` returns a new object every render; its members are stable.
   const {isError, isPending, mutate} = useMutation({
     mutationKey: ["history", sessionId, conversationId, side],

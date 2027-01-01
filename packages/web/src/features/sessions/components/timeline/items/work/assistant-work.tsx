@@ -5,7 +5,7 @@ import VirtualWorkList from "@/features/sessions/components/timeline/items/work/
 import WorkRow from "@/features/sessions/components/timeline/items/work/work-row";
 import WorkSection from "@/features/sessions/components/timeline/items/work/work-section";
 import {useWorkExpansion} from "@/features/sessions/hooks/use-work-expansion";
-import {hasToolDetails} from "@/features/sessions/lib/timeline/work/tool-details";
+import {hasToolDetails, toolView} from "@/features/sessions/lib/timeline/work/tool-details";
 import {summarizeWork} from "@/features/sessions/lib/timeline/work/work-summary";
 import type {SessionWorkEvent, WorkSessionTimelineItem} from "@/features/sessions/types/session-timeline-item";
 import type {ScriptCall} from "@/features/sessions/types/session-turn";
@@ -36,9 +36,10 @@ function WorkRows(props: WorkRowsProps) {
     const key = getKey(index);
     const nested = !("tool" in row);
     const tool = nested ? row : row.tool;
+    const view = toolView(tool);
     return (
       <WorkRow
-        annotation={nested && <ScriptCallStatus call={row} />}
+        annotation={nested && view.kind !== "subagent" && <ScriptCallStatus call={row} />}
         continuationDelay={index + 1 < rows.length ? revealDelayFor(index + 1) : undefined}
         continues={index + 1 < rows.length}
         hasPredecessor={index > 0}
@@ -46,16 +47,15 @@ function WorkRows(props: WorkRowsProps) {
         key={key}
         revealDelay={revealDelayFor(index)}
         tool={tool}
+        view={view}
       >
-        {nested ? (
-          <ScriptCallDetails call={row} />
-        ) : (
-          hasToolDetails(tool) && (
-            <ToolDetails id={key} tool={tool}>
-              {tool.name === "codemode" && <WorkRows id={`${key}:calls`} live={tool.status === "pending"} rows={tool.calls ?? []} />}
-            </ToolDetails>
-          )
-        )}
+        {nested
+          ? view.kind !== "subagent" && <ScriptCallDetails call={row} />
+          : hasToolDetails(tool, view) && (
+              <ToolDetails id={key} tool={tool} view={view}>
+                {view.kind === "script" && <WorkRows id={`${key}:calls`} live={tool.status === "pending"} rows={tool.calls ?? []} />}
+              </ToolDetails>
+            )}
       </WorkRow>
     );
   };

@@ -73,8 +73,10 @@ test("a script failure shows the nested error without double counting it", async
 test("Stop interrupts a running script after a nested call", async ({app, model}) => {
   model.useTools([script('await tools.read({path: "notes.txt"}); while (true) {}')]);
   await app.composer.send("Start a script");
-  await app.timeline.tool(/^Running script.*1 call/).click();
+  const scriptRow = app.timeline.tool(/^Running script.*1 call/);
   await expect(app.timeline.tool(/^Read\s*notes.txt/)).toBeVisible();
+  await scriptRow.click();
+  await expect(scriptRow).toHaveAttribute("aria-expanded", "false");
   await app.composer.stop();
   model.useTools([script('return "recovered"')], "Still working.");
   await app.composer.send("Run another script");

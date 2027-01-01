@@ -9,6 +9,7 @@ All notable changes to Supernova are documented in this file.
 ### Added
 
 - Added code mode so the agent can combine tool calls in a script and return only the output it needs.
+- Added subagents so the main agent can delegate tasks that run in parallel.
 
 ### Changed
 

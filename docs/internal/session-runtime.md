@@ -75,6 +75,12 @@ Undo, redo, and revert change the main conversation, not the workspace. The brow
 
 Commit a navigation fork and the change of main conversation together. If history was read outside the transaction, verify both branches and their endpoints before applying the move. A previously visited fork may have grown since the last visit. Keep the client's optimistic position until the new chat arrives, even if the reply arrives first.
 
+### Subagents
+
+A code-mode `agent` call owns one foreground conversation. On replay, look up the child by task before resolving current defaults and reuse a request ID per attempt. Only the main conversation accepts user messages and navigation. Viewing or closing a child tab never owns its execution. Stopping a child rejects its call; stopping the parent also aborts its outstanding children.
+
+A subagent link names its session and conversation, never a label. A fork copies the containing script but has no right to open the original child. Durable 1.12 clears nested details on settlement; the [code-mode workaround](../../packages/engine/src/features/chat/tools/subagents/links.ts) publishes completed targets while the script runs and recovers interrupted calls before task documents retire. If a call ends before publishing its target, the UI leaves it unlinked.
+
 ### Paging
 
 - Bound replicated history around the undo point through repeated navigation. Keep whole turns on each side. The nearest page contains the newest visible turns or the earliest undone turns. Derive positions from turn indexes.

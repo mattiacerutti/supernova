@@ -359,7 +359,7 @@ test.describe("session timeline visual stability", () => {
   test("scrolling over a long script's calls scrolls the conversation", async ({page, timeline}) => {
     await timeline.sendMessage();
     await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(Array.from({length: 24}, (_, i) => `file-${i}.ts`)));
-    await page.getByRole("button", {name: /^Running script/}).click();
+    await expect(page.getByRole("button", {name: /^Running script/})).toHaveAttribute("aria-expanded", "true");
     const first = page.getByRole("button", {name: /^Reading\s*file-0\.ts/});
     await first.hover();
     await timeline.waitForScrollToSettle();
@@ -368,10 +368,20 @@ test.describe("session timeline visual stability", () => {
     await expect.poll(() => timeline.scrollTop()).toBeGreaterThan(before);
   });
 
+  test("new calls do not reopen a manually collapsed script", async ({page, timeline}) => {
+    await timeline.sendMessage();
+    await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(["first.ts"]));
+    const script = page.getByRole("button", {name: /^Running script/});
+    await expect(script).toHaveAttribute("aria-expanded", "true");
+    await script.click();
+    await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(["first.ts", "second.ts"]));
+    await expect(script).toContainText("2 calls");
+    await expect(script).toHaveAttribute("aria-expanded", "false");
+  });
+
   test("script calls reveal once and expanding source holds the reading position", async ({page, timeline}) => {
     await timeline.sendMessage();
     await page.evaluate(() => window.__supernovaTimelineMock!.scriptReads(["first.ts"]));
-    await page.getByRole("button", {name: /^Running script/}).click();
     const first = page.getByRole("button", {name: /^Reading\s*first.ts/});
     await expect(first).toBeVisible();
     await timeline.waitForScrollToSettle();
@@ -381,7 +391,8 @@ test.describe("session timeline visual stability", () => {
     const animation = (button: HTMLElement | SVGElement) => getComputedStyle(button.parentElement!).animationName;
     expect(await second.evaluate(animation)).toBe("work-reveal");
     expect(await first.evaluate(animation)).toBe("none");
-    await timeline.clickScrollToBottom();
+    // Automatic expansion leaves the viewport following the end, unlike a manual toggle.
+    await timeline.expectAtBottom();
     // scrollTop reaches the end before the canvas finishes easing into place.
     await expect.poll(() => page.locator("[data-timeline-virtual-content]").evaluate((canvas) => canvas.getAnimations().length)).toBe(0);
     const source = page.getByRole("button", {name: "JavaScript", exact: true});

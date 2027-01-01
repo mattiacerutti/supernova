@@ -57,6 +57,7 @@ import workflow from "@iconify-icons/lucide/workflow";
 import x from "@iconify-icons/lucide/x";
 import stopRounded from "@iconify-icons/material-symbols/stop-rounded";
 import createNewFolderOutline from "@iconify-icons/mdi/create-new-folder-outline";
+import robotLine from "@iconify-icons/mingcute/robot-line";
 import toolLine from "@iconify-icons/mingcute/tool-line";
 import checklistLinear from "@iconify-icons/solar/checklist-linear";
 import documentAddLinear from "@iconify-icons/solar/document-add-linear";
@@ -127,6 +128,7 @@ const icons = {
   "tool-edit": penLinear,
   "tool-fetch": globalLinear,
   "tool-find": folderWithFilesLinear,
+  subagent: robotLine,
   "tool-read": documentLinear,
   "tool-todo": checklistLinear,
   "tool-unknown": widgetLinear,

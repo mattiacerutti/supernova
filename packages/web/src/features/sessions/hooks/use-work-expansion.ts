@@ -7,6 +7,7 @@ interface WorkExpansionState {
   readonly onToggle: () => void;
 }
 
+export const TimelineSessionContext = createContext<string | undefined>(undefined);
 export const WorkExpansionContext = createContext<WorkExpansionState | null>(null);
 
 export function useWorkMeasurements() {

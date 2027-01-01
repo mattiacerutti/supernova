@@ -20,5 +20,13 @@ export interface WorkspaceTerminalTab {
   readonly closed?: boolean;
 }
 
-export type WorkspacePanelTab = WorkspaceChangesTab | WorkspaceFilesTab | WorkspaceTerminalTab;
+export interface WorkspaceSubagentTab {
+  readonly id: string;
+  readonly kind: "subagent";
+  readonly label: string;
+  readonly conversationId: number;
+}
+
+export type WorkspacePanelTab = WorkspaceChangesTab | WorkspaceFilesTab | WorkspaceTerminalTab | WorkspaceSubagentTab;
 export type WorkspacePanelTabKind = WorkspacePanelTab["kind"];
+export type AddableTabKind = Exclude<WorkspacePanelTabKind, "subagent">;

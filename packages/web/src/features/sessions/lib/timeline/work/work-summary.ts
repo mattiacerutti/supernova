@@ -16,6 +16,7 @@ export function summarizeWork(events: readonly SessionWorkEvent[]): string {
   let searches = 0;
   let fetches = 0;
   let scripts = 0;
+  let subagents = 0;
   let other = 0;
   let failed = 0;
   const edited = new Set<string>();
@@ -24,6 +25,9 @@ export function summarizeWork(events: readonly SessionWorkEvent[]): string {
     if (tool.status === "error") failed += 1;
     const view = toolView(tool);
     switch (view.kind) {
+      case "subagent":
+        subagents += 1;
+        break;
       case "script":
         scripts += 1;
         break;
@@ -66,6 +70,7 @@ export function summarizeWork(events: readonly SessionWorkEvent[]): string {
   if (reads > 0) segments.push(`read ${plural(reads, "file", "files")}`);
   if (searches > 0) segments.push(`searched ${plural(searches, "time", "times")}`);
   if (fetches > 0) segments.push(`fetched ${plural(fetches, "page", "pages")}`);
+  if (subagents > 0) segments.push(`ran ${plural(subagents, "subagent", "subagents")}`);
   if (scripts > 0) segments.push(`ran ${plural(scripts, "script", "scripts")}`);
   if (other > 0) segments.push(`called ${plural(other, "tool", "tools")}`);
   if (segments.length === 0) segments.push(plural(events.length, "tool", "tools"));

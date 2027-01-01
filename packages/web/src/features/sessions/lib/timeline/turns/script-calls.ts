@@ -3,9 +3,14 @@ import type {ScriptCall} from "@/features/sessions/types/session-turn";
 
 export function liveScriptCalls(live: LiveState): Map<string, ScriptCall[]> {
   const groups = new Map<string, ScriptCall[]>();
+  const parents = new Map(live.tools?.map((slot) => [slot.taskId, slot.details]));
   for (const slot of live.nestedTools ?? []) {
     const calls = groups.get(slot.parentCallId) ?? [];
     const {summary} = slot;
+    // Durable clears a settled subagent's details while its script may still be running.
+    const parent = parents.get(slot.parentTaskId);
+    const links = record(parent) ? parent.links : undefined;
+    const target = slot.details ?? (record(links) ? links[slot.taskId] : undefined);
     calls.push({
       callId: slot.callId,
       name: slot.name,
@@ -13,7 +18,7 @@ export function liveScriptCalls(live: LiveState): Map<string, ScriptCall[]> {
       status: summary?.isError ? "error" : slot.status === "done" ? "completed" : "pending",
       output: summary?.error ?? slot.output,
       result: undefined,
-      durationMs: summary?.durationMs,
+      ...(slot.name === "agent" && record(target) ? {subject: target} : {}),
     });
     groups.set(slot.parentCallId, calls);
   }
@@ -54,7 +59,6 @@ export function scriptCalls(message: ToolResultMessage): readonly ScriptCall[] |
       status: call.status === "ok" ? "completed" : call.status === "error" ? "error" : "cancelled",
       output: typeof call.error === "string" ? call.error : undefined,
       result: undefined,
-      durationMs: typeof call.durationMs === "number" ? call.durationMs : undefined,
     });
   }
   settledCalls.set(message, calls);

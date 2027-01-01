@@ -5,7 +5,17 @@ import type {Api, Model} from "@earendil-works/pi-ai";
 import {CodemodeSandbox} from "@earendil-works/pi-codemode";
 import {createCodemodeExtension} from "@earendil-works/pi-durable/codemode";
 import type {AgentState, ConversationId, EntryId, LiveState, Observer, Harness, Registry, Report} from "@earendil-works/pi-durable";
-import {AgentDoc, LiveDoc, configure, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
+import {
+  AgentDoc,
+  LiveDoc,
+  configure,
+  createRegistry,
+  defineExtension,
+  Harness as HarnessFactory,
+  ROOT_CONVERSATION_ID,
+  ToolTask,
+  type ToolTaskInput,
+} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ForkHistory, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
@@ -21,6 +31,7 @@ import {isTurnStart} from "@supernova/engine/features/chat/lib/transcript/histor
 import {startTurn, type TurnSetup} from "@supernova/engine/features/chat/lib/turns/admission";
 import type {MessagePreparation} from "@supernova/engine/features/chat/lib/user-message/prepare";
 import {Transcript} from "@supernova/engine/features/chat/natives/transcript";
+import {subagents} from "@supernova/engine/features/chat/tools/subagents/extension";
 import {createCodingTools} from "@supernova/engine/features/chat/tools/coding";
 import type {SessionExtension} from "@supernova/engine/features/chat/tools/prompted-tool";
 import type {Settings} from "@supernova/engine/features/settings/contract";
@@ -47,7 +58,6 @@ interface OpenSession extends SessionFileSetup {
 export class SessionFile {
   private readonly preparation: TurnSetup;
   private readonly sandbox: CodemodeSandbox;
-  private readonly codemode: SessionExtension;
   private readonly onPlaced: OpenSession["onPlaced"];
   // Preparation runs before Durable has the message, so only this process knows a send is in progress.
   private preparing: {readonly target: ConversationId; readonly cancel: () => void} | undefined;
@@ -60,8 +70,8 @@ export class SessionFile {
     const {cwd, models, skills, images, settings} = input;
     // Workers and WASM are only loaded when a script starts. Keep the heap cap stable for replay.
     this.sandbox = new CodemodeSandbox({memoryLimitBytes: 64 * 1024 * 1024});
-    this.codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
-    this.preparation = {cwd, models, skills, images, settings, codemode: this.codemode};
+    const codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
+    this.preparation = {cwd, models, skills, images, settings, codemode: [codemode, subagents(input.sessionId, codemode)]};
     this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
@@ -109,7 +119,7 @@ export class SessionFile {
           }
           if (change.type === "document" && change.kind === "change" && change.record.kind === LiveDoc.definition.kind && change.conversationId === main)
             live = change.value as LiveState;
-          if (change.type !== "submission" || change.value.type !== "input" || change.value.status !== "unanswered") continue;
+          if (change.type !== "submission" || change.value.conversationId !== main || change.value.type !== "input" || change.value.status !== "unanswered") continue;
           const {reason, detail} = change.value;
           // Aborts are intentional and provider failures already appear in the turn.
           if (reason !== "aborted" && reason !== "model_error") {
@@ -129,7 +139,7 @@ export class SessionFile {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
-      this.codemode,
+      ...this.preparation.codemode,
     ];
     this.replaceExtensions(setup.extensions());
   }
@@ -148,6 +158,17 @@ export class SessionFile {
 
   public observeState(observer: Observer<SessionState>, context: Context) {
     return this.harness.observeDoc(SessionStateDoc, observer, context);
+  }
+
+  public isSubagent(target: ConversationId, context: Context): Promise<boolean> {
+    return this.harness.commit(async (tx) => {
+      const owner = (await tx.conversation(target))?.owner;
+      if (!owner) return false;
+      const task = await tx.task(owner.taskId);
+      if (task?.kind !== ToolTask.definition.name || task.conversationId !== owner.conversationId) return false;
+      const input = task.input as ToolTaskInput;
+      return input.kind === "nested" && input.call.name === "agent" && input.parent === task.owner;
+    }, context);
   }
 
   public transcript(target: ConversationId): Transcript {

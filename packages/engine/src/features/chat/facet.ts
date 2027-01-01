@@ -30,10 +30,6 @@ interface ContextRead {
   readonly usage: ChatContextUsage;
 }
 
-function checkAddress(sessionState: SessionState, conversationId: number): void {
-  if (sessionState.conversation !== conversationId) throw broken(new StaleConversation());
-}
-
 export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>((host) => {
   serveNative(host, SessionNative);
 
@@ -88,9 +84,10 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
     const {sessionState} = self.get(SessionRuntime, {});
     const session = nativeOf(self, SessionNative);
     const transcript = self.open(
-      async () => {
-        checkAddress(sessionState.value, conversationId);
-        return session().file.transcript(conversationId as ConversationId);
+      async (ctx) => {
+        const id = conversationId as ConversationId;
+        if (sessionState.value.conversation !== id && !(await session().file.isSubagent(id, ctx))) throw broken(new StaleConversation());
+        return session().file.transcript(id);
       },
       () => undefined
     );
@@ -140,7 +137,9 @@ export const chatFacet: Facet<RuntimePrincipal> = defineFacet<RuntimePrincipal>(
       // Owners open FollowedChat, which checks the address before loading history. The server needs no view.
       if (principal.kind === "server") {
         self.open(
-          async () => checkAddress(sessionState.value, id),
+          async () => {
+            if (sessionState.value.conversation !== id) throw broken(new StaleConversation());
+          },
           () => undefined
         );
       }

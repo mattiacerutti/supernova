@@ -1,7 +1,7 @@
 import type {ReactNode} from "react";
 import RollingText from "@/components/ui/rolling-text";
 import FileIcon from "@/features/workspace/components/file-tree/file-icon";
-import {fileName, readLineRange, skillName, toolView} from "@/features/sessions/lib/timeline/work/tool-details";
+import {fileName, readLineRange, skillName} from "@/features/sessions/lib/timeline/work/tool-details";
 import type {ToolView} from "@/features/sessions/lib/timeline/work/tool-details";
 import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 import {cn} from "@/lib/cn";
@@ -209,14 +209,23 @@ function CustomTitle(props: CustomTitleProps) {
 
 interface ToolTitleProps {
   readonly tool: SessionToolCall;
+  readonly view: ToolView;
 }
 
 export default function ToolTitle(props: ToolTitleProps) {
-  const {tool} = props;
-  const view = toolView(tool);
+  const {tool, view} = props;
   const pending = tool.status === "pending";
 
   switch (view.kind) {
+    case "subagent":
+      return (
+        <>
+          <Label>{verb(pending, "Running subagent", "Ran subagent")}</Label>
+          <Argument>
+            <span className="truncate">{view.label}</span>
+          </Argument>
+        </>
+      );
     case "script": {
       const count = tool.calls?.length ?? 0;
       const failed = tool.calls?.filter((call) => call.status === "error").length ?? 0;
@@ -225,10 +234,16 @@ export default function ToolTitle(props: ToolTitleProps) {
           <Label>{verb(pending, "Running script", "Ran script")}</Label>
           {count > 0 && (
             <Argument>
-              <RollingText>{`· ${count} ${count === 1 ? "call" : "calls"}`}</RollingText>
+              <span>·</span>
+              <RollingText>{`${count} ${count === 1 ? "call" : "calls"}`}</RollingText>
+              {failed > 0 && (
+                <>
+                  <span>·</span>
+                  <span className="text-danger-ink">{failed} failed</span>
+                </>
+              )}
             </Argument>
           )}
-          {failed > 0 && <span className="text-danger-ink">{failed} failed</span>}
         </>
       );
     }

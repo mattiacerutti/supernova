@@ -8,7 +8,7 @@ import {dropRedo} from "@supernova/engine/features/chat/lib/storage/writes";
 import {type MessagePreparation, prepareMessage} from "@supernova/engine/features/chat/lib/user-message/prepare";
 
 export interface TurnSetup extends MessagePreparation {
-  readonly codemode: Extension;
+  readonly codemode: readonly Extension[];
   readonly settings: () => {readonly imageAutoResize: boolean; readonly codemode: boolean};
 }
 
@@ -25,7 +25,7 @@ export async function startTurn(harness: Harness, target: ConversationId, deps: 
       const state = await getValidatedSession(tx, target);
       await dropRedo(tx, state);
       // Select for this turn rather than uninstalling the extension a recovered call may still need.
-      await configure(tx, conversation.id, {...agent, extensions: deps.settings().codemode ? null : {remove: [deps.codemode]}});
+      await configure(tx, conversation.id, {...agent, extensions: deps.settings().codemode ? null : {remove: deps.codemode}});
       context.abortSignal?.throwIfAborted();
       await conversation.admit(tx, {type: "input", content, entry: {kind: USER_ENTRY_KIND, data}, whenBusy: "reject"});
     }, context);

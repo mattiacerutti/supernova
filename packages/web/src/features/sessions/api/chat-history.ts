@@ -1,6 +1,8 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
-import type {ChatService} from "@supernova/contracts/services/chat/services";
+import {useCallback, useSyncExternalStore} from "react";
+import {useObject} from "@/runtime/hooks/use-object";
+import {ChatService} from "@supernova/contracts/services/chat/services";
 import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {withHistoryPage, withKnownBranch} from "@/features/sessions/lib/history-merge";
 import type {ChatOwner, RuntimeClient} from "@/runtime/client";
@@ -93,6 +95,24 @@ export class ChatHistory {
     this.snapshot = snapshot;
     for (const listener of [...this.listeners]) listener();
   }
+}
+
+export function useChat(sessionId: string, conversationId: number | undefined, history: ChatHistory) {
+  const chat = useObject(ChatService, conversationId === undefined ? undefined : {sessionId, conversationId});
+  // eslint-disable-next-line supernova/manual-memo -- keep the same subscription until the held chat changes or the pane hides.
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stop = history.subscribe(listener);
+      const release = chat && conversationId !== undefined ? history.follow(conversationId, chat) : undefined;
+      return () => {
+        release?.();
+        stop();
+      };
+    },
+    [chat, conversationId, history]
+  );
+  const snapshot = useSyncExternalStore(subscribe, history.read);
+  return {...snapshot, chat: snapshot.conversationId === conversationId ? chat : undefined};
 }
 
 // Each map is in the order its histories were last used, oldest first. Past the limit a history is cleared, not removed,

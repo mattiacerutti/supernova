@@ -16,9 +16,7 @@ export function ScriptCallStatus(props: ScriptCallProps) {
   return (
     <>
       {call.preview && !call.subject && <span className="min-w-0 truncate font-mono text-code text-ink-faint">{call.preview}</span>}
-      <span className="ml-auto shrink-0 text-xs tabular-nums">
-        {call.status === "error" ? "Failed" : call.status === "cancelled" ? "Cancelled" : call.durationMs !== undefined ? `${call.durationMs} ms` : null}
-      </span>
+      <span className="ml-auto shrink-0 text-xs tabular-nums">{call.status === "error" ? "Failed" : call.status === "cancelled" ? "Cancelled" : null}</span>
     </>
   );
 }

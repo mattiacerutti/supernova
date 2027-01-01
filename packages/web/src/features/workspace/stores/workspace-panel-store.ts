@@ -4,7 +4,7 @@ import {persist} from "zustand/middleware";
 import type {IconName} from "@/components/ui/icon";
 import {isWindowsEnvironment} from "@/config/app-environment";
 import {fileNameOf} from "@/features/workspace/lib/file-info";
-import type {WorkspacePanelTab, WorkspacePanelTabKind, WorkspaceTerminalTab} from "@/features/workspace/types/workspace-panel";
+import type {AddableTabKind, WorkspacePanelTab, WorkspacePanelTabKind, WorkspaceTerminalTab} from "@/features/workspace/types/workspace-panel";
 
 const DEFAULT_WORKSPACE_PANEL_WIDTH = 348;
 const BASE_MIN_WORKSPACE_PANEL_WIDTH = 280;
@@ -22,7 +22,7 @@ interface WorkspaceTabKind<TTab extends WorkspacePanelTab> {
   readonly icon: IconName;
   readonly label: string;
   readonly singleton: boolean;
-  readonly create: () => TTab;
+  readonly create?: () => TTab;
   readonly present: (tab: TTab) => TabPresentation;
   readonly pin?: (tab: TTab) => TTab;
 }
@@ -41,6 +41,12 @@ export const WORKSPACE_TAB_KINDS = {
     label: "Files",
     pin: (tab) => (tab.file === null ? tab : {...tab, pinned: true}),
     present: (tab) => (tab.file === null ? {icon: "folder", label: "Files", preview: false} : {icon: {file: tab.file}, label: fileNameOf(tab.file), preview: !tab.pinned}),
+    singleton: false,
+  },
+  subagent: {
+    icon: "subagent",
+    label: "Subagent",
+    present: (tab) => ({icon: "subagent", label: tab.label, preview: false}),
     singleton: false,
   },
   terminal: {
@@ -79,7 +85,8 @@ interface WorkspacePanelState {
   readonly layouts: Readonly<Record<string, WorkspacePanelLayout>>;
   readonly width: number;
   readonly closeTab: (sessionId: string, tabId: string) => void;
-  readonly openTab: (sessionId: string, kind: WorkspacePanelTabKind) => void;
+  readonly openTab: (sessionId: string, kind: AddableTabKind) => void;
+  readonly openSubagent: (sessionId: string, conversationId: number, label: string) => void;
   readonly attachTerminal: (sessionId: string, terminal: Pick<WorkspaceTerminalTab, "exitCode" | "id" | "number">) => void;
   readonly pinTab: (sessionId: string, tabId: string) => void;
   readonly setActiveTab: (sessionId: string, tabId: string) => void;
@@ -142,6 +149,11 @@ export const useWorkspacePanelStore = create<WorkspacePanelState>()(
             if (existing) return {...layout, activeTabId: existing.id};
             const created = definition.create();
             return {...layout, activeTabId: created.id, tabs: [...layout.tabs, created]};
+          }),
+        openSubagent: (sessionId, conversationId, label) =>
+          updateLayout(sessionId, ({tabs}) => {
+            const id = `subagent:${conversationId}`;
+            return {activeTabId: id, open: true, tabs: tabs.some((tab) => tab.id === id) ? tabs : [...tabs, {id, kind: "subagent", conversationId, label}]};
           }),
         attachTerminal: (sessionId, terminal) =>
           updateLayout(sessionId, (layout) => {

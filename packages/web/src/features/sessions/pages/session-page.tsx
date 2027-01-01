@@ -22,12 +22,7 @@ import SessionActionsMenu from "@/features/sessions/components/session-actions-m
 import SessionTitleText from "@/features/sessions/components/session-title-text";
 import SessionTimeline from "@/features/sessions/components/timeline/session-timeline";
 import {ComposerContext, useComposer} from "@/features/sessions/hooks/composer/use-composer";
-import {useMountEffect} from "@/hooks/use-mount-effect";
-import {historyOf} from "@/features/sessions/api/chat-history";
 import {useOpenSession} from "@/features/sessions/api/sessions-sync";
-import {ChatService} from "@supernova/contracts/services/chat/services";
-import type {OwnerOf} from "@/runtime/references";
-import {useObject} from "@/runtime/hooks/use-object";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
 import {readSessionView, useSession} from "@/features/sessions/hooks/use-session";
 import type {SessionView} from "@/features/sessions/lib/session-view";
@@ -93,18 +88,6 @@ function OpenSession(props: OpenSessionProps) {
   return null;
 }
 
-interface FollowSessionProps {
-  readonly conversationId: number;
-  readonly sessionId: string;
-  readonly chat: OwnerOf<typeof ChatService>;
-}
-
-function FollowSession(props: FollowSessionProps) {
-  const history = historyOf(useRuntime(), props.sessionId);
-  useMountEffect(() => history.follow(props.conversationId, props.chat));
-  return null;
-}
-
 export type SessionPageTarget =
   | {readonly kind: "new"; readonly projectName: string; readonly projectPath: string; readonly sessionId: string}
   | {readonly kind: "session"; readonly sessionId: string};
@@ -122,7 +105,9 @@ export default function SessionPage(props: SessionPageProps) {
   const setNewSessionId = useComposerDraftsStore((state) => state.setNewSessionId);
 
   const creatingWorkspace = useSessionOptimismStore((state) => state.optimism[sessionId]?.creatingWorkspace);
-  const view = useSession(sessionId);
+  // The server starts no host for a session it has not created.
+  const opening = target.kind === "session" && !creatingWorkspace;
+  const view = useSession(sessionId, opening);
   const {record, session} = view;
   // The document is replaced on every streamed frame; passing only these parts spares everything but the timeline.
   const hasSession = session !== undefined;
@@ -145,15 +130,11 @@ export default function SessionPage(props: SessionPageProps) {
     sessionId,
   });
   const {replaceContentParts} = composer.draft;
-  // The server starts no host for a session it has not created.
-  const opening = target.kind === "session" && !creatingWorkspace;
   const conversationId = opening ? record?.conversation : undefined;
-  const chat = useObject(ChatService, conversationId === undefined ? undefined : {sessionId, conversationId});
   // Keep the displayed turns and their command target together while the next chat opens.
   const commands = useSessionCommands({conversationId: view.conversationId ?? conversationId, modelReference: composer.models.modelReference, sessionId});
-  const shown = view.conversationId === conversationId ? chat : undefined;
-  const earlierHistory = useLoadHistory(sessionId, conversationId, shown, "entries");
-  const laterUndone = useLoadHistory(sessionId, conversationId, shown, "undone");
+  const earlierHistory = useLoadHistory(sessionId, view, "entries");
+  const laterUndone = useLoadHistory(sessionId, view, "undone");
   const [undoneDrawerHeight, setUndoneDrawerHeight] = useState(0);
   const [forkTurnId, setForkTurnId] = useState<string | null>(null);
 
@@ -238,12 +219,7 @@ export default function SessionPage(props: SessionPageProps) {
     setUndoneDrawerHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
   };
 
-  const bindings = (
-    <>
-      {opening && <OpenSession key={sessionId} sessionId={sessionId} />}
-      {chat && conversationId !== undefined && <FollowSession chat={chat} conversationId={conversationId} key={`${sessionId}:${conversationId}`} sessionId={sessionId} />}
-    </>
-  );
+  const bindings = opening && <OpenSession key={sessionId} sessionId={sessionId} />;
 
   if (target.kind === "session" && (!hasSession || view.conversationId !== conversationId) && view.loadError) {
     return (
