@@ -21,8 +21,7 @@ export const ChatEntries = obj({
   precedingEntryId: union([int({min: 0}), nul()]),
 });
 
-export const ChatDocument = obj({
-  id: str(),
+export const ChatView = obj({
   /** In a fork, the last turn copied from its source. */
   lastCopiedTurnId: opt(str()),
   entries: ChatEntries,
@@ -30,12 +29,10 @@ export const ChatDocument = obj({
   agent: json<AgentState>(),
   live: json<LiveState>(),
   usage: json<UsageState>(),
-  /** The active run's first user entry. */
-  runStart: opt(num()),
   context: ChatContextUsage,
 });
 
-export type ChatDocument = Static<typeof ChatDocument>;
+export type ChatView = Static<typeof ChatView>;
 export type ChatContextUsage = Static<typeof ChatContextUsage>;
 export type ChatEntry = Static<typeof ChatEntry>;
 export type ChatEntries = Static<typeof ChatEntries>;

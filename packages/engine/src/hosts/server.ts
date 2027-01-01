@@ -33,8 +33,7 @@ import {serverHostFacet, sessionHostFacet} from "@supernova/engine/hosts/facet";
 import {SessionHosts} from "@supernova/engine/hosts/session";
 import {openHostStore} from "@supernova/engine/lib/chord/store";
 import {FileLockedError, lockFile} from "@supernova/engine/lib/file-lock";
-import {removeWorkspaceCheckpoints} from "@supernova/engine/migrations/remove-workspace-checkpoints/migrate";
-import {migrateUserData} from "@supernova/engine/migrations/user-data/migrate";
+import {runMigrations} from "@supernova/engine/migrations/run";
 
 export interface ServerHostOptions {
   readonly root: string;
@@ -99,6 +98,7 @@ async function startLockedServerHost(options: ServerHostOptions, unlock: () => v
   const {root} = options;
   const serverStore = await openHostStore(join(root, "server"), BACKGROUND_CONTEXT);
   try {
+    await runMigrations(root, serverStore);
     return await startServer(options, serverStore, unlock);
   } catch (error) {
     await serverStore.close(BACKGROUND_CONTEXT).catch(() => undefined);
@@ -108,11 +108,6 @@ async function startLockedServerHost(options: ServerHostOptions, unlock: () => v
 
 async function startServer(options: ServerHostOptions, serverStore: ChordStore, unlock: () => void): Promise<ServerHostHandle> {
   const {root} = options;
-  // Run migrations serially before the server host opens the store.
-  await removeWorkspaceCheckpoints({root, serverStore});
-  const migration = await migrateUserData({root, serverStore});
-  if (migration) console.info(`[migration] ${JSON.stringify(migration)}`);
-  for (const failed of migration?.sessions.failed ?? []) console.error(`[migration] Session ${failed.id} keeps its old file: ${failed.error}`);
 
   const paths: RuntimePaths = {
     sessionsRoot: join(root, "sessions"),

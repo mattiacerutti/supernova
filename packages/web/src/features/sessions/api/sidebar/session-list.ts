@@ -1,13 +1,14 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {useSyncExternalStore} from "react";
-import type {ListedSession, ProjectWindow, CatalogView} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {ProjectWindow, CatalogView} from "@supernova/contracts/services/catalog/services";
 import {useMountEffect} from "@/hooks/use-mount-effect";
 import type {RuntimeClient} from "@/runtime/client";
 import {follow} from "@/runtime/references";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
 
 export interface ProjectListState {
-  readonly items: readonly ListedSession[];
+  readonly items: readonly SessionSummary[];
   readonly hasMore: boolean;
   readonly pending: boolean;
   readonly loadingMore: boolean;

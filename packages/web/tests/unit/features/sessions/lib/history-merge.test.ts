@@ -1,21 +1,21 @@
 import type {HistorySide} from "@supernova/contracts/services/chat/procedures";
-import type {ChatDocument, ChatEntries} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView, ChatEntries} from "@supernova/contracts/services/chat/schemas";
 import {describe, expect, it} from "vitest";
 import {withHistoryPage, withKnownBranch} from "@/features/sessions/lib/history-merge";
 import {sessionView} from "@/features/sessions/lib/session-view";
 import {assistantEntry, page, runningLive, sessionDocument, transcript, turnAt} from "@tests/support/session";
 
-function session(input?: Partial<ChatDocument>): ChatDocument {
+function session(input?: Partial<ChatView>): ChatView {
   return {...sessionDocument(), ...input};
 }
 
-function live(document: ChatDocument) {
+function live(document: ChatView) {
   const view = sessionView({entry: undefined, record: undefined, session: document});
   return {...view, turnIds: view.turns.map((turn) => turn.id)};
 }
 
 // One session's document as a client holds it: each published value merged in, and pages added on request.
-let current: ChatDocument | undefined;
+let current: ChatView | undefined;
 
 function reset(): void {
   current = undefined;
@@ -24,8 +24,8 @@ function reset(): void {
 function held() {
   reset();
   return {
-    document: (): ChatDocument => current!,
-    setDocument: (next: ChatDocument): void => void (current = withKnownBranch(current, next)),
+    document: (): ChatView => current!,
+    setDocument: (next: ChatView): void => void (current = withKnownBranch(current, next)),
     addHistoryPage: (_sessionId: string, side: HistorySide, edge: number, entries: ChatEntries): void => void (current = withHistoryPage(current!, side, edge, entries)),
   };
 }
@@ -103,7 +103,7 @@ describe("history merge", () => {
     const answer = transcript([assistantEntry("x".repeat(6 * 1024 * 1024))], {firstId: 6})[0]!;
     const loaded = page([turnAt(5), answer], remaining === 0 ? null : 4, remaining);
     setDocument(session({entries: loaded}));
-    const window = session({entries: page([turnAt(7)], 6, remaining + 1), runStart: 7});
+    const window = session({entries: page([turnAt(7)], 6, remaining + 1), live: runningLive({first: 7})});
 
     setDocument(window);
 

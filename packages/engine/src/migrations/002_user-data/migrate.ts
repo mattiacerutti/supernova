@@ -5,19 +5,19 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {isDeepStrictEqual} from "node:util";
-import type {Columns, ChordStore, Table, TableDefinition, Tx} from "@earendil-works/chord";
-import {createHost, defineFacet, local, query} from "@earendil-works/chord";
+import type {Columns, ChordStore, Table, TableDefinition} from "@earendil-works/chord";
+import {query} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import type {Credential} from "@earendil-works/pi-ai";
-import type {StoreStorage} from "@earendil-works/pi-durable/storage/store";
-import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
-import {withCompleted} from "@supernova/engine/migrations/completed";
-import type {DurableCounts} from "@supernova/engine/migrations/user-data/durable";
-import {convertDurable, verifyDurable} from "@supernova/engine/migrations/user-data/durable";
-import type {OldSession} from "@supernova/engine/migrations/user-data/old-session";
-import {readOldSession} from "@supernova/engine/migrations/user-data/old-session";
-import type {Rewritten, VersionOneState} from "@supernova/engine/migrations/user-data/turn-entries";
-import {rewrittenCounts, verifyTurnEntries, versionOneState, writeTurnEntries} from "@supernova/engine/migrations/user-data/turn-entries";
+import {ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
+import {withTable} from "@supernova/engine/migrations/table";
+import {withDurable} from "@supernova/engine/migrations/durable";
+import type {DurableCounts} from "@supernova/engine/migrations/002_user-data/durable";
+import {convertDurable, verifyDurable} from "@supernova/engine/migrations/002_user-data/durable";
+import type {OldSession} from "@supernova/engine/migrations/002_user-data/old-session";
+import {readOldSession} from "@supernova/engine/migrations/002_user-data/old-session";
+import type {Rewritten, VersionOneState} from "@supernova/engine/migrations/002_user-data/turn-entries";
+import {rewrittenCounts, verifyTurnEntries, versionOneState, writeTurnEntries} from "@supernova/engine/migrations/002_user-data/turn-entries";
 import {ProvidersData} from "@supernova/engine/features/providers/contract";
 import {CatalogData} from "@supernova/engine/features/catalog/contract";
 import type {SessionRow} from "@supernova/engine/features/catalog/persistence/sessions";
@@ -51,51 +51,6 @@ export interface MigrationSummary {
 
 type Moved = {readonly kind: "migrated"; readonly count: number} | {readonly kind: "done"} | {readonly kind: "absent"};
 
-const USER_DATA = "user-data";
-
-type Run = <R>(fn: (tx: Tx) => R | Promise<R>) => Promise<R>;
-
-/** Rows are written under `owner`, the server object's type name, so that object finds them once the server starts. */
-async function withTable<C extends Columns, K extends readonly string[], T>(
-  store: ChordStore,
-  owner: string,
-  definition: TableDefinition<C, K>,
-  fn: (table: Table<C, K>, run: Run) => Promise<T>
-): Promise<T> {
-  const Owner = local(owner, {version: 1, params: {}, members: {}});
-  let outcome: {readonly ok: true; readonly value: T} | {readonly ok: false; readonly error: unknown} | undefined;
-  const facet = defineFacet<RuntimePrincipal>((host) =>
-    host.serve(Owner, (_params, self) => {
-      const table = self.table(definition);
-      self.open(
-        async () => {
-          try {
-            outcome = {ok: true, value: await fn(table, (run) => self.tx(run, context))};
-          } catch (error) {
-            outcome = {ok: false, error};
-          }
-          return null;
-        },
-        () => undefined
-      );
-      return {};
-    })
-  );
-  const errors: unknown[] = [];
-  const host = createHost<RuntimePrincipal>({principal: {kind: "server"}, store, onError: (error) => errors.push(error)});
-  try {
-    const report = await host.load([{name: "@supernova/migration", facet}], context);
-    if (report.failed.length > 0) throw report.failed[0]!.error;
-    // A host-lifetime object starts with the host; this waits for it.
-    (await host.get(Owner, {}, context)).release();
-  } finally {
-    await host.close(context);
-  }
-  if (!outcome) throw errors[0] ?? new Error(`The migration could not open ${owner}.`);
-  if (!outcome.ok) throw outcome.error;
-  return outcome.value;
-}
-
 async function rowsOf<C extends Columns, K extends readonly string[]>(table: Table<C, K>, definition: TableDefinition<C, K>) {
   const rows = [];
   for await (const row of table.rows(query(definition), context)) rows.push(row);
@@ -122,6 +77,7 @@ function readOldCatalog(path: string): SessionRow[] {
       const archivedAt = text(row.archived_at);
       return {
         id: String(row.id),
+        conversation: ROOT_CONVERSATION_ID,
         // Version 2 resolved project paths in SQL; version 1's are resolved here.
         projectPath: resolveProjectPath(String(row.project_path)),
         ...(branch !== undefined && worktreePath !== undefined ? {worktree: {branch, path: worktreePath}} : {}),
@@ -225,20 +181,6 @@ async function rewriteVersionOne(old: OldSession, state: VersionOneState, stagin
   return {...counts, entries: rewritten.ids.size, tasks: 0, submissions: 0, revisions: 0};
 }
 
-async function withDurable(dir: string, read: (storage: StoreStorage) => Promise<void>): Promise<void> {
-  const store = await openHostStore(dir, context);
-  try {
-    const storage = await durableStorage(store, context);
-    try {
-      await read(storage);
-    } finally {
-      await storage.close(context);
-    }
-  } finally {
-    await store.close(context);
-  }
-}
-
 function oldSessionPath(dir: string): string | undefined {
   return [OLD_SESSION_FILE, OLD_SESSION_BACKUP].map((name) => join(dir, name)).find((path) => existsSync(path));
 }
@@ -258,7 +200,6 @@ export async function migrateUserData(input: {readonly root: string; readonly se
   const dryRun = input.dryRun ?? false;
   const oldRoot = join(root, OLD_FOLDER);
   if (!existsSync(oldRoot)) return undefined;
-  if (!dryRun && (await withCompleted(serverStore, async (completed) => completed[USER_DATA] !== undefined))) return undefined;
 
   const work = dryRun ? await mkdtemp(join(tmpdir(), "supernova-migrate-dry-run-")) : root;
   try {
@@ -322,9 +263,6 @@ export async function migrateUserData(input: {readonly root: string; readonly se
       }
     }
 
-    if (!dryRun && sessions.failed.length === 0) {
-      await withCompleted(serverStore, (_completed, mark) => mark(USER_DATA));
-    }
     return {root, dryRun, configuration, catalog, credentials, sessions, entries, documents};
   } finally {
     if (dryRun) rmSync(work, {recursive: true, force: true});

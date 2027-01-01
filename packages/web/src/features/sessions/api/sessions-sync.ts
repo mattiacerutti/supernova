@@ -1,5 +1,6 @@
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
 import {ChatService} from "@supernova/contracts/services/chat/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 import type {SessionStatusEntry} from "@supernova/contracts/services/catalog/services";
 import {historyOf} from "@/features/sessions/api/chat-history";
 import {NoticeToasts} from "@/features/sessions/lib/session-notices";
@@ -7,16 +8,33 @@ import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimi
 import {useSessionVisitsStore} from "@/features/sessions/stores/sidebar/session-visits-store";
 import {useMountEffect} from "@/hooks/use-mount-effect";
 import type {RuntimeClient} from "@/runtime/client";
-import type {OwnerOf} from "@/runtime/references";
 import {asOwner, follow, whenLive} from "@/runtime/references";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
 
 const openSessions = new WeakMap<RuntimeClient, string>();
 
-function openRecord(runtime: RuntimeClient, sessionId: string): () => void {
+export function openRecord(runtime: RuntimeClient, sessionId: string, markSeen: (id: string, updatedAt: string) => void): () => void {
   openSessions.set(runtime, sessionId);
-  void runtime.catalog.select({sessionId}, context).catch(() => undefined);
+  const select = () => {
+    void runtime.catalog.select({sessionId}, context).catch((cause: unknown) => {
+      if (openSessions.get(runtime) === sessionId) historyOf(runtime, sessionId).failed(cause);
+    });
+  };
+  select();
+  let selected = false;
+  const stop = follow(runtime.catalog.view, ({open}) => {
+    if (openSessions.get(runtime) !== sessionId) return;
+    if (open?.id === sessionId) {
+      selected = true;
+      markSeen(sessionId, open.updatedAt);
+    } else if (selected) {
+      // A reconnect may have recreated the catalog. This session needn't be in a sidebar window.
+      selected = false;
+      select();
+    }
+  });
   return () => {
+    stop();
     // The next page mounts before this one unmounts.
     if (openSessions.get(runtime) !== sessionId) return;
     openSessions.delete(runtime);
@@ -34,24 +52,15 @@ export function syncSessions(runtime: RuntimeClient, onRunEnded: () => void): ()
   });
 }
 
-export function followSession(runtime: RuntimeClient, sessionId: string, chat: OwnerOf<typeof ChatService>): () => void {
-  const stopHistory = historyOf(runtime, sessionId).follow(chat);
-  const stopRecord = openRecord(runtime, sessionId);
-  return () => {
-    stopHistory();
-    stopRecord();
-  };
-}
-
 const PREFETCH_HOLD_MS = 5_000;
 
-export function usePrefetchSession(): (sessionId: string) => void {
+export function usePrefetchSession(): (session: SessionSummary) => void {
   const runtime = useRuntime();
-  return (sessionId) => {
+  return ({id: sessionId, conversation}) => {
     const history = historyOf(runtime, sessionId);
-    if (history.read().document !== undefined) return;
-    const held = runtime.host.hold(ChatService, {sessionId}, context);
-    const stop = history.follow(asOwner(held));
+    if (history.used || history.read().conversationId === conversation) return;
+    const held = runtime.host.hold(ChatService, {sessionId, conversationId: conversation}, context);
+    const stop = history.follow(conversation, asOwner(held));
     const end = () => {
       stop();
       held.release();
@@ -65,20 +74,7 @@ export function forgetSession(runtime: RuntimeClient, sessionId: string): void {
   historyOf(runtime, sessionId).clear();
 }
 
-export function markSeenAsItChanges(runtime: RuntimeClient, sessionId: string): () => void {
-  return follow(runtime.catalog.view, ({open}) => {
-    if (open?.id === sessionId) useSessionVisitsStore.getState().markSessionVisited(sessionId, open.updatedAt);
-  });
-}
-
-export function useFollowSession(sessionId: string, chat: OwnerOf<typeof ChatService>): void {
+export function useOpenSession(sessionId: string): void {
   const runtime = useRuntime();
-  useMountEffect(() => {
-    const stopFollowing = followSession(runtime, sessionId, chat);
-    const stopMarking = markSeenAsItChanges(runtime, sessionId);
-    return () => {
-      stopFollowing();
-      stopMarking();
-    };
-  });
+  useMountEffect(() => openRecord(runtime, sessionId, useSessionVisitsStore.getState().markSessionVisited));
 }

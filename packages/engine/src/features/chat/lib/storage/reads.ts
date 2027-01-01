@@ -1,22 +1,14 @@
 import type {Context} from "@earendil-works/chord/context";
-import type {Conversation, ConversationId, ConversationView, EntryId, EntryRecord, Harness, ScanOrder, Tx} from "@earendil-works/pi-durable";
+import type {Conversation, ConversationId, EntryId, EntryRecord, Harness, ScanOrder, Tx} from "@earendil-works/pi-durable";
 import {USER_ENTRY_KIND} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
 import {SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
-
-const UNOBSERVED = {advance: () => undefined, end: () => undefined};
 
 export type HarnessReader = Pick<Harness, "conversation" | "observeConversation" | "observeDoc" | "snapshot" | "snapshotAsOf">;
 
 export async function getState(harness: HarnessReader, context: Context): Promise<SessionState> {
   const state = (await harness.snapshot(SessionStateDoc, context)) as SessionState | undefined;
   return state ?? (SessionStateDoc.definition.initial() as SessionState);
-}
-
-export async function getConversationView(harness: HarnessReader, conversationId: ConversationId, context: Context): Promise<ConversationView> {
-  const observation = await harness.observeConversation(conversationId, UNOBSERVED, context);
-  observation.detach();
-  return observation.value;
 }
 
 export async function getConversation(harness: HarnessReader, conversationId: ConversationId, context: Context): Promise<Conversation> {

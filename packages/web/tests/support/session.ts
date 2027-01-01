@@ -1,5 +1,5 @@
-import type {ListedSession} from "@supernova/contracts/services/catalog/services";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {
   AssistantMessage,
@@ -124,7 +124,7 @@ type LivePartial = NonNullable<NonNullable<LiveState["generation"]>["message"]>;
 type RunTaskId = NonNullable<LiveState["run"]>["taskId"];
 type CompactionTaskId = CompactionStatus["taskId"];
 
-export function runningLive(options: {readonly partial?: LivePartial["content"]; readonly compacting?: boolean} = {}): LiveState {
+export function runningLive(options: {readonly first?: number | undefined; readonly partial?: LivePartial["content"]; readonly compacting?: boolean} = {}): LiveState {
   const message: LivePartial | undefined = options.partial && {
     api: "openai-completions",
     content: options.partial,
@@ -136,18 +136,17 @@ export function runningLive(options: {readonly partial?: LivePartial["content"];
     usage: ZERO_USAGE,
   };
   return {
-    run: {inputs: [], taskId: 1 as RunTaskId, turns: 0},
+    run: {...(options.first === undefined ? {} : {first: entryId(options.first)}), inputs: [], taskId: 1 as RunTaskId, turns: 0},
     ...(message === undefined ? {} : {generation: {attempt: 0, message}}),
     ...(options.compacting ? {compactions: [{attempt: 1, blocking: true, trigger: "threshold", taskId: 2 as CompactionTaskId}]} : {}),
   };
 }
 
 export function sessionDocument(
-  input: Partial<Omit<ChatDocument, "entries" | "undone">> & {readonly entries?: readonly ChatEntry[]; readonly undone?: readonly ChatEntry[]} = {}
-): ChatDocument {
+  input: Partial<Omit<ChatView, "entries" | "undone">> & {readonly entries?: readonly ChatEntry[]; readonly undone?: readonly ChatEntry[]} = {}
+): ChatView {
   const {entries = [], undone = [], ...rest} = input;
   return {
-    id: "session-1",
     agent: {},
     live: {},
     usage: {models: {}, tools: {}},
@@ -162,6 +161,15 @@ export function page(items: readonly ChatEntry[], precedingEntryId: number | nul
   return {items: [...items], remaining, precedingEntryId: precedingEntryId === null ? null : entryId(precedingEntryId)};
 }
 
-export function sessionRecord(input: Partial<ListedSession> = {}): ListedSession {
-  return {id: "session-1", title: "Session", forked: false, pinned: false, projectPath: "/workspace", updatedAt: new Date(Date.UTC(2026, 0, 1)).toISOString(), ...input};
+export function sessionRecord(input: Partial<SessionSummary> = {}): SessionSummary {
+  return {
+    id: "session-1",
+    conversation: 1,
+    title: "Session",
+    forked: false,
+    pinned: false,
+    projectPath: "/workspace",
+    updatedAt: new Date(Date.UTC(2026, 0, 1)).toISOString(),
+    ...input,
+  };
 }

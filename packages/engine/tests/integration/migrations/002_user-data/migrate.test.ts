@@ -1,9 +1,9 @@
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
-import {migrateUserData} from "@supernova/engine/migrations/user-data/migrate";
+import {migrateUserData} from "@supernova/engine/migrations/002_user-data/migrate";
 import {durableStorage, openHostStore} from "@supernova/engine/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
 import {oldFolder, oldSessionFile, writeOldCatalog} from "@tests/support/old-layout";
@@ -107,6 +107,7 @@ describe("migrating a data root to stores", () => {
     expect(JSON.parse(readFileSync(join(root, "settings.json"), "utf8"))).toEqual({compaction: {enabled: false}});
     expect(existsSync(join(root, "models.json"))).toBe(true);
     expect(await pi.store.find("forked")).toEqual({
+      conversation: 7,
       id: "forked",
       projectPath,
       title: "Forked",
@@ -117,7 +118,11 @@ describe("migrating a data root to stores", () => {
       worktree: {branch: "supernova/x", path: "/wt"},
     });
     expect(await pi.store.find("archived")).toMatchObject({archivedAt: now});
-    expect((await pi.list(projectPath)).map((item) => item.id)).toEqual(["plain", "forked"]);
+    expect((await pi.list(projectPath)).map(({id, conversation}) => [id, conversation])).toEqual([
+      ["plain", 1],
+      ["forked", 7],
+    ]);
+    expect(pi.loadCount).toBe(0);
     expect(await pi.credentials.list()).toEqual(
       expect.arrayContaining([
         {providerId: "openai", type: "api_key"},
@@ -156,6 +161,35 @@ describe("migrating a data root to stores", () => {
     if (process.platform !== "win32") expect(statSync(join(root, "server", "store.sqlite")).mode & 0o077).toBe(0);
   });
 
+  it("keeps other sessions usable and retries backfilling an unreadable main conversation ID on the next start", async () => {
+    const projectPath = project();
+    const {root} = await oldRoot(projectPath);
+    const serverStore = await openHostStore(join(root, "server"), ctx);
+    try {
+      await migrateUserData({root, serverStore});
+    } finally {
+      await serverStore.close(ctx);
+    }
+    const dir = join(root, "sessions", "forked");
+    const backup = join(root, "saved");
+    renameSync(dir, backup);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "store.sqlite"), "not a database");
+    const first = await createPiTestRuntime({root});
+    try {
+      expect(turnContents(await first.chat.current("plain"))).toHaveLength(2);
+      expect(readFileSync(join(dir, "store.sqlite"), "utf8")).toBe("not a database");
+    } finally {
+      await first.unregister();
+    }
+    rmSync(dir, {recursive: true});
+    renameSync(backup, dir);
+    const second = await createPiTestRuntime({root});
+    runtimes.push(second);
+    expect(await second.store.find("forked")).toMatchObject({conversation: 7});
+    expect(second.loadCount).toBe(0);
+  });
+
   it("continues, undoes and redoes a migrated session", async () => {
     const projectPath = project();
     const {root} = await oldRoot(projectPath);
@@ -192,29 +226,42 @@ describe("migrating a data root to stores", () => {
       await migrateUserData({root, serverStore: store});
       // Moving the layout alone must not move or delete the snapshot files.
       expect(readFileSync(join(oldFolder(root), "checkpoints", "projects", "marker"), "utf8")).toBe("kept");
-      // The marker skips the scan.
-      expect(await migrateUserData({root, serverStore: store})).toBeUndefined();
     } finally {
       await store.close(ctx);
     }
+    const first = await createPiTestRuntime({root});
+    await first.unregister();
+    // Once startup records completion, even a broken backup must not be read again.
+    writeFileSync(join(oldFolder(root), "auth.json"), "{broken");
     const second = await createPiTestRuntime({root});
     runtimes.push(second);
     expect(existsSync(join(oldFolder(root), "checkpoints"))).toBe(false);
     expect((await second.list(projectPath)).map((item) => item.id)).toEqual(["plain", "forked"]);
   });
 
-  it("keeps a session it cannot read in its old file and reports it, and migrates the others", async () => {
+  it("reports a failed import, migrates the others and backfills the recovered conversation on retry", async () => {
     const projectPath = project();
     const {root, old} = await oldRoot(projectPath);
-    writeFileSync(join(old, "sessions", "plain", "session.sqlite"), "not a database");
+    const path = join(old, "sessions", "forked", "session.sqlite");
+    const backup = readFileSync(path);
+    writeFileSync(path, "not a database");
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
-    const pi = await createPiTestRuntime({root});
-    runtimes.push(pi);
+    const first = await createPiTestRuntime({root});
+    try {
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining("Session forked keeps its old file"));
+      expect(readFileSync(path, "utf8")).toBe("not a database");
+      expect(turnContents(await first.chat.current("plain"))).toHaveLength(2);
+    } finally {
+      await first.unregister();
+    }
 
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining("Session plain keeps its old file"));
-    expect(existsSync(join(old, "sessions", "plain", "session.sqlite"))).toBe(true);
-    expect(turnContents(await pi.chat.current("forked")).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
+    writeFileSync(path, backup);
+    const second = await createPiTestRuntime({root});
+    runtimes.push(second);
+    expect(await second.store.find("forked")).toMatchObject({conversation: 7});
+    expect(second.loadCount).toBe(0);
+    expect(turnContents(await second.chat.current("forked")).map((parts) => parts[0])).toEqual([{type: "text", text: "Alpha"}]);
   });
 
   it("redoes a session a crash left half built", async () => {

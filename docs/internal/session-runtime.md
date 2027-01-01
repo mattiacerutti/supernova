@@ -7,14 +7,15 @@ A successful send means the message was placed. The run can still fail. Publishe
 | State                                         | Authority                            | Lifetime       |
 | --------------------------------------------- | ------------------------------------ | -------------- |
 | Transcript, runs, tasks                       | Pi Durable in the session store      | Persisted      |
-| Conversation position and redo history        | Supernova document alongside Durable | Persisted      |
+| Main conversation and redo history            | Supernova document alongside Durable | Persisted      |
 | Project, title, pin, worktree, archive status | Catalog in the server store          | Persisted      |
-| Published document, activity and notices      | Server runtime                       | Process        |
+| Main conversation ID for discovery            | Catalog projection of session state  | Persisted      |
+| Published views, activity and notices         | Server runtime                       | Process        |
 | Loaded pages and pending client intent        | Client                               | Client process |
 
 Each session has an in-process host, a store, and a single writer. Different sessions can run concurrently without sharing a commit sequence or storage failure. Idle sessions stay open. Releasing the last browser reference cannot cancel work. A test inspecting what was committed uses a separate read-only connection.
 
-Use the catalog for lookup, project listings, and search. Opening session stores to answer those queries would make sidebar cost depend on conversation history. A session host gets its record at startup. Subsequent metadata changes come from the catalog, never from a copy in the chat document.
+Use the catalog for lookup, project listings, and search. Opening session stores to answer those queries would make sidebar cost depend on conversation history. A session host gets its record at startup. The saved session state, not the catalog, decides which conversation is main. Report changes to the catalog and repair a missed report on reopen. The catalog upgrade backfills this field from each session's saved document without starting its harness.
 
 The catalog's live query refreshes before a write resolves. It includes archived rows, so measure write cost as the catalog grows. Keep listing and search independent of the number of open transcripts.
 
@@ -26,7 +27,7 @@ A session can be busy before Durable has a run and after the answer looks finish
 - **Commit.** Check active work in the transaction that admits a message, starts manual compaction, or switches conversations. Recheck the target after any work outside the transaction. Apply model changes and discard redo only as part of successful placement. A rejected send must preserve both.
 - **Settlement.** An answer can be visible while Pi is finishing `afterRun` tasks. Use harness activity to decide whether another command can proceed. Begin observing settlement before resuming the harness so failures in recovered work reach the user without a waiting caller.
 
-Accepted creation, forks, and archives belong to the server. They survive the initiating browser's cancellation. Creation with a first message waits for placement. Read the resulting conversation from the document. Bind issued commands to their original session even if the user changes routes.
+Accepted creation, forks, and archives belong to the server. They survive the initiating browser's cancellation. Creation with a first message waits for placement. Open the main conversation named by the catalog. Bind issued commands to their original session and conversation even if the user changes routes or another client navigates.
 
 Hold preparation and post-run work open separately when testing exclusion. A test that waits for the model to start misses the first window. A test that waits for the whole run to settle misses the second.
 
@@ -60,7 +61,7 @@ A tab needs three views with different costs. The catalog exposes listings and s
 
 - **Catalog.** Each tab follows a window for each visible project and the record of its open session, even outside those windows. Keep tabs independent. Refresh windows and the open record after catalog writes.
 - **Status.** Session hosts report activity, notices, entry commits, and generated titles to the server. Verify both session identity and start generation. A late report from an old host must never update its replacement.
-- **Conversation.** Build from the current Durable view on commit. Reuse append-only history across updates. Context usage can settle after the commit. A delayed notification must never move conversation state backwards.
+- **Conversation.** A chat reference always addresses one conversation. Share its Durable observation across readers and release it with the last one. Session activity and recovery continue without any readers. Build from the current Durable view on commit. Reuse append-only history across updates. Context usage can settle after the commit. A delayed notification must never move conversation state backwards.
 
 Catalog time follows the latest reported entry commit or settlement. Streaming partials do not change it. A crash before a report arrives can leave the catalog behind. For sidebar windows, merge running rows at their durable user entry time with indexed idle rows **before** limiting results. Search and visit markers use catalog time directly.
 
@@ -70,9 +71,15 @@ Use [Chord replication](engine.md#state-clients-follow) and the [shared client p
 
 A turn starts with the user's `supernova.user` entry. Commit its content and turn index together with the input. Pi-generated user entries, including extension continuations, and compactions belong to the preceding turn. Identify the live turn by the user entry being answered. The latest entry or a submission ID can describe something else.
 
-Undo, redo, and revert change the conversation only. They leave the workspace alone. The current conversation ends at the undo point and supplies the agent state for the visible turns. Preserve the undone side separately. Copied turns follow the same boundaries.
+Undo, redo, and revert change the main conversation, not the workspace. The browser follows the new address without remounting the timeline or composer. Existing references stay on their original conversation. Reject stale sends, compactions, and navigation in the write transaction. The current conversation ends at the undo point and supplies the agent state for the visible turns. Preserve the undone side separately. Copied turns follow the same boundaries.
 
-Commit a navigation fork and position change together. If history was read outside the transaction, verify both branches and their endpoints before applying the move. A previously visited fork may have grown since the last visit. Keep the client's optimistic position until the document reflects the change, even if the reply arrives first.
+Commit a navigation fork and the change of main conversation together. If history was read outside the transaction, verify both branches and their endpoints before applying the move. A previously visited fork may have grown since the last visit. Keep the client's optimistic position until the new chat arrives, even if the reply arrives first.
+
+### Subagents
+
+A code-mode `agent` call owns one foreground conversation. On replay, look up the child by task before resolving current defaults and reuse a request ID per attempt. Only the main conversation accepts user messages and navigation. Viewing or closing a child tab never owns its execution. Stopping a child rejects its call; stopping the parent also aborts its outstanding children.
+
+A subagent link names its session and conversation, never a label. A fork copies the containing script but has no right to open the original child. Durable 1.12 clears nested details on settlement; the [code-mode workaround](../../packages/engine/src/features/chat/tools/subagents/links.ts) publishes completed targets while the script runs and recovers interrupted calls before task documents retire. If a call ends before publishing its target, the UI leaves it unlinked.
 
 ### Paging
 
@@ -86,7 +93,7 @@ Upgrade in place. Never require deletion of session data. Refuse unsupported new
 
 - Names of persisted owners, tables, and documents are part of the disk format. A rename needs a migration. The persisted names test includes `supernova.data.conversations`, the owner of Durable records even though no object serves it.
 - Evolve tables with `evolveTable`. Leave applied definitions intact. Version persisted Supernova documents and use pure migrations returning complete current values. When entries also need rewriting, bump the version without a document `migrate` and rewrite the entries in a dedicated migration.
-- Run migrations serially under the [data root lock](architecture.md#data-root) before starting hosts. Give each a completion marker. Keep cleanup of retired data separate from layout changes.
+- [The startup runner](../../packages/engine/src/migrations/run.ts) runs pending migrations in order under the [data root lock](architecture.md#data-root), before starting hosts. It reads completion markers once and records each successful migration separately. Keep cleanup of retired data separate from layout changes.
 
 ### The move to stores
 

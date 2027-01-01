@@ -1,14 +1,13 @@
-import type {Tx} from "@earendil-works/pi-durable";
+import type {ConversationId, Tx} from "@earendil-works/pi-durable";
 import {CompactionTask, configure, LiveDoc} from "@earendil-works/pi-durable";
 import type {Models} from "@earendil-works/pi-ai";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
-import {idleSession} from "@supernova/engine/features/chat/lib/active-work";
+import {getValidatedSession} from "@supernova/engine/features/chat/lib/active-work";
 import {agentFor, selectedModel} from "@supernova/engine/features/chat/lib/model-selection";
 import {dropRedo} from "@supernova/engine/features/chat/lib/storage/writes";
 
-export async function admitCompaction(tx: Tx, models: Models, reference: ModelReference) {
-  const state = await idleSession(tx);
-  const conversationId = state.conversation;
+export async function admitCompaction(tx: Tx, conversationId: ConversationId, models: Models, reference: ModelReference) {
+  const state = await getValidatedSession(tx, conversationId);
   const model = selectedModel(models, reference);
   await dropRedo(tx, state);
   await configure(tx, conversationId, agentFor(model, reference.thinkingLevel));

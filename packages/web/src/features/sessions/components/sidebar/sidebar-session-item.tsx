@@ -43,7 +43,7 @@ export default function SidebarSessionItem(props: SidebarSessionItemProps) {
 
   const handlePrefetch = (): void => {
     if (selected) return;
-    prefetchSession(sessionId);
+    prefetchSession(session);
   };
 
   return (

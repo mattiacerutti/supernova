@@ -120,6 +120,8 @@ function serveReportsService(host: FacetHost<RuntimePrincipal>): void {
           if (!hosts().current(sessionId, generation)) return;
 
           switch (report.kind) {
+            case "conversation":
+              return catalog().setConversation(sessionId, report.conversation);
             case "activity":
               status().change(sessionId, report);
               if (report.activity === "idle" && report.at !== undefined) await catalog().touch({sessionId, at: report.at});
@@ -193,6 +195,7 @@ function serveCatalogService(host: FacetHost<RuntimePrincipal>): void {
         }),
 
         select: method(async ({sessionId}) => {
+          if (sessionId !== null && !catalog().summary(sessionId)) throw new Error("Session not found.");
           shown.set({...shown.value, openId: sessionId});
         }),
 

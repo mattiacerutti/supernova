@@ -204,7 +204,7 @@ describe("creating a session with its first turn", () => {
 
     await createSession({id: "empty", projectPath: "/workspace"});
 
-    expect(await pi.chat.current("empty")).toMatchObject({id: "empty", entries: {items: []}});
+    expect(await pi.chat.current("empty")).toMatchObject({entries: {items: []}});
     expect(existsSync(join(pi.sessionStorageRoot, "empty", "store.sqlite"))).toBe(true);
   });
 });

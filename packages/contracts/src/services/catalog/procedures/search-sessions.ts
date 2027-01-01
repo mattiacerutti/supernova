@@ -1,5 +1,5 @@
 import {arr, int, nul, obj, opt, type Static, str, union} from "@earendil-works/chord";
-import {SessionSummaryFields} from "@supernova/contracts/services/catalog/schemas";
+import {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 
 export const SESSION_SEARCH_LIMIT = 100;
 
@@ -12,7 +12,7 @@ export const SearchSessionsPayload = obj({
 });
 
 export const SearchSessionsResult = obj({
-  sessions: arr(obj({...SessionSummaryFields, projectPath: str()})),
+  sessions: arr(SessionSummary),
   nextCursor: union([str(), nul()]),
 });
 

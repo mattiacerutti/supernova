@@ -1,15 +1,20 @@
+import {mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {CatalogNative} from "@supernova/engine/features/catalog/contract";
 import type {Reference, Watchable} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
-import {ChatService} from "@supernova/contracts/services/chat/services";
+import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
 import type {ChatOwner} from "@supernova/contracts/services/chat/services";
 
 import {expectGranted} from "@supernova/engine/lib/chord/principals";
 import {CatalogService, SessionReportsService} from "@supernova/contracts/services/catalog/services";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {TERMINAL_CLOSED_CODE} from "@supernova/contracts/services/workspace/schemas";
 import {TerminalService, WorkspaceFilesService, WorkspaceGitService, WorkspaceService} from "@supernova/contracts/services/workspace/services";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {gate} from "@tests/support/async";
 import {assistantTexts, createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents, waitUntil} from "@tests/support/test-runtime";
 import {shellCommand, testShell, TestViewer} from "@tests/support/terminal";
 
@@ -68,20 +73,20 @@ describe("the server host over the wire", () => {
     const created = await sessions.create({id: "wire-session", message: firstMessage, projectPath: pi.defaultProjectRoot}, context);
     expect(created).toBeNull();
 
-    const chat = await get(ChatService, {sessionId: "wire-session"});
-    const seen = await record<ChatDocument>(chat.document);
+    const chat = await get(ChatService, {conversationId: 1, sessionId: "wire-session"});
+    const seen = await record<ChatView>(chat.view);
     cleanups.push(seen.stop);
     await pi.settled("wire-session");
-    await waitUntil(async () => expect(chat.document.value).toEqual(await pi.sessions.get({sessionId: "wire-session"})));
-    expect(assistantTexts(chat.document.value)).toEqual(["Hello!"]);
+    await waitUntil(async () => expect(chat.view.value).toEqual(await pi.sessions.get({sessionId: "wire-session"})));
+    expect(assistantTexts(chat.view.value)).toEqual(["Hello!"]);
 
     // A command streams back through the same document, and its turn arrives before the send resolves: the client
     // shows a sent message until then.
-    expect(await chat.sendMessage({contentParts: [{text: "More", type: "text"}], modelReference: selectedModelReference}, context)).toBeNull();
-    await waitUntil(() => expect(turnContents(chat.document.value)).toEqual([firstMessage.contentParts, [{text: "More", type: "text"}]]));
+    expect(await chat.send({contentParts: [{text: "More", type: "text"}], modelReference: selectedModelReference}, context)).toBeNull();
+    await waitUntil(() => expect(turnContents(chat.view.value)).toEqual([firstMessage.contentParts, [{text: "More", type: "text"}]]));
     await pi.settled("wire-session");
-    await waitUntil(async () => expect(chat.document.value).toEqual(await pi.sessions.get({sessionId: "wire-session"})));
-    expect(assistantTexts(chat.document.value)).toEqual(["Hello!", "Again."]);
+    await waitUntil(async () => expect(chat.view.value).toEqual(await pi.sessions.get({sessionId: "wire-session"})));
+    expect(assistantTexts(chat.view.value)).toEqual(["Hello!", "Again."]);
     expect(seen.values.some((value) => value.live?.run !== undefined)).toBe(true);
   });
 
@@ -118,10 +123,10 @@ describe("the server host over the wire", () => {
       });
       await pi.settled("disconnected-creator");
       const returning = await server.connectClient();
-      const chat = expectGranted(await returning.host.get(ChatService, {sessionId: "disconnected-creator"}, context), "owner");
+      const chat = expectGranted(await returning.host.get(ChatService, {conversationId: 1, sessionId: "disconnected-creator"}, context), "owner");
       cleanups.push(async () => chat.release());
-      expect(turnContents(chat.document.value)).toEqual([firstMessage.contentParts]);
-      expect(assistantTexts(chat.document.value)).toEqual(["Finished without the browser."]);
+      expect(turnContents(chat.view.value)).toEqual([firstMessage.contentParts]);
+      expect(assistantTexts(chat.view.value)).toEqual(["Finished without the browser."]);
       expect(await pi.sessions.exists({sessionId: "disconnected-creator"})).toBe(true);
     } finally {
       resume();
@@ -133,8 +138,8 @@ describe("the server host over the wire", () => {
     const {get, pi} = await connect();
     const {info} = await pi.createSession();
     await pi.appendConversation(info.id);
-    const chat = await get(ChatService, {sessionId: info.id});
-    const watch = await chat.document.watch(context);
+    const chat = await get(ChatService, {conversationId: 1, sessionId: info.id});
+    const watch = await chat.view.watch(context);
     const ops: (readonly unknown[])[] = [];
     watch.start(async (call) => {
       if (call.kind === "value") ops.push(...call.ops);
@@ -144,7 +149,7 @@ describe("the server host over the wire", () => {
 
     await pi.chat.sendMessage({contentParts: [{text: "Go", type: "text"}], modelReference: selectedModelReference, sessionId: info.id});
     await pi.settled(info.id);
-    await waitUntil(async () => expect(chat.document.value).toEqual(await pi.sessions.get({sessionId: info.id})));
+    await waitUntil(async () => expect(chat.view.value).toEqual(await pi.sessions.get({sessionId: info.id})));
 
     expect(ops.length).toBeGreaterThan(0);
     // No root replacement, and the history pages were not sent again whole.
@@ -156,10 +161,10 @@ describe("the server host over the wire", () => {
     const {get, pi, sessions} = await connect();
     const {info} = await pi.createSession();
     await pi.appendConversation(info.id);
-    const chat = await get(ChatService, {sessionId: info.id});
+    const chat = await get(ChatService, {conversationId: 1, sessionId: info.id});
     expect(await sessions.select({sessionId: info.id}, context)).toBeNull();
     await waitUntil(() => expect(sessions.view.value.open).toMatchObject({id: info.id, title: "Generated title", pinned: false}));
-    const conversation = await chat.document.watch(context);
+    const conversation = await chat.view.watch(context);
     const published: unknown[] = [];
     conversation.start(async (call) => {
       if (call.kind === "value") published.push(call.ops);
@@ -171,7 +176,7 @@ describe("the server host over the wire", () => {
     await waitUntil(() => expect(sessions.view.value.open).toMatchObject({title: "Fix login", pinned: true, projectPath: pi.defaultProjectRoot}));
     // The conversation carries no copy of the record, so nothing about it changed.
     expect(published.filter((ops) => (ops as readonly unknown[]).length > 0)).toEqual([]);
-    expect(chat.document.value).not.toHaveProperty("title");
+    expect(chat.view.value).not.toHaveProperty("title");
 
     // Archived, the record is gone for the page too; closing clears the slot.
     expect(await sessions.archive({projectPath: pi.defaultProjectRoot, sessionId: info.id}, context)).toBeDefined();
@@ -179,21 +184,35 @@ describe("the server host over the wire", () => {
     expect(await sessions.select({sessionId: null}, context)).toBeNull();
   });
 
-  it("serves a session again after every client released it, from its current document, and its work runs on", async () => {
+  it("settles and commits a run with no chat readers and serves its answer to the next reader", async () => {
     const {get, owner, pi, sessions} = await connect();
-    pi.faux.setResponses([fauxAssistantMessage("First."), fauxAssistantMessage("Second.")]);
+    const finish = gate();
+    pi.faux.setResponses([
+      fauxAssistantMessage("First."),
+      async () => {
+        await finish.wait;
+        return fauxAssistantMessage("Second.");
+      },
+    ]);
     await sessions.create({id: "released", message: firstMessage, projectPath: pi.defaultProjectRoot}, context);
     await pi.settled("released");
 
-    const first = ownerOf(ChatService, await owner.get(ChatService, {sessionId: "released"}, context));
-    expect(await first.sendMessage({contentParts: [{text: "More", type: "text"}], modelReference: selectedModelReference}, context)).toBeNull();
+    const first = ownerOf(ChatService, await owner.get(ChatService, {conversationId: 1, sessionId: "released"}, context));
+    expect(await first.send({contentParts: [{text: "More", type: "text"}], modelReference: selectedModelReference}, context)).toBeNull();
     first.release();
-    // The session's work runs on without a client: its host is kept until release.
-    await pi.settled("released");
+    // Only the catalog and a separate read-only connection: polling chat.current would reopen a reader.
+    try {
+      await waitUntil(() => expect(pi.statuses().sessions.released?.activity).toBe("running"));
+    } finally {
+      finish.release();
+    }
+    await waitUntil(() => expect(pi.statuses().sessions.released).toBeUndefined());
+    const committed = await pi.readCommitted("released");
+    expect(committed?.recentEntries[0]).toMatchObject({kind: "pi.assistant", model: [{content: [{text: "Second."}]}]});
 
-    const chat = await get(ChatService, {sessionId: "released"});
-    await waitUntil(async () => expect(chat.document.value).toEqual(await pi.sessions.get({sessionId: "released"})));
-    expect(assistantTexts(chat.document.value)).toEqual(["First.", "Second."]);
+    const chat = await get(ChatService, {conversationId: 1, sessionId: "released"});
+    await waitUntil(async () => expect(chat.view.value).toEqual(await pi.sessions.get({sessionId: "released"})));
+    expect(assistantTexts(chat.view.value)).toEqual(["First.", "Second."]);
   });
 
   it("runs two sessions on independent hosts", async () => {
@@ -204,9 +223,9 @@ describe("the server host over the wire", () => {
     await pi.settled("one");
     await pi.settled("two");
 
-    const one = await get(ChatService, {sessionId: "one"});
-    const two = await get(ChatService, {sessionId: "two"});
-    await waitUntil(() => expect([assistantTexts(one.document.value), assistantTexts(two.document.value)]).toEqual([["One."], ["Two."]]));
+    const one = await get(ChatService, {conversationId: 1, sessionId: "one"});
+    const two = await get(ChatService, {conversationId: 1, sessionId: "two"});
+    await waitUntil(() => expect([assistantTexts(one.view.value), assistantTexts(two.view.value)]).toEqual([["One."], ["Two."]]));
   });
 
   it("keeps a shown project's window current: creates, renames, pins and archives, without skipping after a reorder", async () => {
@@ -296,18 +315,114 @@ describe("the server host over the wire", () => {
     await waitUntil(() => expect(status.statuses.value.sessions[info.id]).toBeUndefined());
   });
 
+  it("moves the catalog, not a held chat or its outstanding commands, on undo", async () => {
+    const {get, pi, sessions, server} = await connect();
+    const {
+      info: {id: sessionId},
+    } = await pi.createSession();
+    await pi.appendConversation(sessionId);
+    await sessions.select({sessionId}, context);
+    await waitUntil(() => expect(sessions.view.value.open?.conversation).toBe(1));
+    const address = {sessionId, conversationId: 1};
+    const original = await get(ChatService, address, (await server.connectClient()).host);
+    const main = await get(ChatService, address);
+    await main.undo(context);
+    await waitUntil(() => expect(sessions.view.value.open?.conversation).toBeGreaterThan(1));
+    const conversationId = sessions.view.value.open!.conversation;
+    const branch = await get(ChatService, {sessionId, conversationId});
+    expect(turnContents(branch.view.value)).toEqual([]);
+    expect(branch.view.value.undone.items).not.toHaveLength(0);
+    expect(turnContents(original.view.value)).toHaveLength(1);
+    expect(original.view.value.undone.items).toEqual([]);
+    await expect(original.send(firstMessage, context)).rejects.toThrow("no longer main");
+    await expect(original.compact({modelReference: selectedModelReference}, context)).rejects.toThrow("no longer main");
+    await expect(original.undo(context)).rejects.toThrow("no longer main");
+    expect((await pi.readCommitted(sessionId))?.state).toMatchObject({conversation: conversationId, redoConversation: 1});
+    await branch.redo(context);
+    await waitUntil(() => expect(sessions.view.value.open?.conversation).toBe(1));
+    expect(turnContents(branch.view.value)).toEqual([]);
+  });
+
+  it("aborting a retained conversation does not stop work on the new main one", async () => {
+    const {get, pi} = await connect();
+    const {info} = await pi.createSession();
+    await pi.appendConversation(info.id);
+    const original = await get(ChatService, {sessionId: info.id, conversationId: 1});
+    await pi.chat.undo({sessionId: info.id});
+    const started = gate();
+    const finish = gate();
+    pi.faux.setResponses([
+      async () => {
+        started.release();
+        await finish.wait;
+        return fauxAssistantMessage("New branch.");
+      },
+    ]);
+    await pi.chat.sendMessage({...firstMessage, sessionId: info.id});
+    await started.wait;
+    try {
+      await original.abort(context);
+      expect((await pi.chat.current(info.id)).live.run).toBeDefined();
+    } finally {
+      finish.release();
+    }
+    await pi.settled(info.id);
+    expect(assistantTexts(await pi.chat.current(info.id))).toEqual(["New branch."]);
+    expect(assistantTexts(original.view.value)).toEqual(["Existing response"]);
+  });
+
+  it("opens a non-root conversation after restart and repairs a missed conversation report without resuming sessions on listing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "supernova-conversation-"));
+    cleanups.push(async () => rmSync(root, {force: true, recursive: true}));
+    const project = mkdtempSync(join(root, "project-"));
+    const first = await createPiTestRuntime({root});
+    const {
+      info: {id: sessionId},
+    } = await first.createSession(project);
+    await first.appendConversation(sessionId);
+    await first.chat.undo({sessionId});
+    const saved = (await first.readCommitted(sessionId))!.state.conversation;
+    expect(saved).toBeGreaterThan(1);
+    await first.unregister();
+
+    const second = await createPiTestRuntime({root});
+    expect(await second.list(project)).toMatchObject([{id: sessionId, conversation: saved}]);
+    expect(second.loadCount).toBe(0);
+    expect((await second.chat.current(sessionId)).undone.items).not.toHaveLength(0);
+    await second.chat.stop(sessionId);
+    // Reproduce a crash between committing the main conversation change and reporting it to the catalog.
+    const catalog = (await second.server.serverHost.host.registry(CatalogNative, context)).value!.value;
+    await catalog.setConversation(sessionId, 1);
+    await second.unregister();
+
+    const third = await createPiTestRuntime({root});
+    cleanups.push(() => third.unregister());
+    expect(await third.list(project)).toMatchObject([{id: sessionId, conversation: 1}]);
+    expect(third.loadCount).toBe(0);
+    await expect(third.server.client.get(ChatService, {sessionId, conversationId: 1}, context, {readyTimeout: 1000})).rejects.toThrow("no longer main");
+    await waitUntil(async () => expect(await third.store.find(sessionId)).toMatchObject({conversation: saved}));
+    expect((await third.chat.current(sessionId)).undone.items).not.toHaveLength(0);
+  });
+
   it("refuses browsers the workers' and the server's ticks, and workers anything of another session", async () => {
     const {owner, pi, server, sessions} = await connect();
     await sessions.create({id: "mine", projectPath: pi.defaultProjectRoot}, context);
     await expect(owner.get(SessionReportsService, {}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     // A browser's chat is the owner's, never the server's: the workflows' methods are not reachable from it.
-    const chat = await owner.get(ChatService, {sessionId: "mine"}, context);
+    const chat = await owner.get(ChatService, {conversationId: 1, sessionId: "mine"}, context);
+    await expect(owner.get(ChatService, {sessionId: "mine", conversationId: 9999}, context, {readyTimeout: 500})).rejects.toThrow("no longer main");
     expect(chat.granted.has("owner")).toBe(true);
     expect(chat.granted.has("server")).toBe(false);
-    expect(chat.abort).toBeUndefined();
-    expect(chat.historyUntil).toBeUndefined();
-    expect(chat.importHistory).toBeUndefined();
+    expect(chat.abort).toBeDefined();
+    expect(chat.history).toBeDefined();
     chat.release();
+    await expect(owner.get(SessionService, {sessionId: "mine"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
+    const sender = await server.serverHost.host.get(ChatService, {sessionId: "mine", conversationId: 1}, context);
+    expect(sender.send).toBeDefined();
+    expect(sender.abort).toBeDefined();
+    expect(sender.view).toBeUndefined();
+    expect(sender.history).toBeUndefined();
+    sender.release();
 
     // A session host acts as its worker principal: it reports for its own session, and gets no tab's view.
     const {host} = await server.connectClient({kind: "worker", sessionId: "mine", generation: 0});
@@ -316,7 +431,7 @@ describe("the server host over the wire", () => {
     expect(worker.granted.has("report")).toBe(true);
     worker.release();
     await expect(host.get(CatalogService, {clientId: "x"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
-    await expect(host.get(ChatService, {sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
+    await expect(host.get(ChatService, {conversationId: 1, sessionId: "someone-else"}, context, {readyTimeout: 500})).rejects.toBeDefined();
   });
 
   it("drops a report of a host generation that stopped", async () => {
@@ -339,15 +454,15 @@ describe("the server host over the wire", () => {
     pi.faux.setResponses([fauxAssistantMessage("one")]);
     await sessions.create({id: "errors", message: firstMessage, projectPath: pi.defaultProjectRoot}, context);
     await pi.settled("errors");
-    const chat = await get(ChatService, {sessionId: "errors"});
+    const chat = await get(ChatService, {conversationId: 1, sessionId: "errors"});
 
     await expect(chat.redo(context)).rejects.toMatchObject({code: "internal", message: "No turn is available to redo."});
-    await expect(chat.sendMessage({contentParts: [{text: "x", type: "text"}], modelReference: {...selectedModelReference, id: "missing-model"}}, context)).rejects.toMatchObject({
+    await expect(chat.send({contentParts: [{text: "x", type: "text"}], modelReference: {...selectedModelReference, id: "missing-model"}}, context)).rejects.toMatchObject({
       code: "internal",
       message: "Selected model is not available.",
     });
     await expect(sessions.rename({sessionId: "errors", title: " "}, context)).rejects.toMatchObject({code: "RenameSessionError", message: "Session title cannot be empty."});
-    await expect(owner.get(ChatService, {sessionId: "unknown"}, context, {readyTimeout: 500})).rejects.toThrow("Session not found.");
+    await expect(owner.get(ChatService, {conversationId: 1, sessionId: "unknown"}, context, {readyTimeout: 500})).rejects.toThrow("Session not found.");
     expect(await sessions.abort({sessionId: "errors"}, context)).toBeNull();
   });
 

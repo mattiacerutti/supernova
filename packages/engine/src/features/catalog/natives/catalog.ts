@@ -1,3 +1,4 @@
+import {ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
 import {existsSync} from "node:fs";
 import {rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -13,12 +14,12 @@ import type {
   SearchSessionsResult,
 } from "@supernova/contracts/services/catalog/procedures";
 import {ArchiveSessionError, CreateSessionError, RenameSessionError} from "@supernova/contracts/services/catalog/procedures";
-import type {SessionWorktree} from "@supernova/contracts/services/catalog/schemas";
-import type {ListedSession, CatalogView} from "@supernova/contracts/services/catalog/services";
+import type {SessionWorktree, SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {compareListed, compareRecent} from "@supernova/engine/features/catalog/lib/listing/ordering";
 import {encodeCursor, decodeCursor} from "@supernova/engine/features/catalog/lib/listing/cursor";
 import {resolveProjectPath} from "@supernova/engine/lib/project-path";
-import {toListedSession} from "@supernova/engine/features/catalog/lib/listing/records";
+import {toSessionSummary} from "@supernova/engine/features/catalog/lib/listing/records";
 import type {SessionRow, SessionTable} from "@supernova/engine/features/catalog/persistence/sessions";
 import {toRow} from "@supernova/engine/features/catalog/persistence/sessions";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
@@ -57,6 +58,7 @@ export class Catalog {
     const now = new Date().toISOString();
     const record: SessionRecord = {
       id: input.id,
+      conversation: ROOT_CONVERSATION_ID,
       projectPath: resolveProjectPath(input.projectPath),
       ...(input.worktree ? {worktree: input.worktree} : {}),
       ...(input.title ? {title: input.title} : {}),
@@ -74,8 +76,8 @@ export class Catalog {
     return record;
   }
 
-  public async record(input: SessionIdPayload): Promise<ListedSession | null> {
-    return listedUnlessArchived(this.find(input.sessionId));
+  public summary(sessionId: string): SessionSummary | null {
+    return listedUnlessArchived(this.find(sessionId));
   }
 
   public async delete(input: SessionIdPayload): Promise<void> {
@@ -96,6 +98,10 @@ export class Catalog {
     if (!title || this.find(input.sessionId)?.title !== undefined) return;
 
     await this.update(input.sessionId, (record) => (record.title === undefined ? {...record, title} : record));
+  }
+
+  public async setConversation(sessionId: string, conversation: number): Promise<void> {
+    await this.update(sessionId, (record) => (record.conversation === conversation ? record : {...record, conversation}));
   }
 
   public async touch(input: {readonly sessionId: string; readonly at: string}): Promise<void> {
@@ -131,10 +137,10 @@ export class Catalog {
         Object.entries(projects).map(([projectPath, depth]) => {
           const path = resolveProjectPath(projectPath);
           const listed = records.filter((record) => record.projectPath === path).sort((a, b) => compareListed(a, b, sortAt));
-          return [projectPath, {depth, loading: false, items: listed.slice(0, depth).map(toListedSession), hasMore: listed.length > depth}];
+          return [projectPath, {depth, loading: false, items: listed.slice(0, depth).map(toSessionSummary), hasMore: listed.length > depth}];
         })
       ),
-      open: openId === null ? null : listedUnlessArchived(this.find(openId)),
+      open: openId === null ? null : this.summary(openId),
     };
   }
 
@@ -155,7 +161,7 @@ export class Catalog {
 
     const page = records.slice(0, input.limit);
     const last = page.at(-1);
-    return {sessions: page.map(toListedSession), nextCursor: records.length > input.limit && last ? encodeCursor(last) : null};
+    return {sessions: page.map(toSessionSummary), nextCursor: records.length > input.limit && last ? encodeCursor(last) : null};
   }
 
   private records(): ReadonlyMap<string, SessionRecord> {
@@ -180,6 +186,6 @@ export class Catalog {
   }
 }
 
-function listedUnlessArchived(record: SessionRecord | undefined): ListedSession | null {
-  return record && record.archivedAt === undefined ? toListedSession(record) : null;
+function listedUnlessArchived(record: SessionRecord | undefined): SessionSummary | null {
+  return record && record.archivedAt === undefined ? toSessionSummary(record) : null;
 }

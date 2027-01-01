@@ -101,6 +101,6 @@ Only the extensions feature loads Pi's coding agent. Convert extension provider 
 
 ## Sessions and chat
 
-The server manages a session as a project record with a lifecycle, title, worktree, pin, and status. The session host owns the conversation inside it. A rename belongs to the catalog even if the user initiates it from a chat screen.
+The server manages a session as a project record with a lifecycle, title, worktree, pin, and status. The session host owns execution across its conversations. The catalog tells a client which conversation is main. A rename belongs to the catalog even if the user initiates it from a chat screen.
 
-Keep one writer for the Durable harness and turn records. The transcript reads. Chat coordinates an action with what happens outside storage, such as extension calls and reports to the server. See [session runtime](session-runtime.md) for admission, cancellation, and recovery.
+Keep one writer for the Durable harness and turn records. Each transcript reads one conversation. The session owns extension calls and reports to the server. See [session runtime](session-runtime.md) for admission, cancellation, and recovery.

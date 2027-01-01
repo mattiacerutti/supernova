@@ -3,7 +3,7 @@ import DiffViewer from "@/features/workspace/components/file-viewer/diff-viewer"
 import ScriptDetails from "@/features/sessions/components/timeline/items/work/script-details";
 import ContentPanel from "@/features/sessions/components/timeline/items/content-panel";
 import {parseFilePatch} from "@/lib/diffs/parse-patch";
-import {fileName, hasToolDetails, toolOutputText, toolView} from "@/features/sessions/lib/timeline/work/tool-details";
+import {fileName, hasToolDetails, toolOutputText} from "@/features/sessions/lib/timeline/work/tool-details";
 import type {ToolView} from "@/features/sessions/lib/timeline/work/tool-details";
 import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 import {cn} from "@/lib/cn";
@@ -88,7 +88,7 @@ interface ReadToolDetailsProps {
 function ReadToolDetails(props: ReadToolDetailsProps) {
   const {tool, view} = props;
 
-  if (view.path === undefined || !hasToolDetails(tool)) return null;
+  if (view.path === undefined || !hasToolDetails(tool, view)) return null;
   const error = errorText(tool);
 
   return (
@@ -145,16 +145,18 @@ function FileMutationToolDetails(props: FileMutationToolDetailsProps) {
 }
 
 interface ToolDetailsProps {
+  readonly view: ToolView;
   readonly children: ReactNode;
   readonly id: string;
   readonly tool: SessionToolCall;
 }
 
 export default function ToolDetails(props: ToolDetailsProps): ReactNode {
-  const {tool} = props;
-  const view = toolView(tool);
+  const {tool, view} = props;
 
   switch (view.kind) {
+    case "subagent":
+      return null;
     case "script":
       return (
         <ScriptDetails code={view.code} id={props.id} tool={tool}>

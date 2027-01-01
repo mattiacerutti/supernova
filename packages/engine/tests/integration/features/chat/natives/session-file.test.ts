@@ -14,20 +14,29 @@ import {Providers} from "@supernova/engine/features/providers/natives/providers"
 import {Settings} from "@supernova/engine/features/settings/lib/values";
 
 const ctx = BACKGROUND_CONTEXT;
-import type {EntryRecord} from "@earendil-works/pi-durable";
+import {ROOT_CONVERSATION_ID, type ConversationId, type ConversationView, type EntryRecord} from "@earendil-works/pi-durable";
 import {USER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
-import type {TranscriptFrame} from "@supernova/engine/features/chat/natives/transcript";
 import {createPiTestRuntime, selectedPiModel, waitUntil} from "@tests/support/test-runtime";
 
-async function waitForTurn(file: SessionFile) {
+async function frameOf(file: SessionFile, id: ConversationId) {
+  const snapshot = await file.transcript(id).follow({advance: () => undefined, end: () => undefined}, ctx);
+  snapshot.detach();
+  const observedState = await file.observeState({advance: () => undefined, end: () => undefined}, ctx);
+  observedState!.detach();
+  const state = observedState!.value;
+  return {state, view: snapshot.value, ...(await file.transcript(id).redoPage(state, ctx))};
+}
+
+async function waitForTurn(file: SessionFile, id: ConversationId) {
   await waitUntil(async () => {
-    const {view} = await file.transcript.currentFrame(ctx);
+    const {view} = await frameOf(file, id);
     expect(view.docs["pi.live"]?.run).toBeUndefined();
   });
 }
 
 async function openFile(setup: Omit<SessionFileSetup, "images" | "skills"> & {readonly sessionId: string; readonly dir: string}) {
   const store = await openHostStore(setup.dir, ctx);
+  let main = ROOT_CONVERSATION_ID;
   const file = await SessionFile.open(
     {
       ...setup,
@@ -39,17 +48,28 @@ async function openFile(setup: Omit<SessionFileSetup, "images" | "skills"> & {re
     },
     ctx
   );
+  const observedState = await file.observeState(
+    {
+      advance: (call) => {
+        if (call.kind === "value") main = call.value.conversation;
+      },
+      end: () => undefined,
+    },
+    ctx
+  );
+  main = observedState!.value.conversation;
   const close = file.close.bind(file);
   file.close = async (context) => {
+    observedState?.detach();
     await close(context);
     await store.close(context);
   };
-  return file;
+  return {file, main: () => main};
 }
 
-async function documentOf(file: SessionFile, record: {readonly id: string; readonly updatedAt: string}) {
-  const {state, view, undone} = await file.transcript.currentFrame(ctx);
-  return chatDocument({record, view, undone, state, contextUsage: await file.transcript.contextUsage(state.conversation, view, ctx)});
+async function documentOf(file: SessionFile, id: ConversationId) {
+  const frame = await frameOf(file, id);
+  return chatDocument({...frame, contextUsage: await file.transcript(id).contextUsage(frame.view, ctx)});
 }
 
 describe("a session file", () => {
@@ -63,9 +83,8 @@ describe("a session file", () => {
     const root = mkdtempSync(join(tmpdir(), "sn-file-"));
     dirs.push(root);
     const id = "s1";
-    const record = {id, updatedAt: new Date(0).toISOString()};
     const settings = new Settings({compaction: {enabled: false, keepRecentTokens: 1}});
-    const file = await openFile({
+    const {file, main} = await openFile({
       sessionId: id,
       dir: join(root, id),
       cwd: pi.defaultProjectRoot,
@@ -78,22 +97,22 @@ describe("a session file", () => {
       const model = {providerId: selectedPiModel.provider, id: selectedPiModel.id, thinkingLevel: "off"};
       const send = async (text: string) => {
         pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-        await file.send({contentParts: [{type: "text", text}], modelReference: model}, ctx);
-        await waitForTurn(file);
+        await file.send(main(), {contentParts: [{type: "text", text}], modelReference: model}, ctx);
+        await waitForTurn(file, main());
       };
       const userTexts = (entries: readonly {readonly kind: string; readonly model?: readonly unknown[]}[]) =>
         entries.filter((entry) => entry.kind === USER_ENTRY_KIND).map((entry) => (entry.model?.[0] as {content?: unknown} | undefined)?.content);
       await send("First");
       await send("Second");
-      const full = await documentOf(file, record);
+      const full = await documentOf(file, main());
       // A cancelled call stops its reads.
       const cancelled = withAbortSignal(AbortSignal.abort(), ctx);
       const secondTurn = full.entries.items.findLast((entry) => entry.kind === USER_ENTRY_KIND)!.id;
-      await expect(file.transcript.loadHistory({side: "entries", edge: secondTurn}, cancelled)).rejects.toThrow("This operation was aborted");
-      const stateOf = async () => (await file.transcript.currentFrame(ctx)).state;
+      await expect(file.transcript(main()).loadHistory({side: "entries", edge: secondTurn}, cancelled)).rejects.toThrow("This operation was aborted");
+      const stateOf = async () => (await frameOf(file, main())).state;
       const documentAfter = async (kind: "undo" | "redo") => {
-        await file.navigate({kind}, ctx);
-        return documentOf(file, record);
+        await file.navigate(main(), {kind}, ctx);
+        return documentOf(file, main());
       };
 
       const undone = await documentAfter("undo");
@@ -118,7 +137,7 @@ describe("a session file", () => {
       expect((await stateOf()).conversation).toBe(afterFirst.conversation);
 
       await send("Branch");
-      const branched = await documentOf(file, record);
+      const branched = await documentOf(file, main());
       expect(userTexts(branched.entries.items)).toEqual(["First", "Branch"]);
       expect(branched.undone.items).toEqual([]);
       const state = await stateOf();
@@ -130,20 +149,20 @@ describe("a session file", () => {
       expect((await stateOf()).conversation).not.toBe(afterFirst.conversation);
 
       pi.faux.setResponses([fauxAssistantMessage("Compacted summary")]);
-      await file.compact(model, ctx);
-      expect((await documentOf(file, record)).entries.items.at(-1)?.kind).toBe("pi.compaction");
+      await file.compact(main(), model, ctx);
+      expect((await documentOf(file, main())).entries.items.at(-1)?.kind).toBe("pi.compaction");
     } finally {
       await file.close(ctx);
       await pi.unregister();
     }
   });
 
-  it("follows the conversation from its newest turns: a seed arrives whole, the view re-attaches past two pages, and a revert waits for its conversation", async () => {
+  it("follows the conversation from its newest turns: a seed arrives whole, a fresh view starts with the newest page, and a revert leaves the observation on its original conversation", async () => {
     const pi = await createPiTestRuntime();
     const root = mkdtempSync(join(tmpdir(), "sn-file-"));
     dirs.push(root);
     const settings = new Settings({});
-    const file = await openFile({
+    const {file, main} = await openFile({
       sessionId: "s1",
       dir: join(root, "s1"),
       cwd: pi.defaultProjectRoot,
@@ -152,14 +171,14 @@ describe("a session file", () => {
       resources: () => ({contextFiles: [], skills: []}),
       extensions: () => [],
     });
-    const frames: TranscriptFrame[] = [];
+    const frames: ConversationView[] = [];
     const modelReference = {providerId: selectedPiModel.provider, id: selectedPiModel.id, thinkingLevel: "off"};
     const send = async (text: string) => {
       pi.faux.setResponses([fauxAssistantMessage(`Response to ${text}`)]);
-      await file.send({contentParts: [{type: "text", text}], modelReference}, ctx);
-      await waitForTurn(file);
+      await file.send(main(), {contentParts: [{type: "text", text}], modelReference}, ctx);
+      await waitForTurn(file, main());
     };
-    const following = await file.transcript.follow({advance: (call) => void (call.kind === "value" && frames.push(call.value)), end: () => undefined}, ctx);
+    const following = await file.transcript(main()).follow({advance: (call) => void (call.kind === "value" && frames.push(call.value)), end: () => undefined}, ctx);
     try {
       // 40 turns in the one commit a fork's seed writes: 80 entries, past the 50 a default view starts with.
       const entries: EntryRecord[] = [];
@@ -171,28 +190,27 @@ describe("a session file", () => {
           {id: id + 1, conversationId: 1, kind: "pi.assistant", model: [fauxAssistantMessage(`Answer ${turn}`)]} as unknown as EntryRecord
         );
       }
-      await file.importHistory({entries}, ctx);
+      await file.seed({entries}, ctx);
 
       const userCount = (entries: readonly EntryRecord[]) => entries.filter((entry) => entry.kind === USER_ENTRY_KIND).length;
-      // Each page of new turns attaches the view again, from the newest page and the turn before it.
-      await waitUntil(() => expect(userCount(frames.at(-1)?.view.entries ?? [])).toBe(21));
-      expect(frames.at(-1)!.view.entries[0]?.kind).toBe(USER_ENTRY_KIND);
+      expect(userCount(frames.at(-1)!.entries)).toBe(40);
+      await expect(file.seed({entries}, ctx)).rejects.toThrow("non-empty");
+      const newest = await frameOf(file, main());
+      expect(userCount(newest.view.entries)).toBe(21);
+      expect(newest.view.entries[0]?.kind).toBe(USER_ENTRY_KIND);
       await send("Forty-one");
-      await waitUntil(() => expect(userCount(frames.at(-1)!.view.entries)).toBe(22));
-
-      const emitted = frames.length;
-      const page = await file.transcript.loadHistory({side: "entries", edge: frames.at(-1)!.view.entries[0]!.id}, ctx);
+      expect(userCount(frames.at(-1)!.entries)).toBe(41);
+      const page = await file.transcript(main()).loadHistory({side: "entries", edge: newest.view.entries[0]!.id}, ctx);
       const eleventh = page.items.find((entry) => userEntryData(entry)?.turnIndex === 10)!;
-      await file.navigate({kind: "revert", turnId: String(eleventh.id)}, ctx);
-      await waitUntil(() => expect(frames.length).toBeGreaterThan(emitted));
-      const reverted = frames.at(-1)!;
+      await file.navigate(main(), {kind: "revert", turnId: String(eleventh.id)}, ctx);
+      const reverted = await frameOf(file, main());
       expect(reverted.state.redoConversation).toBe(1);
-      expect(frames.slice(emitted).every((frame) => frame.view.conversation.id === reverted.state.conversation)).toBe(true);
+      expect(frames.every((frame) => frame.conversation.id === ROOT_CONVERSATION_ID)).toBe(true);
       expect(userCount(reverted.view.entries)).toBe(10);
       expect(reverted.view.before).toBeUndefined();
       expect(userCount(reverted.undone)).toBe(21);
       expect(reverted.undone[0]!.id).toBeGreaterThan(reverted.view.entries.at(-1)!.id);
-      expect(await file.transcript.currentFrame(ctx)).toBe(frames.at(-1));
+      expect(userCount(frames.at(-1)!.entries)).toBe(41);
     } finally {
       following.detach();
       await file.close(ctx);
@@ -224,8 +242,7 @@ describe("a session file", () => {
       },
       fauxAssistantMessage("It says hi."),
     ]);
-    const record = {id: "s1", updatedAt: new Date(0).toISOString()};
-    const file = await openFile({
+    const {file, main} = await openFile({
       sessionId: "s1",
       dir: join(root, "s1"),
       cwd: project,
@@ -235,14 +252,15 @@ describe("a session file", () => {
       extensions: () => [],
     });
     await file.send(
+      main(),
       {
         contentParts: [{type: "text", text: "What does hello.txt say?"}],
         modelReference: {providerId: "anthropic", id: "m", thinkingLevel: "off"},
       },
       ctx
     );
-    await waitForTurn(file);
-    const snapshot = await documentOf(file, record);
+    await waitForTurn(file, main());
+    const snapshot = await documentOf(file, main());
     const [user] = snapshot.entries.items;
     expect(snapshot.entries.items.map((entry) => entry.kind)).toEqual([USER_ENTRY_KIND, "pi.assistant", "pi.tool-result", "pi.assistant"]);
     expect(userEntryData(user)).toEqual({contentParts: [{type: "text", text: "What does hello.txt say?"}], turnIndex: 0});

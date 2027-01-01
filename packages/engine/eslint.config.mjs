@@ -6,6 +6,7 @@ import tseslint from "typescript-eslint";
 import {sharedConfig} from "../../eslint.shared.mjs";
 
 const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
+const migrationFolder = "[0-9][0-9][0-9]_+([a-z])*([a-z0-9])*(-+([a-z0-9]))";
 
 const features = readdirSync(new URL("src/features", import.meta.url), {withFileTypes: true})
   .filter((entry) => entry.isDirectory())
@@ -74,6 +75,11 @@ export default defineConfig(
     files: ["src/**/*.ts"],
     ignores: ["src/index.ts", "src/{hosts,migrations,features,lib}/**/*.ts"],
     rules: {"no-restricted-syntax": ["error", {selector: "Program", message: "Put this file in hosts/, migrations/, features/ or lib/."}]},
+  },
+  // The number orders migrations; the name after the underscore stays kebab-case.
+  {
+    files: ["src/migrations/*/*.ts", "tests/integration/migrations/*/*.ts"],
+    rules: {"check-file/folder-naming-convention": ["error", {"src/migrations/*/": migrationFolder, "tests/integration/migrations/*/": migrationFolder}]},
   },
   // hosts → migrations → features → lib: each layer imports only the ones after it.
   {

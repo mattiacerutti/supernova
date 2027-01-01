@@ -16,7 +16,7 @@ import {openHostStore} from "@supernova/engine/lib/chord/store";
 import {cleanupTempDirs} from "@tests/support/async";
 
 function record(overrides: Partial<SessionRecord>): SessionRecord {
-  return {id: "session-1", projectPath: "/workspace", pinned: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", ...overrides};
+  return {id: "session-1", conversation: 1, projectPath: "/workspace", pinned: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", ...overrides};
 }
 
 const workspace = resolve("/workspace").split(sep).join("/");
@@ -85,10 +85,11 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
 
     expect(await listProject(sessions, "/workspace", 10)).toEqual({
       items: [
-        {id: "pinned", forked: true, pinned: true, projectPath: workspace, title: "Pinned", updatedAt: "2026-01-01T00:00:00.000Z"},
-        {id: "newest", forked: false, pinned: false, projectPath: workspace, title: "Newest", updatedAt: "2026-01-03T00:00:00.000Z"},
+        {id: "pinned", conversation: 1, forked: true, pinned: true, projectPath: workspace, title: "Pinned", updatedAt: "2026-01-01T00:00:00.000Z"},
+        {id: "newest", conversation: 1, forked: false, pinned: false, projectPath: workspace, title: "Newest", updatedAt: "2026-01-03T00:00:00.000Z"},
         {
           id: "middle",
+          conversation: 1,
           forked: false,
           pinned: false,
           projectPath: workspace,
@@ -96,7 +97,7 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
           updatedAt: "2026-01-02T00:00:00.000Z",
           worktree: {branch: "supernova/x", path: "/wt"},
         },
-        {id: "older", forked: false, pinned: false, projectPath: workspace, title: "Older", updatedAt: "2026-01-01T00:00:00.000Z"},
+        {id: "older", conversation: 1, forked: false, pinned: false, projectPath: workspace, title: "Older", updatedAt: "2026-01-01T00:00:00.000Z"},
       ],
       hasMore: false,
     });
@@ -152,7 +153,7 @@ describe("listing, searching, pinning, and archiving saved sessions", () => {
 
     const first = await search(1);
     expect(first.sessions).toEqual([
-      {id: "b", forked: false, pinned: false, projectPath: resolve("/other").split(sep).join("/"), title: "Login page", updatedAt: "2026-01-02T00:00:00.000Z"},
+      {id: "b", conversation: 1, forked: false, pinned: false, projectPath: resolve("/other").split(sep).join("/"), title: "Login page", updatedAt: "2026-01-02T00:00:00.000Z"},
     ]);
     expect(first.nextCursor).not.toBeNull();
     expect(await search(1, first.nextCursor!)).toMatchObject({sessions: [{id: "a", projectPath: workspace}], nextCursor: null});

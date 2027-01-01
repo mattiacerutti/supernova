@@ -1,6 +1,7 @@
 import {BACKGROUND_CONTEXT as ctx} from "@earendil-works/chord/context";
 import {defineExtension, defineTask, GenerationTask, hook, hookTask} from "@earendil-works/pi-durable";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import {ChatService} from "@supernova/contracts/services/chat/services";
 import {gate} from "@tests/support/async";
 import {createSessionWithHarness} from "@tests/support/session-harness";
 import {createPiTestRuntime, fauxAssistantMessage, selectedModelReference, turnContents, undoneContents, waitUntil} from "@tests/support/test-runtime";
@@ -138,6 +139,8 @@ describe("exclusive session commands", () => {
   it("a single Stop reaches a manual compaction still waiting for its admission commit", async () => {
     const {pi, sessionId, harness, compact} = await openSession();
     await pi.appendConversation(sessionId);
+    // Open the target before blocking Durable: opening the view itself needs the writer.
+    const held = await pi.server.client.get(ChatService, {sessionId, conversationId: 1}, ctx);
     const entered = gate();
     const resume = gate();
     const holding = harness.commit(async () => {
@@ -149,7 +152,7 @@ describe("exclusive session commands", () => {
       const admission = vi.spyOn(harness, "commit");
       const compacting = compact();
       await waitUntil(() => expect(admission).toHaveBeenCalled());
-      const reading = vi.spyOn(harness, "snapshot");
+      const reading = vi.spyOn(harness, "conversation");
       const stopping = pi.sessions.abort({sessionId});
       await waitUntil(() => expect(reading).toHaveBeenCalled());
       resume.release();
@@ -161,6 +164,7 @@ describe("exclusive session commands", () => {
       expect(doc.entries.items.some((entry) => entry.kind === "pi.compaction")).toBe(false);
       expect(pi.lastError(sessionId)).toBeNull();
     } finally {
+      held.release();
       resume.release();
     }
   });

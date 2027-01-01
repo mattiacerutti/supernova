@@ -1,4 +1,5 @@
-import type {ListedSession, CatalogView} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {CatalogView} from "@supernova/contracts/services/catalog/services";
 import {defineFacet} from "@earendil-works/chord";
 import type {RuntimePrincipal} from "@supernova/contracts/lib/protocol";
 import {CatalogService} from "@supernova/contracts/services/catalog/services";
@@ -8,11 +9,11 @@ import {Published, testRuntimeClient} from "@tests/support/test-server";
 
 const ok = null;
 
-function listed(id: string, projectPath: string): ListedSession {
-  return {id, projectPath, title: id, updatedAt: "2026-01-01T00:00:00.000Z", pinned: false, forked: false};
+function listed(id: string, projectPath: string): SessionSummary {
+  return {id, conversation: 1, projectPath, title: id, updatedAt: "2026-01-01T00:00:00.000Z", pinned: false, forked: false};
 }
 
-function fakeList(sessions: Record<string, readonly ListedSession[]>) {
+function fakeList(sessions: Record<string, readonly SessionSummary[]>) {
   const list = new Published<CatalogView>({projects: {}, open: null});
   const calls: string[] = [];
   const window = (projectPath: string, depth: number) => {

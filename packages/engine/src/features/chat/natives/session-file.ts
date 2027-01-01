@@ -4,23 +4,34 @@ import {copyJson} from "@earendil-works/chord/json";
 import type {Api, Model} from "@earendil-works/pi-ai";
 import {CodemodeSandbox} from "@earendil-works/pi-codemode";
 import {createCodemodeExtension} from "@earendil-works/pi-durable/codemode";
-import type {AgentState, EntryId, Harness, Registry, Report} from "@earendil-works/pi-durable";
-import {configure, createRegistry, defineExtension, Harness as HarnessFactory, ROOT_CONVERSATION_ID} from "@earendil-works/pi-durable";
+import type {AgentState, ConversationId, EntryId, LiveState, Observer, Harness, Registry, Report} from "@earendil-works/pi-durable";
+import {
+  AgentDoc,
+  LiveDoc,
+  configure,
+  createRegistry,
+  defineExtension,
+  Harness as HarnessFactory,
+  ROOT_CONVERSATION_ID,
+  ToolTask,
+  type ToolTaskInput,
+} from "@earendil-works/pi-durable";
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ForkHistory, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
-import {SessionBusy} from "@supernova/engine/features/chat/lib/active-work";
+import {getValidatedSession, SessionBusy} from "@supernova/engine/features/chat/lib/active-work";
 import {admitCompaction} from "@supernova/engine/features/chat/lib/compaction/admission";
 import {durableSettings} from "@supernova/engine/features/chat/lib/durable-settings";
 import {navigate, type Navigation} from "@supernova/engine/features/chat/lib/navigation/turns";
 import type {PromptResources} from "@supernova/engine/features/chat/lib/prompt/system-prompt";
 import {createPromptSections} from "@supernova/engine/features/chat/lib/prompt/system-prompt";
-import {getConversation, getConversationView, getEntries, getState} from "@supernova/engine/features/chat/lib/storage/reads";
-import {initializeSession, SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
+import {getConversation, getEntries, getLastTurn, getState} from "@supernova/engine/features/chat/lib/storage/reads";
+import {initializeSession, type SessionState, SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
 import {isTurnStart} from "@supernova/engine/features/chat/lib/transcript/history-pages";
 import {startTurn, type TurnSetup} from "@supernova/engine/features/chat/lib/turns/admission";
 import type {MessagePreparation} from "@supernova/engine/features/chat/lib/user-message/prepare";
 import {Transcript} from "@supernova/engine/features/chat/natives/transcript";
+import {subagents} from "@supernova/engine/features/chat/tools/subagents/extension";
 import {createCodingTools} from "@supernova/engine/features/chat/tools/coding";
 import type {SessionExtension} from "@supernova/engine/features/chat/tools/prompted-tool";
 import type {Settings} from "@supernova/engine/features/settings/contract";
@@ -36,6 +47,7 @@ interface OpenSession extends SessionFileSetup {
   readonly sessionId: string;
   /** The session host's store: one host, so one writer, per session. */
   readonly store: ChordStore;
+  readonly onLive?: (live: LiveState, sentAt?: number) => void;
   readonly onUnanswered?: (message: string) => void;
   readonly onReport: (report: Report) => void;
   readonly onEntriesCommitted?: (at: string) => void;
@@ -44,13 +56,11 @@ interface OpenSession extends SessionFileSetup {
 }
 
 export class SessionFile {
-  public readonly transcript: Transcript;
   private readonly preparation: TurnSetup;
   private readonly sandbox: CodemodeSandbox;
-  private readonly codemode: SessionExtension;
   private readonly onPlaced: OpenSession["onPlaced"];
   // Preparation runs before Durable has the message, so only this process knows a send is in progress.
-  private cancelPreparation?: () => void;
+  private preparing: {readonly target: ConversationId; readonly cancel: () => void} | undefined;
   private readonly harness: Harness;
   private readonly registry: Registry;
   private readonly env: NodeExecutionEnv;
@@ -60,13 +70,12 @@ export class SessionFile {
     const {cwd, models, skills, images, settings} = input;
     // Workers and WASM are only loaded when a script starts. Keep the heap cap stable for replay.
     this.sandbox = new CodemodeSandbox({memoryLimitBytes: 64 * 1024 * 1024});
-    this.codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
-    this.preparation = {cwd, models, skills, images, settings, codemode: this.codemode};
+    const codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
+    this.preparation = {cwd, models, skills, images, settings, codemode: [codemode, subagents(input.sessionId, codemode)]};
     this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
     this.env = env;
-    this.transcript = new Transcript({harness, models: input.models});
   }
 
   public static async open(input: OpenSession, context: Context): Promise<SessionFile> {
@@ -88,20 +97,36 @@ export class SessionFile {
     file.replaceSetup(input);
     await harness.root(context, {agent: {cwd: input.cwd}});
     // An absent address cannot be observed: the state document exists from the start.
-    await harness.commit((tx) => initializeSession(tx, input.sessionId), context);
+    let main = await harness.commit((tx) => initializeSession(tx, input.sessionId), context);
+    const initial = await harness.snapshot(LiveDoc, main, context);
+    const sentAt = initial?.run ? (await getLastTurn(harness, main, initial.run.first, context))?.model?.[0]?.timestamp : undefined;
+    input.onLive?.(initial ?? {}, sentAt);
+
     // Observe before resume: a recovered run has no caller waiting for its settlement.
     harness.observeCommits({
       advance: ({changes}) => {
-        let entries = false;
+        // A commit can also create the new main conversation. Durable doesn't order changes within it.
         for (const change of changes) {
-          if (change.type === "entry") entries = true;
-          if (change.type !== "submission" || change.value.type !== "input" || change.value.status !== "unanswered") continue;
+          if (change.type === "document" && change.kind === "change" && change.record.kind === SessionStateDoc.definition.kind) main = change.value.conversation as ConversationId;
+        }
+        let entries = false;
+        let live: LiveState | undefined;
+        let placedAt: number | undefined;
+        for (const change of changes) {
+          if (change.type === "entry") {
+            entries = true;
+            if (change.value.conversationId === main && isTurnStart(change.value)) placedAt = change.value.model?.[0]?.timestamp;
+          }
+          if (change.type === "document" && change.kind === "change" && change.record.kind === LiveDoc.definition.kind && change.conversationId === main)
+            live = change.value as LiveState;
+          if (change.type !== "submission" || change.value.conversationId !== main || change.value.type !== "input" || change.value.status !== "unanswered") continue;
           const {reason, detail} = change.value;
           // Aborts are intentional and provider failures already appear in the turn.
           if (reason !== "aborted" && reason !== "model_error") {
             queueMicrotask(() => input.onUnanswered?.(typeof detail === "string" ? detail : `The message was not answered (${reason}).`));
           }
         }
+        if (live) queueMicrotask(() => input.onLive?.(live, placedAt));
         if (entries) queueMicrotask(() => input.onEntriesCommitted?.(new Date().toISOString()));
       },
       end: () => undefined,
@@ -114,7 +139,7 @@ export class SessionFile {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections({cwd: setup.cwd, resources: setup.resources})}),
-      this.codemode,
+      ...this.preparation.codemode,
     ];
     this.replaceExtensions(setup.extensions());
   }
@@ -131,22 +156,41 @@ export class SessionFile {
     }
   }
 
-  public async send(input: SendMessagePayload, context: Context): Promise<void> {
+  public observeState(observer: Observer<SessionState>, context: Context) {
+    return this.harness.observeDoc(SessionStateDoc, observer, context);
+  }
+
+  public isSubagent(target: ConversationId, context: Context): Promise<boolean> {
+    return this.harness.commit(async (tx) => {
+      const owner = (await tx.conversation(target))?.owner;
+      if (!owner) return false;
+      const task = await tx.task(owner.taskId);
+      if (task?.kind !== ToolTask.definition.name || task.conversationId !== owner.conversationId) return false;
+      const input = task.input as ToolTaskInput;
+      return input.kind === "nested" && input.call.name === "agent" && input.parent === task.owner;
+    }, context);
+  }
+
+  public transcript(target: ConversationId): Transcript {
+    return new Transcript(target, {harness: this.harness, models: this.preparation.models});
+  }
+
+  public async send(target: ConversationId, input: SendMessagePayload, context: Context): Promise<void> {
     this.rejectDuringPreparation();
     const preparation = withCancel(context);
-    this.cancelPreparation = preparation.cancel;
+    this.preparing = {target, cancel: preparation.cancel};
     try {
-      const model = await startTurn(this.harness, this.preparation, input, preparation.context);
+      const model = await startTurn(this.harness, target, this.preparation, input, preparation.context);
       this.onPlaced(model, input.contentParts);
     } finally {
-      this.cancelPreparation = undefined;
+      this.preparing = undefined;
       preparation.cancel();
     }
   }
 
-  public async compact(model: ModelReference, context: Context): Promise<void> {
+  public async compact(target: ConversationId, model: ModelReference, context: Context): Promise<void> {
     this.rejectDuringPreparation();
-    const taskId = await this.harness.commit((tx) => admitCompaction(tx, this.preparation.models, model), context);
+    const taskId = await this.harness.commit((tx) => admitCompaction(tx, target, this.preparation.models, model), context);
     const {outcome} = (await this.harness.waitForTask(taskId, context)).state;
     if (outcome.status === "aborted") return;
     if (outcome.status !== "completed") throw new Error(outcome.error?.message ?? `Compaction ${outcome.status}.`);
@@ -154,34 +198,37 @@ export class SessionFile {
     if (submissionId !== undefined) await (await this.harness.submission(submissionId, context))?.wait(context);
   }
 
-  public async stop(context: Context): Promise<void> {
-    this.cancelPreparation?.();
-    await (await getConversation(this.harness, (await getState(this.harness, context)).conversation, context)).abort(context);
+  public async abort(target: ConversationId, context: Context): Promise<void> {
+    if (this.preparing?.target === target) this.preparing.cancel();
+    await (await getConversation(this.harness, target, context)).abort(context);
   }
 
-  public async navigate(input: Navigation, context: Context): Promise<void> {
+  public async navigate(target: ConversationId, input: Navigation, context: Context): Promise<void> {
     this.rejectDuringPreparation();
-    await navigate(this.harness, this.preparation.cwd, input, context);
+    await navigate(this.harness, target, this.preparation.cwd, input, context);
   }
 
-  public async historyUntil(turnId: string, context: Context): Promise<ForkHistory> {
+  public async history(turnId: string, context: Context): Promise<ForkHistory> {
     const state = await getState(this.harness, context);
     const shown = await getEntries(this.harness, state.conversation, {}, context);
     const turn = shown.findIndex((entry) => isTurnStart(entry) && String(entry.id) === turnId);
     if (turn < 0) throw new Error("This message cannot be forked.");
     const next = shown.findIndex((entry, index) => index > turn && isTurnStart(entry));
 
-    const agent = (await getConversationView(this.harness, state.conversation, context)).docs["pi.agent"] as AgentState | undefined;
+    const agent = await this.harness.snapshot(AgentDoc, state.conversation, context);
     const entries = shown.filter((entry, index) => (next < 0 || index < next) && entry.kind !== "pi.system");
     const model = agent?.model ? {provider: agent.model.provider, modelId: agent.model.modelId, thinkingLevel: agent.thinkingLevel ?? "off"} : undefined;
     // Documents reject `undefined`.
     return copyJson({entries, ...(model ? {model} : {})}, {omitUndefinedProperties: true}) as unknown as ForkHistory;
   }
 
-  public async importHistory(seed: ForkHistory, context: Context): Promise<void> {
+  public async seed(seed: ForkHistory, context: Context): Promise<void> {
+    this.rejectDuringPreparation();
     const root = await getConversation(this.harness, ROOT_CONVERSATION_ID, context);
     const ids = new Map<number, number>();
     await root.commit(async (tx) => {
+      const state = await getValidatedSession(tx, root.id);
+      if (state.redoConversation !== undefined || (await tx.latestEntryId(root.id)) !== undefined) throw new Error("Cannot seed a non-empty session.");
       // Undo reads the agent as of the copied entry, so a later configuration would be lost.
       if (seed.model) {
         const {provider, modelId, thinkingLevel} = seed.model;
@@ -199,18 +246,18 @@ export class SessionFile {
         ids.set(entry.id, copied.id);
         if (isTurnStart(copied)) lastCopiedTurnId = copied.id;
       }
-      if (lastCopiedTurnId !== undefined) (await tx.doc(SessionStateDoc)).lastCopiedTurnId = lastCopiedTurnId;
+      if (lastCopiedTurnId !== undefined) state.lastCopiedTurnId = lastCopiedTurnId;
     }, context);
   }
 
   public async close(context: Context): Promise<void> {
-    this.cancelPreparation?.();
+    this.preparing?.cancel();
     await this.harness.close(context);
     await this.sandbox.close();
     await this.env.cleanup(context);
   }
 
   private rejectDuringPreparation(): void {
-    if (this.cancelPreparation) throw new SessionBusy();
+    if (this.preparing) throw new SessionBusy();
   }
 }

@@ -1,10 +1,11 @@
-import {useState} from "react";
+import {useContext, useState} from "react";
 import type {CSSProperties, ReactNode} from "react";
 import Icon from "@/components/ui/icon";
 import type {IconName} from "@/components/ui/icon";
 import ToolTitle from "@/features/sessions/components/timeline/items/work/tool-title";
-import {useWorkExpansion} from "@/features/sessions/hooks/use-work-expansion";
-import {toolIcon} from "@/features/sessions/lib/timeline/work/tool-details";
+import OpenSubagentButton from "@/features/workspace/components/open-subagent-button";
+import {TimelineSessionContext, useWorkExpansion} from "@/features/sessions/hooks/use-work-expansion";
+import {toolIcon, type ToolView} from "@/features/sessions/lib/timeline/work/tool-details";
 import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 import {cn} from "@/lib/cn";
 
@@ -93,6 +94,7 @@ interface WorkRowProps {
   readonly continues: boolean;
   readonly id: string;
   readonly tool: SessionToolCall;
+  readonly view: ToolView;
   readonly children?: ReactNode;
   readonly annotation?: ReactNode;
   readonly hasPredecessor: boolean;
@@ -100,15 +102,18 @@ interface WorkRowProps {
 }
 
 export default function WorkRow(props: WorkRowProps) {
-  const {continuationDelay, continues, id, tool, hasPredecessor, revealDelay, children, annotation} = props;
+  const {continuationDelay, continues, id, tool, view, hasPredecessor, revealDelay, children, annotation} = props;
   const error = tool.status === "error";
   const expandable = Boolean(children);
-  const {expanded, toggle} = useWorkExpansion(id);
+  const sessionId = useContext(TimelineSessionContext);
+  // Forks copy tool results, not the source session's conversations.
+  const target = view.kind === "subagent" && view.sessionId === sessionId ? view : undefined;
+  const {expanded, toggle} = useWorkExpansion(id, view.kind === "script" && tool.status === "pending" && Boolean(tool.calls?.length));
   // Details are expensive: mounted on first request, then kept so collapsing can animate.
   const [detailsRequested, setDetailsRequested] = useState(false);
   const open = expandable && expanded;
 
-  const icon = toolIcon(tool);
+  const icon = toolIcon(view);
 
   const handleToggle = (): void => {
     toggle();
@@ -119,7 +124,7 @@ export default function WorkRow(props: WorkRowProps) {
 
   const header = (
     <div className={cn("flex min-w-0 items-baseline gap-3 text-sm leading-8", error ? "text-danger-ink" : "text-ink-muted")} style={{height: ROW_HEIGHT}}>
-      <ToolTitle tool={tool} />
+      <ToolTitle tool={tool} view={view} />
       {annotation}
       {expandable && (
         <Icon
@@ -140,15 +145,21 @@ export default function WorkRow(props: WorkRowProps) {
       <Rail continuationDelay={continuationDelay} continues={continues} error={error} hasPredecessor={hasPredecessor} icon={icon} revealDelay={revealDelay} />
       <div className={cn("min-w-0 flex-1 motion-reduce:animate-none", revealDelay !== undefined && "animate-work-reveal")} style={phase(revealDelay, BRANCH)}>
         {/* Keep the title mounted when arguments or results make the row expandable. */}
-        <button
-          aria-expanded={expandable ? open : undefined}
-          className={cn("block w-full text-left", expandable && "group/row cursor-pointer")}
-          disabled={!expandable}
-          onClick={handleToggle}
-          type="button"
-        >
-          {header}
-        </button>
+        {target ? (
+          <OpenSubagentButton sessionId={target.sessionId} conversationId={target.conversationId} label={target.label}>
+            {header}
+          </OpenSubagentButton>
+        ) : (
+          <button
+            aria-expanded={expandable ? open : undefined}
+            className={cn("block w-full text-left", expandable && "group/row cursor-pointer")}
+            disabled={!expandable}
+            onClick={handleToggle}
+            type="button"
+          >
+            {header}
+          </button>
+        )}
         {expandable && (
           <div
             className="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-150 ease-out motion-reduce:transition-none data-[expanded=true]:grid-rows-[1fr] data-[expanded=true]:opacity-100"

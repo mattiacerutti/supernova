@@ -17,8 +17,8 @@ import type {
   StorageWrite,
   TaskRecord,
 } from "@earendil-works/pi-durable";
-import type {OldDocument, OldSession} from "@supernova/engine/migrations/user-data/old-session";
-import {conversationEntries, documentValueAt} from "@supernova/engine/migrations/user-data/old-session";
+import type {OldDocument, OldSession} from "@supernova/engine/migrations/002_user-data/old-session";
+import {conversationEntries, documentValueAt} from "@supernova/engine/migrations/002_user-data/old-session";
 
 export type SeqMap = ReadonlyMap<number, number>;
 

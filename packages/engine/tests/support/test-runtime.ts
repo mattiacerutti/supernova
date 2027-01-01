@@ -24,7 +24,8 @@ import type {StatusChange} from "@supernova/engine/features/catalog/natives/sess
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
 import type {CompactSessionPayload, LoadHistoryPayload, RevertToMessagePayload, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ChatOwner} from "@supernova/contracts/services/chat/services";
-import type {ListedSession, SessionStatuses} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {SessionStatuses} from "@supernova/contracts/services/catalog/services";
 import {ChatService} from "@supernova/contracts/services/chat/services";
 import {CatalogService} from "@supernova/contracts/services/catalog/services";
 import type {
@@ -37,7 +38,7 @@ import type {
   SearchSessionsPayload,
 } from "@supernova/contracts/services/catalog/procedures";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {AssistantMessage} from "@supernova/contracts/services/chat/schemas";
 import {waitUntil} from "@tests/support/async";
 import {startTestServerHost} from "@tests/support/server-host";
@@ -55,27 +56,27 @@ async function follow<T>(source: Watchable<T>, listener: (value: T) => void): Pr
 }
 
 export interface Observation {
-  readonly versions: ChatDocument[];
+  readonly versions: ChatView[];
   readonly board: SessionStatuses[];
   readonly stop: () => void;
 }
 
-export function turnContents(session: Pick<ChatDocument, "entries">) {
+export function turnContents(session: Pick<ChatView, "entries">) {
   return session.entries.items.flatMap((entry) => {
     const user = userEntryData(entry);
     return user ? [user.contentParts] : [];
   });
 }
 
-export function undoneContents(session: Pick<ChatDocument, "undone">) {
+export function undoneContents(session: Pick<ChatView, "undone">) {
   return turnContents({entries: session.undone});
 }
 
-export function turnIds(session: Pick<ChatDocument, "entries">): string[] {
+export function turnIds(session: Pick<ChatView, "entries">): string[] {
   return session.entries.items.flatMap((entry) => (userEntryData(entry) ? [String(entry.id)] : []));
 }
 
-export function assistantTexts(session: Pick<ChatDocument, "entries">): string[] {
+export function assistantTexts(session: Pick<ChatView, "entries">): string[] {
   return session.entries.items.flatMap((entry) => {
     const message = entry.model?.[0];
     if (entry.kind !== "pi.assistant" || message?.role !== "assistant") return [];
@@ -205,7 +206,7 @@ export async function createPiTestRuntime(input?: {
   const store = {
     find: async (sessionId: string): Promise<SessionRecord | undefined> => catalog.find(sessionId),
     exists: async (sessionId: string): Promise<boolean> => catalog.find(sessionId) !== undefined,
-    record: (sessionId: string) => catalog.record({sessionId}),
+    record: async (sessionId: string) => catalog.summary(sessionId),
     delete: (sessionId: string) => catalog.delete({sessionId}),
     changeStatus: async (sessionId: string, change: StatusChange) => statusNative.change(sessionId, change),
   };
@@ -225,8 +226,9 @@ export async function createPiTestRuntime(input?: {
 
   // An unknown session's route waits instead of failing, so this checks the catalog first.
   const withChat = async <T>(sessionId: string, call: (chat: ChatOwner) => Promise<T>): Promise<T> => {
-    if (!(await store.exists(sessionId))) throw new Error("Session not found.");
-    const chat = await owner.get(ChatService, {sessionId}, ctx);
+    const record = catalog.find(sessionId);
+    if (!record) throw new Error("Session not found.");
+    const chat = await owner.get(ChatService, {sessionId, conversationId: record.conversation}, ctx);
     try {
       return await call(expectGranted(chat, "owner"));
     } finally {
@@ -260,7 +262,7 @@ export async function createPiTestRuntime(input?: {
   };
 
   const chat = {
-    sendMessage: ({sessionId, ...input}: SendMessagePayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.sendMessage(input, ctx)),
+    sendMessage: ({sessionId, ...input}: SendMessagePayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.send(input, ctx)),
     compact: ({sessionId, ...input}: CompactSessionPayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.compact(input, ctx)),
     // A navigation's document follows its reply, once the conversation it moved to is attached.
     undo: ({sessionId}: SessionIdPayload) =>
@@ -276,10 +278,10 @@ export async function createPiTestRuntime(input?: {
     revertToMessage: ({sessionId, ...input}: RevertToMessagePayload & {readonly sessionId: string}) =>
       navigated(
         sessionId,
-        withChat(sessionId, (chat) => chat.revertToMessage(input, ctx))
+        withChat(sessionId, (chat) => chat.revert(input, ctx))
       ),
-    loadHistory: ({sessionId, ...input}: LoadHistoryPayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.loadHistory(input, ctx)),
-    current: (sessionId: string): Promise<ChatDocument> => withChat(sessionId, async (chat) => chat.document.value),
+    loadHistory: ({sessionId, ...input}: LoadHistoryPayload & {readonly sessionId: string}) => withChat(sessionId, (chat) => chat.history(input, ctx)),
+    current: (sessionId: string): Promise<ChatView> => withChat(sessionId, async (chat) => chat.view.value),
     // Pi extensions.
     reloadExtensions: async () => {
       await sessionHosts.reload();
@@ -310,7 +312,7 @@ export async function createPiTestRuntime(input?: {
     },
   };
 
-  const list = async (projectPath: string, depth = 100): Promise<ListedSession[]> => {
+  const list = async (projectPath: string, depth = 100): Promise<SessionSummary[]> => {
     const view = await owner.get(CatalogService, {clientId: `list:${crypto.randomUUID()}`}, ctx);
     try {
       await view.showProject({projectPath, depth}, ctx);
@@ -327,11 +329,12 @@ export async function createPiTestRuntime(input?: {
   const search = async (payload: SearchSessionsPayload) => (await sessionsOwner.search(payload, ctx)).sessions;
 
   const observe = async (sessionId: string): Promise<Observation> => {
-    if (!(await store.exists(sessionId))) throw new Error("Session not found.");
-    const versions: ChatDocument[] = [];
+    const record = catalog.find(sessionId);
+    if (!record) throw new Error("Session not found.");
+    const versions: ChatView[] = [];
     const board: SessionStatuses[] = [];
-    const chat = expectGranted(await owner.get(ChatService, {sessionId}, ctx), "owner");
-    const stopTranscript = await follow(chat.document, (value) => void versions.push(value));
+    const chat = expectGranted(await owner.get(ChatService, {sessionId, conversationId: record.conversation}, ctx), "owner");
+    const stopTranscript = await follow(chat.view, (value) => void versions.push(value));
     const stopBoard = await follow(sessionsOwner.statuses, (value) => void board.push(value));
     return {
       versions,
@@ -399,8 +402,9 @@ export async function createPiTestRuntime(input?: {
   };
 
   const createSession = async (projectPath = defaultProjectRoot) => {
-    const session = await sessionsFeature.create({id: crypto.randomUUID(), projectPath});
-    return {info: {id: session.id, cwd: projectPath}};
+    const id = crypto.randomUUID();
+    await sessionsFeature.create({id, projectPath});
+    return {info: {id, cwd: projectPath}};
   };
 
   const appendConversation = async (sessionId: string, options?: {readonly assistantText?: string; readonly requestText?: string}) => {

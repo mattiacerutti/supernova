@@ -5,6 +5,7 @@ import Button from "@/components/ui/button";
 import Icon from "@/components/ui/icon";
 import IconButton from "@/components/ui/icon-button";
 import Menu, {MenuItem} from "@/components/ui/menu";
+import SubagentTab from "@/features/sessions/components/conversation/subagent-tab";
 import FileIcon from "@/features/workspace/components/file-tree/file-icon";
 import ChangesTab from "@/features/workspace/components/tabs/changes-tab";
 import FilesTab from "@/features/workspace/components/tabs/files-tab";
@@ -13,15 +14,17 @@ import CloseTerminalDialog from "@/features/workspace/components/terminal/close-
 import TerminalTab from "@/features/workspace/components/terminal/terminal-tab";
 import {useCloseTerminal} from "@/features/workspace/api/terminal/terminal-session";
 import {EMPTY_LAYOUT, MIN_WORKSPACE_PANEL_WIDTH, tabKind, terminalLabel, useWorkspacePanelStore, WORKSPACE_TAB_KINDS} from "@/features/workspace/stores/workspace-panel-store";
-import type {WorkspacePanelTab, WorkspacePanelTabKind, WorkspaceTerminalTab} from "@/features/workspace/types/workspace-panel";
+import type {AddableTabKind, WorkspacePanelTab, WorkspaceTerminalTab} from "@/features/workspace/types/workspace-panel";
 import {useDragResize} from "@/hooks/use-drag-resize";
 import {cn} from "@/lib/cn";
 import {clampedPanelWidth, maxPanelWidth, observePanelWidth, panelTransition} from "@/components/layouts/panel-layout";
 
-const WORKSPACE_TAB_KIND_NAMES = Object.keys(WORKSPACE_TAB_KINDS) as readonly WorkspacePanelTabKind[];
+const WORKSPACE_TAB_KIND_NAMES = (Object.keys(WORKSPACE_TAB_KINDS) as WorkspacePanelTab["kind"][]).filter((kind): kind is AddableTabKind => "create" in WORKSPACE_TAB_KINDS[kind]);
 
 function renderTab(tab: WorkspacePanelTab, projectPath: string, sessionId: string): ReactNode {
   switch (tab.kind) {
+    case "subagent":
+      return <SubagentTab key={sessionId} sessionId={sessionId} conversationId={tab.conversationId} label={tab.label} />;
     case "changes":
       return <ChangesTab projectPath={projectPath} sessionId={sessionId} tab={tab} />;
     case "files":
@@ -42,6 +45,7 @@ interface PanelTabProps {
 function PanelTab(props: PanelTabProps) {
   const {active, onActivate, onClose, onPin, tab} = props;
   const {icon, label, preview} = tabKind(tab).present(tab);
+  const name = tab.kind === "subagent" ? `Subagent ${label}` : label;
 
   return (
     <div
@@ -51,7 +55,7 @@ function PanelTab(props: PanelTabProps) {
         active && "bg-overlay-pressed text-ink-strong"
       )}
     >
-      <Button aria-label={`Close ${label}`} className="group/close relative grid h-full shrink-0 place-items-center pl-2" onClick={onClose}>
+      <Button aria-label={`Close ${name}`} className="group/close relative grid h-full shrink-0 place-items-center pl-2" onClick={onClose}>
         {typeof icon === "string" ? (
           <Icon className="col-start-1 row-start-1 transition-opacity duration-160 ease-out group-focus-visible/close:opacity-0 group-hover/tab:opacity-0" name={icon} size="xs" />
         ) : (
@@ -64,6 +68,7 @@ function PanelTab(props: PanelTabProps) {
         />
       </Button>
       <Button
+        aria-label={name}
         aria-selected={active}
         className="flex h-full min-w-0 max-w-40 flex-1 items-center pl-1.5 pr-2"
         onClick={onActivate}
@@ -88,7 +93,7 @@ interface WorkspacePanelContentProps {
 
 function WorkspacePanelContent(props: WorkspacePanelContentProps) {
   const {projectPath, sessionId} = props;
-  const {activeTabId, tabs} = useWorkspacePanelStore((state) => state.layouts[sessionId] ?? EMPTY_LAYOUT);
+  const {activeTabId, tabs, open} = useWorkspacePanelStore((state) => state.layouts[sessionId] ?? EMPTY_LAYOUT);
   const closeTab = useWorkspacePanelStore((state) => state.closeTab);
   const closeTerminal = useCloseTerminal();
   const openTab = useWorkspacePanelStore((state) => state.openTab);
@@ -176,7 +181,7 @@ function WorkspacePanelContent(props: WorkspacePanelContentProps) {
       )}
       {/* Hidden tabs stay mounted so their local state survives switching. */}
       {tabs.map((tab) => (
-        <Activity key={tab.id} mode={tab.id === activeTabId ? "visible" : "hidden"}>
+        <Activity key={tab.id} mode={tab.id === activeTabId && (open || tab.kind !== "subagent") ? "visible" : "hidden"}>
           {renderTab(tab, projectPath, sessionId)}
         </Activity>
       ))}

@@ -1,4 +1,4 @@
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {
   AssistantMessage,
@@ -180,8 +180,9 @@ export function buildTurns(input: BuildTurnsInput): SessionTurn[] {
   return result;
 }
 
-export function buildSessionTurns(session: Pick<ChatDocument, "entries" | "live" | "runStart">): {readonly turns: SessionTurn[]; readonly liveTurn: SessionTurn | undefined} {
-  const {live, runStart} = session;
+export function buildSessionTurns(session: Pick<ChatView, "entries" | "live">): {readonly turns: SessionTurn[]; readonly liveTurn: SessionTurn | undefined} {
+  const {live} = session;
+  const runStart = live.run?.first;
   const entries = session.entries.items;
   let history = historyCache.get(entries);
   if (!history || history.runStart !== runStart) {

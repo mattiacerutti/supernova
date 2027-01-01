@@ -1,7 +1,8 @@
 import type {SessionSetupStep} from "@supernova/contracts/services/catalog/procedures";
 import {sessionActivityOf} from "@supernova/contracts/services/catalog/procedures";
-import type {ListedSession, CatalogView, SessionStatusEntry} from "@supernova/contracts/services/catalog/services";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {CatalogView, SessionStatusEntry} from "@supernova/contracts/services/catalog/services";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import {buildSessionTurns} from "@/features/sessions/lib/timeline/turns/build-turns";
 import type {PendingMessage, SessionOptimism} from "@/features/sessions/stores/session-optimism-store";
 import type {SessionTurn} from "@/features/sessions/types/session-turn";
@@ -15,8 +16,8 @@ export interface SessionStatus {
 }
 
 export interface SessionView extends SessionStatus {
-  readonly session: ChatDocument | undefined;
-  readonly record: ListedSession | undefined;
+  readonly session: ChatView | undefined;
+  readonly record: SessionSummary | undefined;
   readonly title: string | undefined;
   readonly pinned: boolean;
   readonly turns: readonly SessionTurn[];
@@ -44,7 +45,7 @@ function navigated(turns: readonly SessionTurn[], undoneTurns: readonly SessionT
   return {turns: all.slice(0, shown), undoneTurns: all.slice(shown)};
 }
 
-export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: SessionOptimism = {}, session?: Pick<ChatDocument, "live">): SessionStatus {
+export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: SessionOptimism = {}, session?: Pick<ChatView, "live">): SessionStatus {
   // The document's `live` wins: status can lag it by a frame.
   const activity = session ? sessionActivityOf(session.live) : (entry?.activity ?? "idle");
   return {
@@ -56,7 +57,7 @@ export function sessionStatus(entry: SessionStatusEntry | undefined, optimism: S
 }
 
 // The tab's view has the open session's record and every one its project lists show.
-export function recordIn(view: CatalogView | undefined, sessionId: string): ListedSession | undefined {
+export function recordIn(view: CatalogView | undefined, sessionId: string): SessionSummary | undefined {
   if (view?.open?.id === sessionId) return view.open;
   for (const project of Object.values(view?.projects ?? {})) {
     const record = project.items.find((item) => item.id === sessionId);
@@ -66,10 +67,10 @@ export function recordIn(view: CatalogView | undefined, sessionId: string): List
 }
 
 export function listedSessions(input: {
-  readonly items: readonly ListedSession[];
+  readonly items: readonly SessionSummary[];
   readonly projectPath: string;
   readonly optimism: Readonly<Record<string, SessionOptimism>>;
-}): ListedSession[] {
+}): SessionSummary[] {
   const {items, optimism, projectPath} = input;
   const listed = new Set(items.map((session) => session.id));
   const added = Object.values(optimism).flatMap(({created, message}) => (created && message && !listed.has(created.id) && created.projectPath === projectPath ? [created] : []));
@@ -83,8 +84,8 @@ export function listedSessions(input: {
 }
 
 export function sessionView(input: {
-  readonly session: ChatDocument | undefined;
-  readonly record: ListedSession | undefined;
+  readonly session: ChatView | undefined;
+  readonly record: SessionSummary | undefined;
   readonly entry: SessionStatusEntry | undefined;
   readonly optimism?: SessionOptimism;
 }): SessionView {

@@ -2,7 +2,7 @@ import {mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
-import {OLD_FOLDER} from "@supernova/engine/migrations/user-data/migrate";
+import {OLD_FOLDER} from "@supernova/engine/migrations/002_user-data/migrate";
 
 /** Version 2, the old catalog's last. */
 const OLD_CATALOG_SCHEMA = `
@@ -25,7 +25,7 @@ export function oldFolder(root: string): string {
   return join(root, OLD_FOLDER);
 }
 
-export function writeOldCatalog(root: string, records: readonly SessionRecord[]): void {
+export function writeOldCatalog(root: string, records: readonly Omit<SessionRecord, "conversation">[]): void {
   const dir = join(oldFolder(root), "sessions");
   mkdirSync(dir, {recursive: true});
   const db = new DatabaseSync(join(dir, "catalog.sqlite"));

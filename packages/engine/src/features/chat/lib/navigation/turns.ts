@@ -1,7 +1,7 @@
 import type {Context} from "@earendil-works/chord/context";
 import type {ConversationId, EntryId, Harness} from "@earendil-works/pi-durable";
 import {AgentDoc, configure} from "@earendil-works/pi-durable";
-import {idleSession} from "@supernova/engine/features/chat/lib/active-work";
+import {getValidatedSession} from "@supernova/engine/features/chat/lib/active-work";
 import {readEntries} from "@supernova/engine/features/chat/lib/storage/reads";
 import {isTurnStart} from "@supernova/engine/features/chat/lib/transcript/history-pages";
 
@@ -29,9 +29,9 @@ async function destination(harness: Harness, full: ConversationId, shown: number
   return backward ? {point: null, first: selected} : {point: point!};
 }
 
-export async function navigate(harness: Harness, cwd: string, input: Navigation, context: Context): Promise<void> {
+export async function navigate(harness: Harness, target: ConversationId, cwd: string, input: Navigation, context: Context): Promise<void> {
   const {conversation, full, shown, end} = await harness.commit(async (tx) => {
-    const {conversation, redoConversation} = await idleSession(tx);
+    const {conversation, redoConversation} = await getValidatedSession(tx, target);
     const shown = await tx.latestEntryId(conversation);
     const end = redoConversation === undefined ? shown : await tx.latestEntryId(redoConversation);
     return {conversation, full: redoConversation ?? conversation, shown, end};
@@ -40,10 +40,9 @@ export async function navigate(harness: Harness, cwd: string, input: Navigation,
   // Before the first turn there's no entry to fork at. Keep the agent that turn began with.
   const agent = first === undefined ? undefined : await harness.snapshotAsOf(AgentDoc, full, first, context);
   await harness.commit(async (tx) => {
-    const state = await idleSession(tx);
+    const state = await getValidatedSession(tx, target);
     // History was read outside the commit so a long rewind doesn't hold the writer.
     if (
-      state.conversation !== conversation ||
       (state.redoConversation ?? state.conversation) !== full ||
       (full !== conversation && (await tx.latestEntryId(full)) !== end) ||
       (await tx.latestEntryId(conversation)) !== shown

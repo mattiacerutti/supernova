@@ -22,10 +22,7 @@ import SessionActionsMenu from "@/features/sessions/components/session-actions-m
 import SessionTitleText from "@/features/sessions/components/session-title-text";
 import SessionTimeline from "@/features/sessions/components/timeline/session-timeline";
 import {ComposerContext, useComposer} from "@/features/sessions/hooks/composer/use-composer";
-import {useFollowSession} from "@/features/sessions/api/sessions-sync";
-import {ChatService} from "@supernova/contracts/services/chat/services";
-import type {OwnerOf} from "@/runtime/references";
-import {useObject} from "@/runtime/hooks/use-object";
+import {useOpenSession} from "@/features/sessions/api/sessions-sync";
 import {useRuntime} from "@/runtime/hooks/use-runtime";
 import {readSessionView, useSession} from "@/features/sessions/hooks/use-session";
 import type {SessionView} from "@/features/sessions/lib/session-view";
@@ -82,13 +79,12 @@ function LoadingTitle(props: LoadingTitleProps) {
   );
 }
 
-interface FollowSessionProps {
+interface OpenSessionProps {
   readonly sessionId: string;
-  readonly chat: OwnerOf<typeof ChatService>;
 }
 
-function FollowSession(props: FollowSessionProps) {
-  useFollowSession(props.sessionId, props.chat);
+function OpenSession(props: OpenSessionProps) {
+  useOpenSession(props.sessionId);
   return null;
 }
 
@@ -109,7 +105,9 @@ export default function SessionPage(props: SessionPageProps) {
   const setNewSessionId = useComposerDraftsStore((state) => state.setNewSessionId);
 
   const creatingWorkspace = useSessionOptimismStore((state) => state.optimism[sessionId]?.creatingWorkspace);
-  const view = useSession(sessionId);
+  // The server starts no host for a session it has not created.
+  const opening = target.kind === "session" && !creatingWorkspace;
+  const view = useSession(sessionId, opening);
   const {record, session} = view;
   // The document is replaced on every streamed frame; passing only these parts spares everything but the timeline.
   const hasSession = session !== undefined;
@@ -132,11 +130,11 @@ export default function SessionPage(props: SessionPageProps) {
     sessionId,
   });
   const {replaceContentParts} = composer.draft;
-  // The server starts no host for a session it has not created.
-  const chat = useObject(ChatService, target.kind === "session" && !creatingWorkspace ? {sessionId} : undefined);
-  const commands = useSessionCommands({chat, modelReference: composer.models.modelReference, sessionId});
-  const earlierHistory = useLoadHistory(chat, sessionId, "entries");
-  const laterUndone = useLoadHistory(chat, sessionId, "undone");
+  const conversationId = opening ? record?.conversation : undefined;
+  // Keep the displayed turns and their command target together while the next chat opens.
+  const commands = useSessionCommands({conversationId: view.conversationId ?? conversationId, modelReference: composer.models.modelReference, sessionId});
+  const earlierHistory = useLoadHistory(sessionId, view, "entries");
+  const laterUndone = useLoadHistory(sessionId, view, "undone");
   const [undoneDrawerHeight, setUndoneDrawerHeight] = useState(0);
   const [forkTurnId, setForkTurnId] = useState<string | null>(null);
 
@@ -221,9 +219,12 @@ export default function SessionPage(props: SessionPageProps) {
     setUndoneDrawerHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
   };
 
-  if (target.kind === "session" && !hasSession && view.loadError) {
+  const bindings = opening && <OpenSession key={sessionId} sessionId={sessionId} />;
+
+  if (target.kind === "session" && (!hasSession || view.conversationId !== conversationId) && view.loadError) {
     return (
       <div className="grid flex-1 place-items-center px-6 py-10">
+        {bindings}
         <p className="text-sm text-danger-ink">Unable to load this session.</p>
       </div>
     );
@@ -318,7 +319,7 @@ export default function SessionPage(props: SessionPageProps) {
         />
       </SessionLayout>
 
-      {chat && <FollowSession chat={chat} key={sessionId} sessionId={sessionId} />}
+      {bindings}
       {hasSession && <ForkSessionDialog onClose={() => setForkTurnId(null)} sessionId={sessionId} turnId={forkTurnId} />}
     </ComposerContext>
   );

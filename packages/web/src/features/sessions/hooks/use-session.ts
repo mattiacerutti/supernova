@@ -1,5 +1,5 @@
-import {useMemo, useSyncExternalStore} from "react";
-import {historyOf} from "@/features/sessions/api/chat-history";
+import {useMemo} from "react";
+import {historyOf, useChat} from "@/features/sessions/api/chat-history";
 import type {SessionStatus, SessionView} from "@/features/sessions/lib/session-view";
 import {recordIn, sessionStatus, sessionView} from "@/features/sessions/lib/session-view";
 import {useSessionOptimismStore} from "@/features/sessions/stores/session-optimism-store";
@@ -21,15 +21,16 @@ export function useSessionRecord(sessionId: string | undefined) {
   return record ?? created;
 }
 
-export function useSession(sessionId: string): SessionView & {readonly loadError: string | undefined} {
+export function useSession(sessionId: string, opening: boolean) {
   const runtime = useRuntime();
   const history = historyOf(runtime, sessionId);
-  const {document, loadError} = useSyncExternalStore(history.subscribe, history.read);
   const record = useSessionRecord(sessionId);
+  const {conversationId, document, loadError, chat} = useChat(sessionId, opening ? record?.conversation : undefined, history);
   const entry = useWatched(runtime.catalog.statuses, (statuses) => statuses?.sessions[sessionId]);
   const optimism = useSessionOptimismStore((state) => state.optimism[sessionId]);
   // eslint-disable-next-line supernova/manual-memo -- building turns walks every entry, and the page re-renders on every keystroke in the composer.
-  return useMemo(() => ({...sessionView({entry, optimism, record, session: document}), loadError}), [document, entry, loadError, optimism, record]);
+  const view = useMemo(() => sessionView({entry, optimism, record, session: document}), [document, entry, optimism, record]);
+  return {...view, conversationId, loadError, chat, history};
 }
 
 export function readSessionView(runtime: RuntimeClient, sessionId: string): SessionView {

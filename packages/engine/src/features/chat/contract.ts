@@ -1,17 +1,19 @@
 import type {ChordStore} from "@earendil-works/chord";
-import {local} from "@earendil-works/chord";
+import {int, local} from "@earendil-works/chord";
 import type {ImageProcessor} from "@earendil-works/pi-durable/tools";
 import {json} from "@supernova/contracts/lib/protocol";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {SessionExtension} from "@supernova/engine/features/chat/tools/prompted-tool";
-import type {Chat} from "@supernova/engine/features/chat/natives/chat";
+import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
+import type {Session} from "@supernova/engine/features/chat/natives/session";
 import {nativeRegistry} from "@supernova/engine/lib/chord/natives";
 
 export type {PromptedTool, SessionExtension} from "@supernova/engine/features/chat/tools/prompted-tool";
 
-// The session host's one chat: it owns the session's running work, whoever holds `ChatService`.
-export const ChatState = local("supernova.state.chat", {version: 1, params: {}, members: {document: json<ChatDocument>()}});
-export const ChatNative = nativeRegistry<Chat>("supernova.native.chat");
+// The runtime lives with the host. A followed chat ends with its last reader.
+export const SessionRuntime = local("supernova.session-runtime", {version: 1, params: {}, members: {sessionState: json<SessionState>()}});
+export const SessionNative = nativeRegistry<Session>("supernova.native.session");
+export const FollowedChat = local("supernova.followed-chat", {version: 1, params: {conversationId: int({min: 1})}, members: {view: json<ChatView>()}});
 
 export interface ChatRuntime {
   readonly extensions: readonly SessionExtension[];

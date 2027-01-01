@@ -1,9 +1,10 @@
-import type {ListedSession} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
 import type {SessionRecord} from "@supernova/engine/features/catalog/contract";
 
-export function toListedSession(record: SessionRecord): ListedSession {
+export function toSessionSummary(record: SessionRecord): SessionSummary {
   return {
     id: record.id,
+    conversation: record.conversation,
     forked: record.forkedFrom !== undefined,
     title: record.title ?? "Untitled session",
     updatedAt: record.updatedAt,

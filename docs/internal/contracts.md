@@ -27,7 +27,7 @@ A distinct identity, subscription, lifetime or access boundary can justify a sep
 
 ## Checking access
 
-The person initiating an action and the principal executing it can differ. A browser can request Stop while a session is opening, before any chat exists. The server decides whether to cancel setup or forward Stop to a running chat. Giving the browser direct access to the latter operation would bypass that decision.
+The person initiating an action and the principal executing it can differ. A browser can request Stop while a session is opening, before any chat exists. The server decides whether to cancel setup or forward Stop to a running chat. The main UI calls the catalog for that reason. A direct chat abort only stops the addressed conversation.
 
 Expose a plain member only if every admitted holder may use it. Use ticks for privileges specific to a principal. Browsers act as `owner`, server workflows as `server`, and session hosts reporting to the server as `worker`.
 

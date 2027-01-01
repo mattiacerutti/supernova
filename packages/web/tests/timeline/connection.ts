@@ -1,8 +1,9 @@
 import type {CreateSessionPayload, SessionActivity} from "@supernova/contracts/services/catalog/procedures";
-import type {ChatDocument} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {LiveState, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
 import type {LoginState} from "@supernova/contracts/services/providers/schemas";
-import type {ListedSession, SessionStatuses, CatalogView} from "@supernova/contracts/services/catalog/services";
+import type {SessionSummary} from "@supernova/contracts/services/catalog/schemas";
+import type {SessionStatuses, CatalogView} from "@supernova/contracts/services/catalog/services";
 import type {TerminalList} from "@supernova/contracts/services/workspace/services";
 import type {Facet} from "@earendil-works/chord";
 import {defineFacet, PluginError} from "@earendil-works/chord";
@@ -38,8 +39,8 @@ const value = async <T>(result: T): Promise<T> => result;
 class TimelineServer {
   private readonly timeline = createTimelineSessions();
   private readonly records = new Map([...this.timeline.values()].map(({record}) => [record.id, record]));
-  private readonly sessions = new Map([...this.timeline.values()].map(({session}) => [session.id, session]));
-  private readonly documents = new Map<string, Published<ChatDocument>>();
+  private readonly sessions = new Map([...this.timeline.values()].map(({session, record}) => [record.id, session]));
+  private readonly documents = new Map<string, Published<ChatView>>();
   private readonly statuses = new Published<SessionStatuses>({sessions: {}});
   private readonly view = new Published<CatalogView>({projects: {}, open: null});
   private readonly login = new Published<LoginState | null>(null);
@@ -64,7 +65,7 @@ class TimelineServer {
       scriptReads: (paths) => this.scriptReads(paths),
       getState: () => {
         const session = this.session(TIMELINE_SESSION_ID);
-        const count = (entries: ChatDocument["entries"]) => entries.items.filter(isTurnEntry).length;
+        const count = (entries: ChatView["entries"]) => entries.items.filter(isTurnEntry).length;
         return {
           heldHistoryPages: this.heldPages.length,
           lineCount: this.lineCount,
@@ -142,18 +143,15 @@ class TimelineServer {
           (_params, _principal, _admitted, self) => {
             if (!this.sessions.has(sessionId)) throw new Error("Session not found.");
             return {
-              document: () => this.document(sessionId).member(self),
+              view: () => this.document(sessionId).member(self),
               abort: unserved,
               compact: async () => ok,
               // Only the paged session has history beyond its first page; paging itself is the server's and covered by its tests.
-              loadHistory: async ({edge, side}) => this.historyPage(sessionId, side, edge),
+              history: async ({edge, side}) => this.historyPage(sessionId, side, edge),
               redo: async () => (this.redo(sessionId), ok),
-              revertToMessage: async ({turnId}) => (this.revertToMessage(sessionId, turnId), ok),
-              sendMessage: async ({contentParts}) => (this.startStream(sessionId, contentParts), ok),
+              revert: async ({turnId}) => (this.revertToMessage(sessionId, turnId), ok),
+              send: async ({contentParts}) => (this.startStream(sessionId, contentParts), ok),
               undo: async () => (this.undo(sessionId), ok),
-              historyUntil: unserved,
-              importHistory: unserved,
-              reloadExtensions: unserved,
             };
           },
           ownerTick
@@ -162,7 +160,7 @@ class TimelineServer {
     return {server, session};
   }
 
-  private document(sessionId: string): Published<ChatDocument> {
+  private document(sessionId: string): Published<ChatView> {
     let document = this.documents.get(sessionId);
     if (!document) {
       const session = this.session(sessionId);
@@ -173,7 +171,7 @@ class TimelineServer {
   }
 
   /** `edge === null` is the newest page. */
-  private olderTurns(entries: ChatDocument["entries"]["items"], edge: number | null): ChatDocument["entries"] {
+  private olderTurns(entries: ChatView["entries"]["items"], edge: number | null): ChatView["entries"] {
     const end = edge === null ? entries.length : entries.findIndex((entry) => entry.id === edge);
     const starts = this.turnStarts(entries.slice(0, end));
     const firstTurn = Math.max(0, starts.length - PAGED_SESSION_PAGE_TURNS);
@@ -181,19 +179,19 @@ class TimelineServer {
     return page(entries.slice(start, end), start > 0 ? entries[start - 1]!.id : null, firstTurn);
   }
 
-  private async historyPage(sessionId: string, side: "entries" | "undone", edge: number): Promise<ChatDocument["entries"]> {
+  private async historyPage(sessionId: string, side: "entries" | "undone", edge: number): Promise<ChatView["entries"]> {
     if (side !== "entries" || sessionId !== PAGED_SESSION_ID) return page([]);
     await new Promise<void>((resolve) => this.heldPages.push(resolve));
     return this.olderTurns(this.session(sessionId).entries.items, edge);
   }
 
-  private record(sessionId: string): ListedSession {
+  private record(sessionId: string): SessionSummary {
     const record = this.records.get(sessionId);
     if (!record) throw new Error(`Unknown timeline test session: ${sessionId}`);
     return record;
   }
 
-  private writeRecord(record: ListedSession): void {
+  private writeRecord(record: SessionSummary): void {
     this.records.set(record.id, record);
     this.refreshView();
   }
@@ -205,17 +203,16 @@ class TimelineServer {
     });
   }
 
-  private session(sessionId: string): ChatDocument {
+  private session(sessionId: string): ChatView {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error(`Unknown timeline test session: ${sessionId}`);
     return session;
   }
 
-  private createSession({id, message, projectPath}: CreateSessionPayload): ChatDocument {
+  private createSession({id, message, projectPath}: CreateSessionPayload): ChatView {
     const updatedAt = new Date().toISOString();
-    this.writeRecord({id, title: "Untitled session", forked: false, pinned: false, projectPath, updatedAt});
-    const session: ChatDocument = {
-      id,
+    this.writeRecord({id, conversation: 1, title: "Untitled session", forked: false, pinned: false, projectPath, updatedAt});
+    const session: ChatView = {
       entries: page([]),
       undone: page([]),
       agent: {},
@@ -223,25 +220,25 @@ class TimelineServer {
       usage: {models: {}, tools: {}},
       context: {usedTokens: 0, contextWindow: 0},
     };
-    this.sessions.set(session.id, session);
-    if (message) this.startStream(session.id, message.contentParts);
-    return this.session(session.id);
+    this.sessions.set(id, session);
+    if (message) this.startStream(id, message.contentParts);
+    return this.session(id);
   }
 
-  private commit(session: ChatDocument, activity: SessionActivity): void {
-    const previous = this.sessions.get(session.id);
-    const record = this.records.get(session.id);
-    if (record && previous?.entries.items.at(-1)?.id !== session.entries.items.at(-1)?.id) this.records.set(session.id, {...record, updatedAt: new Date().toISOString()});
-    this.sessions.set(session.id, session);
-    this.document(session.id).set(session);
+  private commit(sessionId: string, session: ChatView, activity: SessionActivity): void {
+    const previous = this.sessions.get(sessionId);
+    const record = this.records.get(sessionId);
+    if (record && previous?.entries.items.at(-1)?.id !== session.entries.items.at(-1)?.id) this.records.set(sessionId, {...record, updatedAt: new Date().toISOString()});
+    this.sessions.set(sessionId, session);
+    this.document(sessionId).set(session);
     this.statuses.change((draft) => {
-      if (activity === "idle") delete draft.sessions[session.id];
-      else draft.sessions[session.id] = {activity, notices: [], setupStep: null};
+      if (activity === "idle") delete draft.sessions[sessionId];
+      else draft.sessions[sessionId] = {activity, notices: [], setupStep: null};
     });
     this.refreshView();
   }
 
-  private matching(include: (record: ListedSession) => boolean): ListedSession[] {
+  private matching(include: (record: SessionSummary) => boolean): SessionSummary[] {
     return [...this.records.values()].filter(include).toSorted((left, right) => Number(right.pinned) - Number(left.pinned) || right.updatedAt.localeCompare(left.updatedAt));
   }
 
@@ -249,7 +246,7 @@ class TimelineServer {
     return {depth, loading: false, items: this.matching((session) => session.projectPath === projectPath), hasMore: false};
   }
 
-  private turnStarts(entries: ChatDocument["entries"]["items"]): number[] {
+  private turnStarts(entries: ChatView["entries"]["items"]): number[] {
     return entries.flatMap((entry, index) => (isTurnEntry(entry) ? [index] : []));
   }
 
@@ -258,7 +255,11 @@ class TimelineServer {
     const all = [...session.entries.items, ...session.undone.items];
     const starts = this.turnStarts(all);
     const cut = starts[count] ?? all.length;
+    const record = this.record(sessionId);
+    this.records.set(sessionId, {...record, conversation: record.conversation + 1});
+    this.documents.delete(sessionId);
     this.commit(
+      sessionId,
       {
         ...session,
         entries: page(all.slice(0, cut)),
@@ -273,11 +274,11 @@ class TimelineServer {
     const session = this.session(TIMELINE_SESSION_ID);
     const waiting = transcript([userEntry("Waiting to be sent")], {firstId: this.nextEntryId(session) + 1000});
     const next = {...session, undone: page(shown ? waiting : [])};
-    this.sessions.set(session.id, next);
-    this.document(session.id).set(next);
+    this.sessions.set(TIMELINE_SESSION_ID, next);
+    this.document(TIMELINE_SESSION_ID).set(next);
   }
 
-  private visibleTurnCount(session: ChatDocument): number {
+  private visibleTurnCount(session: ChatView): number {
     return this.turnStarts(session.entries.items).length;
   }
 
@@ -300,6 +301,8 @@ class TimelineServer {
     this.showTurns(sessionId, index < visible ? index : index + 1);
   }
 
+  private runStart = 0;
+
   private startStream(sessionId: string, contentParts: readonly UserMessageContentPart[]): void {
     if (this.status === "streaming") return;
 
@@ -310,19 +313,20 @@ class TimelineServer {
     this.status = "streaming";
     const session = this.session(sessionId);
     const userId = this.nextEntryId(session);
+    this.runStart = userId;
     this.commit(
+      sessionId,
       {
         ...session,
         entries: page([...session.entries.items, ...transcript([userEntry({parts: contentParts})], {firstId: userId})]),
         undone: page([]),
-        runStart: userId,
         live: this.streamLive(),
       },
       "running"
     );
   }
 
-  private nextEntryId(session: ChatDocument): number {
+  private nextEntryId(session: ChatView): number {
     return Math.max(0, ...[...session.entries.items, ...session.undone.items].map((entry) => entry.id)) + 1;
   }
 
@@ -334,7 +338,7 @@ class TimelineServer {
 
   private scriptReads(paths: string[]): void {
     const session = this.session(this.activeSessionId);
-    const live = runningLive();
+    const live = runningLive({first: this.runStart});
     const taskId = live.run!.taskId;
     const callId = "script";
     const entries = session.live.tools
@@ -353,11 +357,11 @@ class TimelineServer {
       arguments: {path},
       status: "running",
     }));
-    this.commit({...session, entries, live}, "running");
+    this.commit(this.activeSessionId, {...session, entries, live}, "running");
   }
 
   private streamLive(): LiveState {
-    return runningLive({partial: timelineStreamContent({lineCount: this.lineCount, reasoningBreaks: this.reasoningBreaks})});
+    return runningLive({first: this.runStart, partial: timelineStreamContent({lineCount: this.lineCount, reasoningBreaks: this.reasoningBreaks})});
   }
 
   private emitLines(additionalLineCount: number): void {
@@ -370,7 +374,7 @@ class TimelineServer {
       if (this.status !== "streaming") return;
 
       this.lineCount = Math.min(this.lineCount + STREAM_LINES_PER_FRAME, this.streamTargetLineCount);
-      this.commit({...this.session(this.activeSessionId), live: this.streamLive()}, "running");
+      this.commit(this.activeSessionId, {...this.session(this.activeSessionId), live: this.streamLive()}, "running");
 
       if (this.lineCount < this.streamTargetLineCount) {
         this.streamFrame = window.requestAnimationFrame(tick);
@@ -401,8 +405,7 @@ class TimelineServer {
       entries: page([...previous.entries.items, ...transcript([answer], {firstId: this.nextEntryId(previous)})]),
       live: {},
     };
-    delete next.runStart;
-    this.commit(next, "idle");
+    this.commit(this.activeSessionId, next, "idle");
   }
 }
 

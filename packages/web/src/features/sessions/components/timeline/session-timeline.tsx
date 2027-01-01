@@ -10,7 +10,7 @@ import ScrollToEndButton from "@/features/sessions/components/timeline/viewport/
 import SessionTimelineVirtualRow from "@/features/sessions/components/timeline/rows/session-timeline-virtual-row";
 import StreamingStatus from "@/features/sessions/components/timeline/viewport/streaming-status";
 import TimelineEmptyState from "@/features/sessions/components/timeline/viewport/timeline-empty-state";
-import {WorkExpansionContext, useWorkExpansionState} from "@/features/sessions/hooks/use-work-expansion";
+import {TimelineSessionContext, WorkExpansionContext, useWorkExpansionState} from "@/features/sessions/hooks/use-work-expansion";
 import {buildTimelineRowKeys, buildTimelineRows, gapBelow, hasLiveTimelineOutput, rowSpacing, withForkDivider} from "@/features/sessions/lib/timeline/rows/timeline-rows";
 import type {TimelineSpacing} from "@/features/sessions/lib/timeline/rows/timeline-rows";
 import type {SessionTimelineItem} from "@/features/sessions/types/session-timeline-item";
@@ -79,6 +79,7 @@ interface SessionTimelineProps {
   readonly onForkFromTurn?: (turnId: string) => void;
   readonly onRevertToMessage?: (turnId: string) => void;
   readonly sessionId: string;
+  readonly subagentId?: number;
   readonly setupStep?: SessionSetupStep | null;
   readonly streamError: string | null;
 }
@@ -98,6 +99,7 @@ export default function SessionTimeline(props: SessionTimelineProps) {
     setupStep,
     streamError,
   } = props;
+  const viewportKey = props.subagentId ? `${sessionId}:${props.subagentId}` : sessionId;
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
@@ -162,7 +164,7 @@ export default function SessionTimeline(props: SessionTimelineProps) {
     estimateSize: () => 86,
     getItemKey,
     getScrollElement: () => viewportRef.current,
-    initialMeasurementsCache: timelineCache.get(sessionId),
+    initialMeasurementsCache: timelineCache.get(viewportKey),
     observeElementOffset: (instance, onOffsetChange) => {
       scrollOffsetChangedRef.current = onOffsetChange;
       return observeElementOffset(instance, onOffsetChange);
@@ -372,11 +374,11 @@ export default function SessionTimeline(props: SessionTimelineProps) {
       window.clearTimeout(autoscrollTimerRef.current);
       if (virtualizer.options.count === 0) return;
 
-      timelineCache.delete(sessionId);
-      timelineCache.set(sessionId, virtualizer.takeSnapshot());
+      timelineCache.delete(viewportKey);
+      timelineCache.set(viewportKey, virtualizer.takeSnapshot());
       while (timelineCache.size > TIMELINE_CACHE_LIMIT) timelineCache.delete(timelineCache.keys().next().value!);
     },
-    [sessionId, virtualizer]
+    [viewportKey, virtualizer]
   );
 
   /** An upward gesture holds the place before its scroll lands, so following cannot pull it back meanwhile. */
@@ -423,7 +425,7 @@ export default function SessionTimeline(props: SessionTimelineProps) {
       {hasTimelineContent ? (
         <>
           <div
-            aria-label="Session timeline"
+            aria-label={props.subagentId ? "Subagent timeline" : "Session timeline"}
             className="scroll-fade-y size-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain contain-content [scrollbar-gutter:stable] data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent"
             data-slot="timeline-viewport"
             onKeyDown={handleKeyDown}
@@ -461,31 +463,33 @@ export default function SessionTimeline(props: SessionTimelineProps) {
                 {hasEarlierHistory && (
                   <EarlierHistoryStatus failed={earlierHistory.failed} height={TIMELINE_EARLIER_HISTORY_HEIGHT_PX} onRetry={earlierHistory.retry} top={TIMELINE_TOP_PADDING_PX} />
                 )}
-                <WorkExpansionContext value={workExpansion}>
-                  {virtualItems.map((virtualItem) => {
-                    const item = timelineRows[virtualItem.index];
-                    if (!item) return null;
-                    const next = timelineRows[virtualItem.index + 1];
+                <TimelineSessionContext value={sessionId}>
+                  <WorkExpansionContext value={workExpansion}>
+                    {virtualItems.map((virtualItem) => {
+                      const item = timelineRows[virtualItem.index];
+                      if (!item) return null;
+                      const next = timelineRows[virtualItem.index + 1];
 
-                    return (
-                      <div
-                        className="group/turn absolute inset-s-0 w-full"
-                        data-index={virtualItem.index}
-                        data-hover-group={item.type === "user" ? `user:${item.turnId}` : item.turnId}
-                        key={virtualItem.key}
-                        ref={virtualizer.measureElement}
-                      >
-                        <SessionTimelineVirtualRow
-                          activeTurnId={activeTurnId}
-                          gap={gapBelow(rowSpacing(item), next ? rowSpacing(next) : statusSpacing)}
-                          item={item}
-                          onForkFromTurn={onForkFromTurn}
-                          onRevertToMessage={onRevertToMessage}
-                        />
-                      </div>
-                    );
-                  })}
-                </WorkExpansionContext>
+                      return (
+                        <div
+                          className="group/turn absolute inset-s-0 w-full"
+                          data-index={virtualItem.index}
+                          data-hover-group={item.type === "user" ? `user:${item.turnId}` : item.turnId}
+                          key={virtualItem.key}
+                          ref={virtualizer.measureElement}
+                        >
+                          <SessionTimelineVirtualRow
+                            activeTurnId={activeTurnId}
+                            gap={gapBelow(rowSpacing(item), next ? rowSpacing(next) : statusSpacing)}
+                            item={item}
+                            onForkFromTurn={onForkFromTurn}
+                            onRevertToMessage={onRevertToMessage}
+                          />
+                        </div>
+                      );
+                    })}
+                  </WorkExpansionContext>
+                </TimelineSessionContext>
               </div>
               {isStreaming && <StreamingStatus compacting={compacting} ref={footerRef} setupStep={setupStep} />}
             </div>

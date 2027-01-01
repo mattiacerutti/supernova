@@ -12,7 +12,6 @@ export interface SessionToolCall {
 }
 
 export interface ScriptCall extends SessionToolCall {
-  readonly durationMs: number | undefined;
   readonly preview?: string;
 }
 

@@ -3,6 +3,7 @@ import type {SessionToolCall} from "@/features/sessions/types/session-turn";
 
 /** Arguments are untyped JSON from the model, so each field is checked; unknown tools are `custom`. */
 export type ToolView =
+  | {readonly kind: "subagent"; readonly label: string; readonly sessionId: string; readonly conversationId: number}
   | {readonly kind: "script"; readonly code: string | undefined}
   | {readonly kind: "command"; readonly command: string | undefined; readonly output: string | undefined; readonly truncated: boolean}
   | {readonly kind: "file-read"; readonly path: string | undefined; readonly offset: number | undefined; readonly limit: number | undefined; readonly truncated: boolean}
@@ -46,6 +47,13 @@ export function toolView(tool: SessionToolCall): ToolView {
   const details = tool.result?.details;
   const done = tool.status === "completed" && tool.result !== undefined;
   switch (tool.name) {
+    case "agent": {
+      const label = stringField(tool.subject, "label");
+      const sessionId = stringField(tool.subject, "sessionId");
+      const conversationId = numberField(tool.subject, "conversationId");
+      if (label && sessionId && conversationId && Number.isSafeInteger(conversationId) && conversationId > 0) return {kind: "subagent", label, sessionId, conversationId};
+      return {kind: "custom", name: "subagent", output: toolOutputText(tool), details};
+    }
     case "codemode":
       return {kind: "script", code: stringField(args, "code")};
     case "bash":
@@ -87,8 +95,7 @@ export function readLineRange(input: {readonly limit?: number; readonly offset?:
   return input.offset === undefined ? undefined : `L${start}+`;
 }
 
-export function hasToolDetails(tool: SessionToolCall): boolean {
-  const view = toolView(tool);
+export function hasToolDetails(tool: SessionToolCall, view = toolView(tool)): boolean {
   switch (view.kind) {
     case "command":
       return view.command !== undefined;
@@ -106,11 +113,12 @@ export function hasToolDetails(tool: SessionToolCall): boolean {
   }
 }
 
-export function toolIcon(tool: SessionToolCall): IconName {
-  const view = toolView(tool);
+export function toolIcon(view: ToolView): IconName {
   switch (view.kind) {
     case "script":
       return "code";
+    case "subagent":
+      return "subagent";
     case "command":
       return "tool-command";
     case "file-read":
