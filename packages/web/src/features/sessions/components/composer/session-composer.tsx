@@ -1,4 +1,5 @@
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
+import {useKeyHold} from "@tanstack/react-hotkeys";
 import {Node} from "@tiptap/core";
 import Document from "@tiptap/extension-document";
 import HardBreak from "@tiptap/extension-hard-break";
@@ -8,6 +9,8 @@ import Text from "@tiptap/extension-text";
 import {ReactNodeViewRenderer, useEditor} from "@tiptap/react";
 import type {ChangeEvent, ClipboardEvent, ReactNode} from "react";
 import {useRef, useState} from "react";
+import SubmitButton from "@/features/sessions/components/composer/toolbar/submit-button";
+import Button from "@/components/ui/button";
 import Icon from "@/components/ui/icon";
 import IconButton from "@/components/ui/icon-button";
 import ComposerAttachmentPreview from "@/features/sessions/components/composer/editor/composer-attachment-preview";
@@ -27,6 +30,7 @@ import {createSuggestionExtension} from "@/features/sessions/lib/composer/editor
 import type {SessionStatusKind} from "@/features/sessions/lib/session-view";
 import type {ComposerSuggestionMatch} from "@/features/sessions/types/composer-suggestion";
 import {cn} from "@/lib/cn";
+import {useSettingsStore} from "@/stores/settings-store";
 
 const DEFAULT_PLACEHOLDER = "Ask anything, @ to add files, or / for commands";
 
@@ -51,7 +55,8 @@ function clipboardFiles(event: ComposerClipboardEvent): File[] {
 const ComposerHardBreak = HardBreak.extend({
   addKeyboardShortcuts() {
     return {
-      "Mod-Enter": () => this.editor.chain().setHardBreak().scrollIntoView().run(),
+      "Ctrl-Enter": () => this.editor.chain().setHardBreak().scrollIntoView().run(),
+      "Meta-Enter": () => this.editor.chain().setHardBreak().scrollIntoView().run(),
       "Shift-Enter": () => this.editor.chain().setHardBreak().scrollIntoView().run(),
     };
   },
@@ -136,46 +141,14 @@ function ComposerAttachButton() {
   );
 }
 
-interface ComposerSubmitButtonProps {
-  readonly canInterrupt: boolean;
-  readonly canSubmit: boolean;
-  readonly onClick: () => void;
-  readonly streamStatus: SessionStatusKind;
-}
-
-function submitLabel(streamStatus: SessionStatusKind, canInterrupt: boolean): string {
-  if (streamStatus === "stopping") return "Stopping";
-  if (streamStatus === "compacting") return "Stop compaction";
-  return canInterrupt ? "Stop streaming" : "Send message";
-}
-
-function ComposerSubmitButton(props: ComposerSubmitButtonProps) {
-  const {canInterrupt, canSubmit, onClick, streamStatus} = props;
-  const showStop = canInterrupt || streamStatus === "stopping";
-  const disabled = showStop ? !canInterrupt : !canSubmit;
-  const label = submitLabel(streamStatus, canInterrupt);
-
-  return (
-    <IconButton
-      label={label}
-      className="grid size-9 place-items-center rounded-full bg-ink text-ink-inverse transition hover:bg-ink-strong disabled:cursor-default disabled:bg-overlay-pressed disabled:text-ink-muted"
-      disabled={disabled}
-      onClick={onClick}
-      size="none"
-      variant="bare"
-    >
-      <Icon name={showStop ? "stop" : "send"} size="md" />
-    </IconButton>
-  );
-}
-
 interface SessionComposerProps {
   readonly autoFocus?: boolean;
   readonly bottomBar?: ReactNode;
   readonly children?: ReactNode;
   readonly onInterrupt?: () => void;
-  /** False when the session was busy and the draft must stay. */
-  readonly onSubmit: (contentParts: readonly UserMessageContentPart[]) => boolean;
+  readonly canSendWhileBusy?: boolean;
+  readonly submitting?: boolean;
+  readonly onSubmit: (contentParts: readonly UserMessageContentPart[], queue: boolean) => boolean;
   readonly placeholder?: string;
   readonly slashCommandActions?: ClientSlashCommandActions;
   readonly streamStatus?: SessionStatusKind;
@@ -184,17 +157,25 @@ interface SessionComposerProps {
 
 export default function SessionComposer(props: SessionComposerProps) {
   const {autoFocus = false, bottomBar, children, onInterrupt, onSubmit, placeholder = DEFAULT_PLACEHOLDER, slashCommandActions, streamStatus = "idle", topExtension} = props;
-  const {attachments, disabled, draft} = useComposerContext();
+  const {attachments, disabled, draft: ordinary, activeDraft: draft, editing} = useComposerContext();
 
   const [draftText, setDraftText] = useState(() => textFromComposerContentParts(draft.contentParts));
   const [suggestionMatch, setSuggestionMatch] = useState<ComposerSuggestionMatch | null>(null);
 
-  const canSubmit = (draftText.trim().length > 0 || attachments.attachments.length > 0) && !disabled && !attachments.isProcessing && streamStatus === "idle";
-  const canInterrupt = streamStatus === "streaming" || streamStatus === "compacting";
+  const defaultAction = useSettingsStore((state) => state.busySendAction);
+  const altHeld = useKeyHold("Alt");
+  const hasContent = draftText.trim().length > 0 || attachments.attachments.length > 0;
+  const canSubmit = hasContent && !disabled && !attachments.isProcessing && !props.submitting && (streamStatus === "idle" || !!props.canSendWhileBusy || !!editing);
+
+  const busyAction = (altKey: boolean) => {
+    if (!props.canSendWhileBusy || !hasContent) return;
+    if (!altKey) return defaultAction;
+    return defaultAction === "steer" ? "queue" : "steer";
+  };
 
   const editor = useEditor(
     {
-      autofocus: autoFocus ? "end" : false,
+      autofocus: autoFocus && !editing ? "end" : false,
       editable: !disabled,
       content: contentPartsToEditorContent(draft.contentParts),
       editorProps: {
@@ -213,32 +194,37 @@ export default function SessionComposer(props: SessionComposerProps) {
       extensions: [Document, Paragraph, Text, ComposerHardBreak, History, ComposerReferenceNode, createSuggestionExtension(setSuggestionMatch)],
       onCreate: ({editor: currentEditor}) => {
         setDraftText(currentEditor.getText());
-        if (draft.contentParts.length > 0) draft.setEditableContentParts(editorToContentParts(currentEditor));
+        if (editing) currentEditor.commands.focus("end");
+        else if (draft.contentParts.length > 0) draft.setEditableContentParts(editorToContentParts(currentEditor));
       },
       onUpdate: ({editor: currentEditor}) => {
         setDraftText(currentEditor.getText());
         draft.setEditableContentParts(editorToContentParts(currentEditor));
       },
     },
-    [disabled, draft.setEditableContentParts]
+    [disabled]
   );
 
-  const submit = (): void => {
-    if (!canSubmit) return;
+  const submit = (altKey: boolean): void => {
+    if (!canSubmit || ((props.canSendWhileBusy || editing) && /^\/(undo|redo|compact)(?:\s|$)/i.test(draftText.trim()))) return;
 
     const trimmedContentParts = trimComposerContentParts(editor ? editorToContentParts(editor) : []);
     const textContentParts = trimmedContentParts.length > 0 ? trimmedContentParts : draftText.trim() ? [{text: draftText.trim(), type: "text" as const}] : [];
+
     // A session can become busy between rendering the button and clicking it.
-    if (!onSubmit([...textContentParts, ...attachments.attachments])) return;
+    const parts = [...textContentParts, ...attachments.attachments];
+
+    if (editing) {
+      editing.save(parts);
+      return;
+    }
+
+    if (!onSubmit(parts, busyAction(altKey) === "queue")) return;
+
     editor?.commands.clearContent();
     setDraftText("");
     attachments.clear();
-    draft.clear();
-  };
-
-  const handleSubmitButtonClick = (): void => {
-    if (canInterrupt) onInterrupt?.();
-    else submit();
+    ordinary.clear();
   };
 
   const handlePaste = (event: ComposerClipboardEvent): void => {
@@ -273,13 +259,25 @@ export default function SessionComposer(props: SessionComposerProps) {
               value={draftText}
             />
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <ComposerAttachButton />
-            <div className="flex min-w-0 items-center gap-2">
-              {children}
-              <ComposerSubmitButton canInterrupt={canInterrupt} canSubmit={canSubmit} onClick={handleSubmitButtonClick} streamStatus={streamStatus} />
+
+          {editing ? (
+            <div className="flex h-9 items-center justify-end gap-2">
+              <Button className="w-auto" size="sm" disabled={editing.saving} onClick={editing.cancel} variant="ghost">
+                Cancel
+              </Button>
+              <Button className="w-auto" size="sm" variant="filled" disabled={!canSubmit} onClick={() => submit(false)}>
+                Save
+              </Button>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <ComposerAttachButton />
+              <div className="flex min-w-0 items-center gap-2">
+                {children}
+                <SubmitButton canSubmit={canSubmit} onSubmit={submit} onStop={onInterrupt} busyAction={busyAction(altHeld)} status={streamStatus} />
+              </div>
+            </div>
+          )}
         </div>
         <div className="flex h-8 items-center px-1">{bottomBar}</div>
       </div>

@@ -123,17 +123,23 @@ describe("exclusive session commands", () => {
       abort: (_task, runtime, context) => runtime.commit(() => ({status: "terminal", outcome: {status: "aborted"}}), context),
     });
     registry.install(defineExtension({name: "test", tasks: [work], hooks: [hook(GenerationTask, {afterRun: () => ({tasks: [hookTask(work, null)]})})]}));
-    pi.faux.setResponses([fauxAssistantMessage("Already answered")]);
+    pi.faux.setResponses([fauxAssistantMessage("Already answered"), fauxAssistantMessage("Correction answered")]);
+
     await send();
     await started.wait;
     try {
       await Promise.all([send(), compact(), pi.chat.undo({sessionId})].map((attempt) => expect(attempt).rejects.toThrow("Session already has active work.")));
+
+      // A steer can arrive after the inbox hook but before the last afterRun task settles.
+      const first = (await pi.chat.current(sessionId)).live.run!.first!;
+      await pi.chat.sendMessage({sessionId, whenBusy: "steer", first, contentParts: [{type: "text", text: "Late correction"}]});
     } finally {
       resume.release();
     }
+
     await pi.settled(sessionId);
     await pi.chat.undo({sessionId});
-    expect(undoneContents(await pi.chat.current(sessionId))).toHaveLength(1);
+    expect(undoneContents(await pi.chat.current(sessionId))).toEqual([[{type: "text", text: "Late correction"}]]);
   });
 
   it("a single Stop reaches a manual compaction still waiting for its admission commit", async () => {

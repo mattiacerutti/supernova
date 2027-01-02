@@ -82,7 +82,7 @@ function ComposerSuggestionItemRow(props: ComposerSuggestionItemRowProps) {
 interface ComposerSuggestionMenuProps {
   readonly children: ReactNode;
   readonly onSelect: (item: ComposerSuggestionItem) => void;
-  readonly onSubmit: () => void;
+  readonly onSubmit: (altKey: boolean) => void;
   readonly open: boolean;
   readonly items: readonly ComposerSuggestionItem[] | undefined;
   readonly error?: Error | null;
@@ -115,6 +115,8 @@ export default function ComposerSuggestionMenu(props: ComposerSuggestionMenuProp
   };
 
   const handleKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+
     if (open && items.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       event.stopPropagation();
@@ -135,11 +137,11 @@ export default function ComposerSuggestionMenu(props: ComposerSuggestionMenuProp
       return;
     }
 
-    if (event.key !== "Enter" || event.shiftKey) return;
+    if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey) return;
 
     event.preventDefault();
     event.stopPropagation();
-    onSubmit();
+    onSubmit(event.altKey);
   };
 
   return (

@@ -1,5 +1,5 @@
 import type {ChatView} from "@supernova/contracts/services/chat/schemas";
-import {userEntryData} from "@supernova/contracts/services/chat/schemas";
+import {STEER_ENTRY_KIND, userEntryData} from "@supernova/contracts/services/chat/schemas";
 import type {
   AssistantMessage,
   EntryRecord,
@@ -59,12 +59,22 @@ function withImages(contentParts: readonly UserMessageContentPart[], message: Mo
   });
 }
 
+function prompt(entry: ChatEntry, message: ModelUserMessage, parts: readonly UserMessageContentPart[]): SessionUserMessage {
+  // Fork seeds copy messages but not the source conversation's task IDs.
+  const placement = entry.byTaskId === undefined ? `time:${message.timestamp}` : `task:${entry.byTaskId}`;
+  return {id: String(entry.id), contentParts: withImages(parts, message), timestamp: isoTimestamp(message.timestamp), placement};
+}
+
 class TurnDraft {
   private readonly events: SessionTurnEvent[] = [];
   private readonly toolIndexes = new Map<string, number>();
   private failed = false;
 
   public constructor(private readonly userMessage: SessionUserMessage) {}
+
+  public addSteer(message: SessionUserMessage) {
+    this.push({type: "steer", message, timestamp: message.timestamp});
+  }
 
   public addAssistant(message: AssistantMessage, incompleteLastCall = false): void {
     const timestamp = isoTimestamp(message.timestamp);
@@ -163,8 +173,11 @@ export function buildTurns(input: BuildTurnsInput): SessionTurn[] {
     const user = userEntryData(entry);
     if (user && message?.role === "user") {
       if (current) result.push(current.toTurn(false));
-      current = new TurnDraft({id: String(entry.id), contentParts: withImages(user.contentParts, message), timestamp: isoTimestamp(message.timestamp)});
+      current = new TurnDraft(prompt(entry, message, user.contentParts));
       for (const compaction of pendingCompactions.splice(0)) current.addCompaction(isoTimestamp(compaction.model?.[0]?.timestamp), compactionSummary(compaction));
+    } else if (entry.kind === STEER_ENTRY_KIND && message?.role === "user") {
+      const {contentParts} = entry.data as unknown as Pick<SessionUserMessage, "contentParts">;
+      current?.addSteer(prompt(entry, message, contentParts));
     } else if (entry.kind === "pi.compaction") {
       if (current) current.addCompaction(isoTimestamp(message?.timestamp), compactionSummary(entry));
       else pendingCompactions.push(entry);
@@ -191,5 +204,15 @@ export function buildSessionTurns(session: Pick<ChatView, "entries" | "live">): 
     history = {runStart, turns: settledTurns(settled), liveEntries: start === -1 ? undefined : entries.slice(start)};
     historyCache.set(entries, history);
   }
-  return {turns: history.turns, liveTurn: history.liveEntries ? buildTurns({entries: history.liveEntries, live}).at(-1) : undefined};
+
+  const active = history.liveEntries && buildTurns({entries: history.liveEntries, live});
+  const last = active?.at(-1);
+  if (!last || !active || active.length < 2) return {turns: history.turns, liveTurn: last};
+
+  const earlierPrompts = active
+    .slice(0, -1)
+    .map((turn) => turn.userMessage)
+    .filter((message) => message.placement === last.userMessage.placement);
+
+  return {turns: history.turns, liveTurn: earlierPrompts.length ? {...last, earlierPrompts} : last};
 }

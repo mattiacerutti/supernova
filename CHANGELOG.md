@@ -10,6 +10,7 @@ All notable changes to Supernova are documented in this file.
 
 - Added code mode so the agent can combine tool calls in a script and return only the output it needs.
 - Added subagents so the main agent can delegate tasks that run in parallel.
+- Added steering with Enter and a follow-up queue with Option/Alt + Enter while the agent works. You can swap these shortcuts in Settings → Chat, edit or remove pending messages, reorder queued tasks and change the model for the next request.
 
 ### Changed
 

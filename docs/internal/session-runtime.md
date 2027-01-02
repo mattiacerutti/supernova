@@ -1,6 +1,6 @@
 # Session runtime
 
-A successful send means the message was placed. The run can still fail. Published output from Pi Durable is already committed, including the active run. Reopening must recover from that state even if the browser missed every intermediate update.
+An idle send succeeds at placement. A steer or follow-up can succeed earlier, when Durable accepts it into the conversation's inbox. Neither guarantees an answer. Published output from Pi Durable is already committed, including the active run. Reopening must recover from that state even if the browser missed every intermediate update.
 
 ## Ownership and storage
 
@@ -21,17 +21,25 @@ The catalog's live query refreshes before a write resolves. It includes archived
 
 ## Admission and settlement
 
-A session can be busy before Durable has a run and after the answer looks finished. Navigation and manual compaction require an idle conversation. Reject a competing send.
+A session can be busy before Durable has a run and after the answer looks finished. Navigation and manual compaction require an idle conversation. Reject a competing ordinary send. Only explicit steering and queueing can join a run.
 
 - **Preparation.** Prepare the message outside Durable. The process must guard this interval because Durable has no input yet. Otherwise Redo could change the conversation while a send is resolving a skill.
-- **Commit.** Check active work in the transaction that admits a message, starts manual compaction, or switches conversations. Recheck the target after any work outside the transaction. Apply model changes and discard redo only as part of successful placement. A rejected send must preserve both.
+- **Commit.** Check active work in the transaction that admits a message, starts manual compaction, or switches conversations. Recheck the target after any work outside the transaction. Apply the model supplied with an ordinary send and discard redo only at placement. A rejected send must preserve both. A separate model selection changes the conversation independently.
 - **Settlement.** An answer can be visible while Pi is finishing `afterRun` tasks. Use harness activity to decide whether another command can proceed. Begin observing settlement before resuming the harness so failures in recovered work reach the user without a waiting caller.
 
 Accepted creation, forks, and archives belong to the server. They survive the initiating browser's cancellation. Creation with a first message waits for placement. Open the main conversation named by the catalog. Bind issued commands to their original session and conversation even if the user changes routes or another client navigates.
 
 Hold preparation and post-run work open separately when testing exclusion. A test that waits for the model to start misses the first window. A test that waits for the whole run to settle misses the second.
 
-Before exposing busy-session inputs such as queueing or steering, define admission, withdrawal, and turn boundaries. Background compaction also needs a timeline design. Translate Supernova settings when configuring the Durable harness.
+Background compaction still needs a timeline design. Translate Supernova settings when configuring the Durable harness.
+
+### Steering and queueing
+
+The Durable inbox is the only queue. A follow-up waits for its own answer. A steer targets the run the caller saw, even if a tool round changes the generation task. If preparation outlasts that run, send normally only if the same conversation is idle. Never steer a different run. Model and thinking changes affect the next request, not the current stream or a particular queue item.
+
+Editing does not reserve a message. Recheck membership and revision after preparation. Keep the original submission ID and mode on save. Reorder only human follow-ups against the order the caller saw. A withdrawal must settle the submission as well as remove it.
+
+Stop and terminal failure discard pending human inputs. A scheduler fault can leave inputs behind without a live run. Withdraw those at settlement or on reopen before accepting more work. Never resend from a browser after a lost reply.
 
 ## Failure and recovery
 
@@ -39,13 +47,13 @@ Before exposing busy-session inputs such as queueing or steering, define admissi
 
 | When Stop arrives                                              | Required outcome                                                                                                                                                       |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The client is waiting for a live chat for a send or compaction | Cancel only that local wait. Prevent the command from being dispatched later.                                                                                          |
+| The client is waiting for a live chat for a send or compaction | Cancel the local wait to prevent dispatch. If a run is already active, also ask the server to stop it.                                                                 |
 | A command was dispatched                                       | Keep its reply. Ask the server to stop so the client can distinguish rejection from accepted work.                                                                     |
 | The server is creating a session with its first message        | Cancel setup and roll back what was acquired. Let an in-flight worktree creation finish so its result can be removed. Hand Stop to the chat at dispatch without a gap. |
 | The message was placed                                         | Abort through normal settlement and retain produced output.                                                                                                            |
 | The session host has already closed                            | Never open a host to deliver a late Stop.                                                                                                                              |
 
-A deliberate Stop before placement restores the draft silently. For any rejected send, return unplaced content ahead of edits made since submission. Show other command failures in a toast and keep them out of the transcript.
+A deliberate Stop before acceptance restores the draft silently. Once accepted, even a message still waiting in the inbox must not return to the composer. For any rejected send, return its content ahead of edits made since submission. Show other command failures in a toast and keep them out of the transcript.
 
 ### Other interruptions
 
@@ -69,7 +77,7 @@ Use [Chord replication](engine.md#state-clients-follow) and the [shared client p
 
 ## History and presentation
 
-A turn starts with the user's `supernova.user` entry. Commit its content and turn index together with the input. Pi-generated user entries, including extension continuations, and compactions belong to the preceding turn. Identify the live turn by the user entry being answered. The latest entry or a submission ID can describe something else.
+A turn starts with the user's `supernova.user` entry. Commit its content and turn index together with the input. A correction delivered after a tool round stays inside that turn as `supernova.steer`. Corrections still pending at the final answer start the next run together, before any follow-up. Each gets its own `supernova.user` entry and contiguous turn index so paging, undo and revert still address individual prompts. Pi-generated user entries, including extension continuations, and compactions belong to the preceding turn. Identify the live turn by the user entry being answered. The latest entry or a submission ID can describe something else.
 
 Undo, redo, and revert change the main conversation, not the workspace. The browser follows the new address without remounting the timeline or composer. Existing references stay on their original conversation. Reject stale sends, compactions, and navigation in the write transaction. The current conversation ends at the undo point and supplies the agent state for the visible turns. Preserve the undone side separately. Copied turns follow the same boundaries.
 

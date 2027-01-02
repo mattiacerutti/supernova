@@ -1,0 +1,17 @@
+# Drop this patch once the pinned Pi Durable version includes https://github.com/earendil-works/pi/pull/13425
+
+diff --git a/dist/harness/inbox.js b/dist/harness/inbox.js
+index 5ceb3824cdcdf6cc6f86ac1d2080894eb3317780..0fb084ddf8623b39e05086764e01a54774502037 100644
+--- a/dist/harness/inbox.js
++++ b/dist/harness/inbox.js
+@@ -50,8 +50,8 @@ export async function applyBoundary(tx, boundary, at, now) {
+         return queueMode === "all" ? indexes : indexes.slice(0, 1);
+     };
+     const writes = items.flatMap((item, index) => (item.mode === "write" ? [index] : []));
+-    const users = [...pick("steer", boundary.steeringMode), ...(final ? pick("followUp", boundary.followUpMode) : [])];
+-    users.sort((a, b) => a - b);
++    const steers = pick("steer", boundary.steeringMode);
++    const users = final && !steers.length ? pick("followUp", boundary.followUpMode) : steers;
+     // `appendEntry()` copies the drafts' values; the items are removed only afterwards.
+     let first;
+     for (const index of writes) {

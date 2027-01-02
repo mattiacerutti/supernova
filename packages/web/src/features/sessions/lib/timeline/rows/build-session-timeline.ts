@@ -31,7 +31,7 @@ function turnToTimelineItems(turn: SessionTurn, live: boolean): SessionTimelineI
     workEvents = [];
   };
 
-  items.push({final: false, id: `user:${turn.userMessage.id}`, message: turn.userMessage, turnId: turn.id, type: "user"});
+  items.push({final: false, id: `user:${turn.userMessage.id}`, message: turn.userMessage, earlier: turn.earlierPrompts, turnId: turn.id, type: "user"});
 
   for (const [eventIndex, event] of turn.events.entries()) {
     if (event.type === "tool") {
@@ -40,6 +40,13 @@ function turnToTimelineItems(turn: SessionTurn, live: boolean): SessionTimelineI
     }
 
     const streaming = live && eventIndex === turn.events.length - 1;
+
+    if (event.type === "steer") {
+      flushWork(false, event.timestamp);
+      items.push({type: "steer", id: `steer:${event.message.id}`, turnId: turn.id, message: event.message, final: false});
+      continue;
+    }
+
     if (event.type === "reasoning") {
       flushWork(false, event.timestamp);
       items.push({event, final: false, id: `reasoning:${event.id}`, live: streaming, turnId: turn.id, type: "reasoning"});
@@ -70,7 +77,7 @@ function turnToTimelineItems(turn: SessionTurn, live: boolean): SessionTimelineI
 
   // A compaction after the response, as /compact adds, follows the turn instead of ending it.
   const compactions = items.splice(items.findLastIndex((item) => item.type !== "compaction") + 1);
-  return [...settleTurn(items, turn, live), ...compactions];
+  return [...settleTurn(stackPrompts(items), turn, live), ...compactions];
 }
 
 /** A settled turn ending on a response folds its work behind "Worked for"; one ending on work stays flat. */
@@ -94,8 +101,21 @@ export function buildSessionTimeline(input: BuildSessionTimelineInput): SessionT
   };
 }
 
+function stackPrompts(items: SessionTimelineItem[]) {
+  const rows: SessionTimelineItem[] = [];
+
+  for (const item of items) {
+    const previous = rows.at(-1);
+    if ((item.type === "user" || item.type === "steer") && previous?.type === item.type && item.message.placement && previous.message.placement === item.message.placement) {
+      rows[rows.length - 1] = {...item, earlier: [...(previous.earlier ?? []), previous.message]};
+    } else rows.push(item);
+  }
+
+  return rows;
+}
+
 export function buildCommittedTimelineItems(turns: readonly SessionTurn[]): readonly SessionTimelineItem[] {
-  return turns.flatMap((turn) => turnToTimelineItems(turn, false));
+  return stackPrompts(turns.flatMap((turn) => turnToTimelineItems(turn, false)));
 }
 
 export function buildLiveTimelineItems(input: {readonly live: boolean; readonly liveTurn: SessionTurn | null}): readonly SessionTimelineItem[] {

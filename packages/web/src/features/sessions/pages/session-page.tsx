@@ -4,9 +4,11 @@ import {useNavigate, useRouter} from "@tanstack/react-router";
 import {useState} from "react";
 import {useConfiguration} from "@/api/configuration";
 import {useLoadHistory} from "@/features/sessions/api/conversation/load-history";
+import {useInbox} from "@/features/sessions/api/conversation/inbox";
+import {selectModel} from "@/features/sessions/api/conversation/select-model";
 import {useSessionCommands} from "@/features/sessions/api/conversation/session-commands";
-
 import {useRenameSession} from "@/features/sessions/api/sidebar/rename-session";
+import PendingMessagesDrawer from "@/features/sessions/components/composer/pending-messages-drawer";
 import ModelPicker from "@/features/sessions/components/composer/toolbar/model-picker";
 import SessionComposer from "@/features/sessions/components/composer/session-composer";
 import SessionComposerSkeleton from "@/features/sessions/components/composer/session-composer-skeleton";
@@ -108,7 +110,8 @@ export default function SessionPage(props: SessionPageProps) {
   // The server starts no host for a session it has not created.
   const opening = target.kind === "session" && !creatingWorkspace;
   const view = useSession(sessionId, opening);
-  const {record, session} = view;
+  const {record, session, chat} = view;
+
   // The document is replaced on every streamed frame; passing only these parts spares everything but the timeline.
   const hasSession = session !== undefined;
   const agent = session?.agent;
@@ -122,7 +125,13 @@ export default function SessionPage(props: SessionPageProps) {
   const configuration = useConfiguration(newSessionProjectPath);
   const projectPath = newSessionProjectPath ?? sessionProjectPath ?? "";
 
+  const inbox = useInbox(sessionId, view);
+  const submitting = useSessionOptimismStore((state) => state.optimism[sessionId]?.submitting);
+  const first = session?.live.run?.first;
+
   const composer = useComposer({
+    editing: inbox.editing,
+    onSelectModel: chat && ((reference) => selectModel(chat, reference)),
     disabled: target.kind === "new" && configuration.isPending,
     initialModelReference: agent?.model && {id: agent.model.modelId, providerId: agent.model.provider, thinkingLevel: agent.thinkingLevel ?? "off"},
     modelDefaults: configuration.data?.modelDefaults,
@@ -131,12 +140,14 @@ export default function SessionPage(props: SessionPageProps) {
     sessionId,
   });
   const {replaceContentParts} = composer.draft;
+
   const conversationId = opening ? record?.conversation : undefined;
   // Keep the displayed turns and their command target together while the next chat opens.
-  const commands = useSessionCommands({conversationId: view.conversationId ?? conversationId, modelReference: composer.models.modelReference, sessionId});
+  const commands = useSessionCommands({first, conversationId: view.conversationId ?? conversationId, modelReference: composer.models.modelReference, sessionId});
+
   const earlierHistory = useLoadHistory(sessionId, view, "entries");
   const laterUndone = useLoadHistory(sessionId, view, "undone");
-  const [undoneDrawerHeight, setUndoneDrawerHeight] = useState(0);
+  const [drawerHeight, setDrawerHeight] = useState(0);
   const [forkTurnId, setForkTurnId] = useState<string | null>(null);
 
   const composerPending = composer.isPending || (target.kind === "new" && configuration.isPending);
@@ -211,13 +222,8 @@ export default function SessionPage(props: SessionPageProps) {
     commands.revertToMessage(turnId);
   };
 
-  const handleForkFromTurn = (turnId: string): void => {
-    if (!idle) return;
-    setForkTurnId(turnId);
-  };
-
-  const handleUndoneDrawerHeightChange = (height: number): void => {
-    setUndoneDrawerHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
+  const handleDrawerHeightChange = (height: number): void => {
+    setDrawerHeight((current) => (Math.abs(current - height) < 0.5 ? current : height));
   };
 
   const bindings = opening && <OpenSession key={sessionId} sessionId={sessionId} />;
@@ -261,8 +267,10 @@ export default function SessionPage(props: SessionPageProps) {
               <SessionComposerSkeleton />
             ) : (
               <SessionComposer
-                key={composer.draft.revision}
+                key={composer.editorKey}
                 autoFocus={target.kind === "new"}
+                submitting={submitting}
+                canSendWhileBusy={streaming && first !== undefined && !session?.live.compactions?.some((item) => item.trigger === "manual")}
                 bottomBar={
                   target.kind === "new" ? (
                     <WorkspacePicker />
@@ -275,18 +283,21 @@ export default function SessionPage(props: SessionPageProps) {
                 }
                 onInterrupt={commands.stop}
                 onSubmit={target.kind === "new" ? submitFirstMessage : commands.sendMessage}
-                slashCommandActions={hasSession && idle ? {compact: commands.compact, redo: handleRedo, undo: handleUndo} : undefined}
+                slashCommandActions={hasSession && idle && !inbox.editing ? {compact: commands.compact, redo: handleRedo, undo: handleUndo} : undefined}
                 streamStatus={view.status}
                 topExtension={
-                  hasSession && (
+                  hasSession &&
+                  (session.pending || streaming || view.status === "stopping" ? (
+                    <PendingMessagesDrawer messages={inbox.messages} actions={inbox.actions} onHeightChange={handleDrawerHeightChange} />
+                  ) : (
                     <UndoneTurnsDrawer
                       disabled={composer.disabled || !idle}
                       later={{count: undoneRemaining, ...laterUndone}}
-                      onHeightChange={handleUndoneDrawerHeightChange}
+                      onHeightChange={handleDrawerHeightChange}
                       onRevertToMessage={handleRestoreUndoneTurn}
                       turns={view.undoneTurns}
                     />
-                  )
+                  ))
                 }
               >
                 {sessionContext && <SessionContextIndicator context={sessionContext} />}
@@ -300,14 +311,14 @@ export default function SessionPage(props: SessionPageProps) {
             hasSession ? (
               <SessionTimeline
                 key={sessionId}
-                bottomOverlayHeight={undoneDrawerHeight}
+                bottomOverlayHeight={drawerHeight}
                 compacting={view.status === "compacting"}
                 earlierHistory={{count: entriesRemaining, ...earlierHistory}}
                 lastCopiedTurnId={session.lastCopiedTurnId}
                 isStreaming={streaming}
                 items={committedItems}
                 liveItems={liveItems}
-                onForkFromTurn={idle ? handleForkFromTurn : undefined}
+                onForkFromTurn={idle || streaming ? setForkTurnId : undefined}
                 onRevertToMessage={idle ? handleRevertToMessage : undefined}
                 sessionId={sessionId}
                 setupStep={view.setupStep}

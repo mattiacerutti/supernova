@@ -1,4 +1,4 @@
-import {arr, int, nul, num, obj, opt, type Static, str, union} from "@earendil-works/chord";
+import {arr, int, nul, num, obj, oneOf, opt, type Static, str, union} from "@earendil-works/chord";
 import {json} from "@supernova/contracts/lib/protocol";
 import type {AgentState, EntryRecord, LiveState, UsageState} from "./pi";
 import {UserMessageContentPart} from "./user-message";
@@ -12,6 +12,16 @@ export const ChatContextUsage = obj({
 /** pi-ai's user message, with `UserEntryData`. */
 export const USER_ENTRY_KIND = "supernova.user";
 
+/** A correction already delivered inside a turn, not a navigation target. */
+export const STEER_ENTRY_KIND = "supernova.steer";
+
+export const PendingMessage = obj({
+  id: int({min: 1}),
+  revision: int({min: 0}),
+  mode: oneOf("steer", "followUp"),
+  preview: str(),
+});
+
 export const ChatEntry = json<EntryRecord>();
 
 export const ChatEntries = obj({
@@ -24,6 +34,7 @@ export const ChatEntries = obj({
 export const ChatView = obj({
   /** In a fork, the last turn copied from its source. */
   lastCopiedTurnId: opt(str()),
+  pending: opt(arr(PendingMessage)),
   entries: ChatEntries,
   undone: ChatEntries,
   agent: json<AgentState>(),
@@ -32,6 +43,7 @@ export const ChatView = obj({
   context: ChatContextUsage,
 });
 
+export type PendingMessage = Static<typeof PendingMessage>;
 export type ChatView = Static<typeof ChatView>;
 export type ChatContextUsage = Static<typeof ChatContextUsage>;
 export type ChatEntry = Static<typeof ChatEntry>;

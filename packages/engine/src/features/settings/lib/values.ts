@@ -3,8 +3,6 @@ import type {SettingsData} from "@supernova/engine/features/settings/lib/schema"
 const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000;
 const DEFAULTS = {
   transport: "auto",
-  steeringMode: "one-at-a-time",
-  followUpMode: "one-at-a-time",
   compaction: {enabled: true, reserveTokens: 16384, keepRecentTokens: 20000},
   retry: {enabled: true, maxRetries: 3, baseDelayMs: 2000, maxAgentDelayMs: 60000, provider: {maxRetryDelayMs: 60000}},
   imageAutoResize: true,
@@ -70,14 +68,6 @@ export class Settings {
 
   public get transport(): Transport {
     return this.data.transport ?? DEFAULTS.transport;
-  }
-
-  public get steeringMode(): NonNullable<SettingsData["steeringMode"]> {
-    return this.data.steeringMode ?? DEFAULTS.steeringMode;
-  }
-
-  public get followUpMode(): NonNullable<SettingsData["followUpMode"]> {
-    return this.data.followUpMode ?? DEFAULTS.followUpMode;
   }
 
   public get compactionEnabled(): boolean {

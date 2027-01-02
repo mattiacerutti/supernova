@@ -35,11 +35,9 @@ export function durableSettings(settings: () => Settings): HarnessSettings {
         backgroundTokens: 0,
       };
     },
-    get steeringMode() {
-      return settings().steeringMode;
-    },
-    get followUpMode() {
-      return settings().followUpMode;
-    },
+
+    steeringMode: "all",
+    followUpMode: "one-at-a-time",
+    afterFailedRun: "withdraw",
   };
 }

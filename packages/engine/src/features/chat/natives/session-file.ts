@@ -1,4 +1,4 @@
-import {type Context, withCancel} from "@earendil-works/chord/context";
+import type {Context} from "@earendil-works/chord/context";
 import type {ChordStore} from "@earendil-works/chord";
 import {copyJson} from "@earendil-works/chord/json";
 import type {Api, Model} from "@earendil-works/pi-ai";
@@ -8,6 +8,7 @@ import type {AgentState, ConversationId, EntryId, LiveState, Observer, Harness, 
 import {
   AgentDoc,
   LiveDoc,
+  InboxDoc,
   configure,
   createRegistry,
   defineExtension,
@@ -19,7 +20,7 @@ import {
 import {NodeExecutionEnv} from "@earendil-works/pi-durable/env/node";
 import type {ForkHistory, SendMessagePayload} from "@supernova/contracts/services/chat/procedures";
 import type {ModelReference} from "@supernova/contracts/services/providers/schemas";
-import {getValidatedSession, SessionBusy} from "@supernova/engine/features/chat/lib/active-work";
+import {getValidatedSession, mainSession} from "@supernova/engine/features/chat/lib/active-work";
 import {admitCompaction} from "@supernova/engine/features/chat/lib/compaction/admission";
 import {durableSettings} from "@supernova/engine/features/chat/lib/durable-settings";
 import {navigate, type Navigation} from "@supernova/engine/features/chat/lib/navigation/turns";
@@ -27,7 +28,9 @@ import {createPromptSections} from "@supernova/engine/features/chat/lib/prompt/s
 import {getConversation, getEntries, getLastTurn, getState} from "@supernova/engine/features/chat/lib/storage/reads";
 import {initializeSession, type SessionState, SessionStateDoc} from "@supernova/engine/features/chat/persistence/state";
 import {isTurnStart} from "@supernova/engine/features/chat/lib/transcript/history-pages";
-import {startTurn, type TurnSetup} from "@supernova/engine/features/chat/lib/turns/admission";
+import {agentFor, authorizedModel} from "@supernova/engine/features/chat/lib/model-selection";
+import {isPendingInput} from "@supernova/engine/features/chat/lib/turns/pending";
+import {Inbox} from "@supernova/engine/features/chat/natives/inbox";
 import type {MessagePreparation} from "@supernova/engine/features/chat/lib/user-message/prepare";
 import {Transcript} from "@supernova/engine/features/chat/natives/transcript";
 import {subagents} from "@supernova/engine/features/chat/tools/subagents/extension";
@@ -50,16 +53,17 @@ interface OpenSession extends SessionFileSetup {
   readonly onUnanswered?: (message: string) => void;
   readonly onReport: (report: Report) => void;
   readonly onEntriesCommitted?: (at: string) => void;
-  /** Once per send, after its message is placed. */
+  /** Only immediate placement can supply the session's initial title. */
   readonly onPlaced: (model: Model<Api>, contentParts: SendMessagePayload["contentParts"]) => void;
 }
 
 export class SessionFile {
-  private readonly preparation: TurnSetup;
+  public readonly inbox: Inbox;
+
+  private readonly models: SessionFileSetup["models"];
+  private readonly codemode: readonly SessionExtension[];
   private readonly sandbox: CodemodeSandbox;
   private readonly onPlaced: OpenSession["onPlaced"];
-  // Preparation runs before Durable has the message, so only this process knows a send is in progress.
-  private preparing: {readonly target: ConversationId; readonly cancel: () => void} | undefined;
   private readonly harness: Harness;
   private readonly registry: Registry;
   private readonly env: NodeExecutionEnv;
@@ -70,7 +74,11 @@ export class SessionFile {
     // Workers and WASM are only loaded when a script starts. Keep the heap cap stable for replay.
     this.sandbox = new CodemodeSandbox({memoryLimitBytes: 64 * 1024 * 1024});
     const codemode = createCodemodeExtension({sandbox: this.sandbox, models: false});
-    this.preparation = {prompt, models, images, settings, codemode: [codemode, subagents(input.sessionId, codemode)]};
+
+    this.models = models;
+    this.codemode = [codemode, subagents(input.sessionId, codemode)];
+    this.inbox = new Inbox(harness, {prompt, models, images, settings, codemode: this.codemode});
+
     this.onPlaced = input.onPlaced;
     this.harness = harness;
     this.registry = registry;
@@ -97,6 +105,8 @@ export class SessionFile {
     await harness.root(context, {agent: {cwd: input.cwd}});
     // An absent address cannot be observed: the state document exists from the start.
     let main = await harness.commit((tx) => initializeSession(tx, input.sessionId), context);
+    await file.inbox.recover(main, context);
+
     const initial = await harness.snapshot(LiveDoc, main, context);
     const sentAt = initial?.run ? (await getLastTurn(harness, main, initial.run.first, context))?.model?.[0]?.timestamp : undefined;
     input.onLive?.(initial ?? {}, sentAt);
@@ -121,7 +131,7 @@ export class SessionFile {
           if (change.type !== "submission" || change.value.conversationId !== main || change.value.type !== "input" || change.value.status !== "unanswered") continue;
           const {reason, detail} = change.value;
           // Aborts are intentional and provider failures already appear in the turn.
-          if (reason !== "aborted" && reason !== "model_error") {
+          if (reason !== "aborted" && reason !== "model_error" && reason !== "run_failed") {
             queueMicrotask(() => input.onUnanswered?.(typeof detail === "string" ? detail : `The message was not answered (${reason}).`));
           }
         }
@@ -138,7 +148,8 @@ export class SessionFile {
     this.builtIn = [
       defineExtension({name: "coding-tools", tools: createCodingTools({settings: setup.settings, images: setup.images})}),
       defineExtension({name: "prompt", sections: createPromptSections(setup.cwd, setup.prompt)}),
-      ...this.preparation.codemode,
+      ...this.codemode,
+      this.inbox.delivery(),
     ];
     this.replaceExtensions(setup.extensions());
   }
@@ -171,25 +182,33 @@ export class SessionFile {
   }
 
   public transcript(target: ConversationId): Transcript {
-    return new Transcript(target, {harness: this.harness, models: this.preparation.models});
+    return new Transcript(target, {harness: this.harness, models: this.models});
   }
 
   public async send(target: ConversationId, input: SendMessagePayload, context: Context): Promise<void> {
-    this.rejectDuringPreparation();
-    const preparation = withCancel(context);
-    this.preparing = {target, cancel: preparation.cancel};
-    try {
-      const model = await startTurn(this.harness, target, this.preparation, input, preparation.context);
-      this.onPlaced(model, input.contentParts);
-    } finally {
-      this.preparing = undefined;
-      preparation.cancel();
-    }
+    const model = await this.inbox.send(target, input, context);
+    if (model) this.onPlaced(model, input.contentParts);
+  }
+
+  public async selectModel(target: ConversationId, reference: ModelReference, context: Context) {
+    const model = await authorizedModel(this.models, reference, context);
+
+    await this.harness.commit(async (tx) => {
+      this.inbox.assertNotPreparing();
+      await mainSession(tx, target);
+
+      const {items} = await tx.doc(InboxDoc, target);
+      if (!model.input.includes("image") && items.some((item) => isPendingInput(item) && typeof item.content !== "string" && item.content.some((part) => part.type === "image")))
+        throw new Error("This model cannot accept queued images.");
+
+      await configure(tx, target, agentFor(model, reference.thinkingLevel));
+    }, context);
   }
 
   public async compact(target: ConversationId, model: ModelReference, context: Context): Promise<void> {
-    this.rejectDuringPreparation();
-    const taskId = await this.harness.commit((tx) => admitCompaction(tx, target, this.preparation.models, model), context);
+    this.inbox.assertNotPreparing();
+    const taskId = await this.harness.commit((tx) => admitCompaction(tx, target, this.models, model), context);
+
     const {outcome} = (await this.harness.waitForTask(taskId, context)).state;
     if (outcome.status === "aborted") return;
     if (outcome.status !== "completed") throw new Error(outcome.error?.message ?? `Compaction ${outcome.status}.`);
@@ -198,20 +217,23 @@ export class SessionFile {
   }
 
   public async abort(target: ConversationId, context: Context): Promise<void> {
-    if (this.preparing?.target === target) this.preparing.cancel();
+    this.inbox.cancelPreparation(target);
     await (await getConversation(this.harness, target, context)).abort(context);
   }
 
   public async navigate(target: ConversationId, input: Navigation, context: Context): Promise<void> {
-    this.rejectDuringPreparation();
+    this.inbox.assertNotPreparing();
     await navigate(this.harness, target, this.env.cwd, input, context);
   }
 
   public async history(turnId: string, context: Context): Promise<ForkHistory> {
     const state = await getState(this.harness, context);
+    const live = await this.harness.snapshot(LiveDoc, state.conversation, context);
     const shown = await getEntries(this.harness, state.conversation, {}, context);
+
     const turn = shown.findIndex((entry) => isTurnStart(entry) && String(entry.id) === turnId);
-    if (turn < 0) throw new Error("This message cannot be forked.");
+    if (turn < 0 || (live?.run?.first !== undefined && shown[turn]!.id >= live.run.first)) throw new Error("This message cannot be forked.");
+
     const next = shown.findIndex((entry, index) => index > turn && isTurnStart(entry));
 
     const agent = await this.harness.snapshot(AgentDoc, state.conversation, context);
@@ -222,7 +244,7 @@ export class SessionFile {
   }
 
   public async seed(seed: ForkHistory, context: Context): Promise<void> {
-    this.rejectDuringPreparation();
+    this.inbox.assertNotPreparing();
     const root = await getConversation(this.harness, ROOT_CONVERSATION_ID, context);
     const ids = new Map<number, number>();
     await root.commit(async (tx) => {
@@ -250,13 +272,9 @@ export class SessionFile {
   }
 
   public async close(context: Context): Promise<void> {
-    this.preparing?.cancel();
+    this.inbox.cancelPreparation();
     await this.harness.close(context);
     await this.sandbox.close();
     await this.env.cleanup(context);
-  }
-
-  private rejectDuringPreparation(): void {
-    if (this.preparing) throw new SessionBusy();
   }
 }

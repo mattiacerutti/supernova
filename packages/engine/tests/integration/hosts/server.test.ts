@@ -5,7 +5,7 @@ import {CatalogNative} from "@supernova/engine/features/catalog/contract";
 import {Session} from "@supernova/engine/features/chat/natives/session";
 import type {Reference, Watchable} from "@earendil-works/chord";
 import {BACKGROUND_CONTEXT as context} from "@earendil-works/chord/context";
-import {ChatService, SessionService} from "@supernova/contracts/services/chat/services";
+import {ChatService, InboxService, SessionService} from "@supernova/contracts/services/chat/services";
 import type {ChatOwner} from "@supernova/contracts/services/chat/services";
 
 import {expectGranted} from "@supernova/engine/lib/chord/principals";
@@ -419,14 +419,24 @@ describe("the server host over the wire", () => {
     expect(chat.granted.has("server")).toBe(false);
     expect(chat.abort).toBeDefined();
     expect(chat.history).toBeDefined();
+    expect(chat.selectModel).toBeDefined();
     chat.release();
+
+    const address = {sessionId: "mine", conversationId: 1};
+    const inbox = await owner.get(InboxService, address, context);
+    await expect(inbox.remove({id: 1, revision: -1}, context)).rejects.toMatchObject({code: "invalid", reason: "args"});
+    inbox.release();
+
     await expect(owner.get(SessionService, {sessionId: "mine"}, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
     const sender = await server.serverHost.host.get(ChatService, {sessionId: "mine", conversationId: 1}, context);
     expect(sender.send).toBeDefined();
     expect(sender.abort).toBeDefined();
     expect(sender.view).toBeUndefined();
     expect(sender.history).toBeUndefined();
+    expect(sender.selectModel).toBeUndefined();
     sender.release();
+
+    await expect(server.serverHost.host.get(InboxService, address, context, {readyTimeout: 500})).rejects.toMatchObject({code: "forbidden"});
 
     // A session host acts as its worker principal: it reports for its own session, and gets no tab's view.
     const {host} = await server.connectClient({kind: "worker", sessionId: "mine", generation: 0});

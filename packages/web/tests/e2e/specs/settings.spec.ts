@@ -44,6 +44,51 @@ test.describe("settings", () => {
     await expect(settings.getByRole("heading", {level: 1, name: "Appearance"})).toBeVisible();
   });
 
+  test("remembers Queue as the default during a run and swaps Enter and click with Alt", async ({app, model}) => {
+    const {page} = app;
+    const {editor} = app.composer;
+    const settings = await openSettings(page);
+    await settings.getByRole("button", {name: "Chat", exact: true}).click();
+    const action = settings.getByRole("button", {name: "When the agent is working"});
+    await expect(action).toHaveText("Steer");
+    await action.click();
+    await page.getByRole("menuitem", {name: "Queue", exact: true}).click();
+    await expect(action).toHaveText("Queue");
+    await settings.getByRole("button", {name: "Close settings"}).click();
+    await app.reload();
+
+    const held = model.hold({before: "Working"});
+    model.reply("Both corrections applied.").reply("Tests added.").reply("Docs updated.");
+    await app.composer.send("Begin");
+    await held.started;
+    await expect(page.getByRole("button", {name: "Stop streaming"})).toBeVisible();
+
+    const queue = page.getByRole("button", {name: "Queue message"});
+    await editor.fill("Add tests");
+    await expect(queue).toBeEnabled();
+    await editor.press("Enter");
+    await expect(page.getByText("1 pending message", {exact: true})).toBeVisible();
+
+    await editor.fill("Update docs");
+    await queue.click();
+    await expect(page.getByText("2 pending messages", {exact: true})).toBeVisible();
+
+    await editor.fill("Keep the existing API");
+    await editor.press("Alt+Enter");
+    await expect(page.getByText("3 pending messages", {exact: true})).toBeVisible();
+
+    await editor.fill("Preserve aliases");
+    await page.keyboard.down("Alt");
+    await page.getByRole("button", {name: "Steer", exact: true}).click({modifiers: ["Alt"]});
+    await page.keyboard.up("Alt");
+    await expect(page.getByText("4 pending messages", {exact: true})).toBeVisible();
+
+    held.release();
+    await expect(app.timeline.text("Docs updated.")).toBeVisible();
+    await expect(app.timeline.root.getByRole("button", {name: "2 messages", exact: true})).toBeVisible();
+    expect(model.requests.slice(-3).map((request) => request.prompt)).toEqual(["Preserve aliases", "Add tests", "Update docs"]);
+  });
+
   test("keeps the sections and the content inside the dialog in a narrow window", async ({app}) => {
     const {page} = app;
     await page.setViewportSize({height: 800, width: 640});

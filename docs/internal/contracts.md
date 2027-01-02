@@ -39,7 +39,7 @@ Verify grants and refusals through the real server host. A narrower TypeScript r
 
 ## Errors
 
-Use a stable `TaggedError` when the caller must branch. For example, a deliberate Stop before placement requires silent draft restoration. Other failures may need a visible error. Never infer the distinction from message text.
+Use a stable `TaggedError` when the caller must branch. For example, a deliberate Stop before the server accepts a send requires silent draft restoration. Other failures may need a visible error. Never infer the distinction from message text.
 
 Declare errors beside the contract by method using `satisfies Errors<typeof Service>`. Combine alternatives with `errorUnion`. Share a tag only when procedures mean the same failure. Plain errors cross as `internal` with their message. Log the cause at the facet edge and keep it off the wire.
 

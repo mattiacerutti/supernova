@@ -5,18 +5,24 @@ import type {Granted} from "@supernova/contracts/lib/ticks";
 import type {LoadHistoryResult} from "@supernova/contracts/services/chat/procedures";
 import {
   CompactSessionPayload,
+  EditMessagePayload,
   ForkHistory,
   HistoryUntilPayload,
   LoadHistoryPayload,
+  PendingMessageTarget,
+  ReorderQueuePayload,
   RevertToMessagePayload,
   SendCancelledError,
   SendMessagePayload,
 } from "@supernova/contracts/services/chat/procedures";
-import type {ChatView} from "@supernova/contracts/services/chat/schemas";
+import type {ChatView, UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
+import {ModelReference} from "@supernova/contracts/services/providers/schemas";
+
+const conversation = {sessionId: str(), conversationId: int({min: 1})};
 
 export const ChatService = remote("supernova.service.chat", {
-  version: 12,
-  params: {sessionId: str(), conversationId: int({min: 1})},
+  version: 13,
+  params: conversation,
   hostAddress: sessionHost,
   state: {
     view: json<ChatView>(),
@@ -24,6 +30,7 @@ export const ChatService = remote("supernova.service.chat", {
   methods: {
     send: method(SendMessagePayload, nul()),
     abort: method(undefined, nul()),
+    selectModel: method(ModelReference, nul()),
     history: method(LoadHistoryPayload, json<LoadHistoryResult>()),
     compact: method(CompactSessionPayload, nul()),
     undo: method(undefined, nul()),
@@ -31,8 +38,20 @@ export const ChatService = remote("supernova.service.chat", {
     revert: method(RevertToMessagePayload, nul()),
   },
   ticks: {
-    owner: {gives: ["view", "history", "compact", "undo", "redo", "revert"]},
+    owner: {gives: ["view", "selectModel", "history", "compact", "undo", "redo", "revert"]},
     server: {gives: []},
+  },
+});
+
+export const InboxService = remote("supernova.service.inbox", {
+  version: 1,
+  params: conversation,
+  hostAddress: sessionHost,
+  methods: {
+    read: method(PendingMessageTarget, json<UserMessageContentPart[]>()),
+    edit: method(EditMessagePayload, nul()),
+    remove: method(PendingMessageTarget, nul()),
+    reorder: method(ReorderQueuePayload, nul()),
   },
 });
 

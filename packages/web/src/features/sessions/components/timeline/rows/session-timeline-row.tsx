@@ -3,7 +3,7 @@ import type {ReactNode} from "react";
 import MessageActions from "@/features/sessions/components/timeline/items/message-actions";
 import AssistantMessage from "@/features/sessions/components/timeline/items/assistant/assistant-message";
 import AssistantCompaction from "@/features/sessions/components/timeline/items/assistant/assistant-compaction";
-import UserMessage from "@/features/sessions/components/timeline/items/user/user-message";
+import MessageStack from "@/features/sessions/components/timeline/items/user/message-stack";
 import AssistantReasoning from "@/features/sessions/components/timeline/items/assistant/assistant-reasoning";
 import AssistantTurnWork from "@/features/sessions/components/timeline/items/work/assistant-turn-work";
 import AssistantWork from "@/features/sessions/components/timeline/items/work/assistant-work";
@@ -36,7 +36,8 @@ const SessionTimelineRow = memo(function SessionTimelineRow(props: SessionTimeli
 
   switch (item.type) {
     case "user":
-      return <UserMessage message={item.message} onRevertToMessage={onRevertToMessage} turnId={item.turnId} />;
+    case "steer":
+      return <MessageStack item={item} onRevertToMessage={onRevertToMessage} />;
     case "assistant":
       return <AssistantMessage event={item.event} final={item.final} live={item.live} onForkFromTurn={onForkFromTurn} turnId={item.turnId} />;
     case "compaction":

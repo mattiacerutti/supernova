@@ -64,7 +64,7 @@ export function buildTimelineRowKeys(rows: readonly TimelineRow[], earlierTurns:
   let turnIndex = earlierTurns - 1;
 
   return rows.map((item) => {
-    if (item.type === "user") turnIndex += 1;
+    if (item.type === "user") turnIndex += 1 + (item.earlier?.length ?? 0);
     return `turn:${turnIndex}:${item.type === "user" ? "user" : item.id}`;
   });
 }

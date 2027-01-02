@@ -8,6 +8,7 @@ import {useModelPickerStore} from "@/features/sessions/stores/composer/model-pic
 import {useSessionModelsStore} from "@/features/sessions/stores/composer/session-models-store";
 
 interface UseModelSelectionOptions {
+  readonly onSelect?: (model: ModelReference) => Promise<boolean>;
   readonly projectPath: string;
   readonly defaults?: ModelDefaults;
   readonly initialSelection?: ModelReference;
@@ -21,7 +22,7 @@ export interface ModelSelection {
   readonly selectedThinkingLabel: string;
   readonly modelReference: ModelReference | undefined;
   readonly findModel: (key: string) => ModelDetails | undefined;
-  readonly selectModel: (key: string) => void;
+  readonly selectModel: (key: string) => Promise<boolean>;
   readonly selectThinkingLevel: (value: string) => void;
 }
 
@@ -40,7 +41,7 @@ export function useModelSelection(options: UseModelSelectionOptions): ModelSelec
   const lastThinkingLevel = useModelPickerStore((state) => state.lastThinkingLevel);
   const recordRecentThinkingLevel = useModelPickerStore((state) => state.recordRecentThinkingLevel);
 
-  const activeSelection = storedSessionSelection ?? initialSelection;
+  const activeSelection = initialSelection ?? storedSessionSelection;
   // eslint-disable-next-line supernova/manual-memo -- a new reference every render would change every command that sends with it, and with them the whole session page on each keystroke and streamed frame.
   const {selectedModelDetails, modelReference} = useMemo(
     () =>
@@ -58,22 +59,32 @@ export function useModelSelection(options: UseModelSelectionOptions): ModelSelec
 
   const findModel = (key: string): ModelDetails | undefined => availableModels.find((model) => modelKey(model.providerId, model.id) === key);
 
-  const selectModel = (key: string): void => {
+  const select = async (reference: ModelReference) => {
+    if (options.onSelect) return options.onSelect(reference);
+
+    setSessionModel(sessionId, reference);
+    return true;
+  };
+
+  const selectModel = async (key: string) => {
     const nextModel = findModel(key);
-    if (!nextModel) return;
+    if (!nextModel) return false;
 
     const thinkingLevel = resolveThinkingLevel(nextModel, modelReference?.thinkingLevel ?? lastThinkingLevel);
     const reference = createModelReference(nextModel, thinkingLevel);
 
-    setSessionModel(sessionId, reference);
+    if (!(await select(reference))) return false;
+
     recordRecentModel(key);
+    return true;
   };
 
   const selectThinkingLevel = (value: string): void => {
     if (!selectedModelDetails) return;
 
-    setSessionModel(sessionId, createModelReference(selectedModelDetails, value));
-    recordRecentThinkingLevel(value);
+    void select(createModelReference(selectedModelDetails, value)).then((changed) => {
+      if (changed) recordRecentThinkingLevel(value);
+    });
   };
 
   return {

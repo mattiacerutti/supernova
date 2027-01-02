@@ -128,6 +128,7 @@ function fakeServices(chatReady?: Promise<void>): FakeServices {
   const chat = {
     abort: vi.fn(async () => ok),
     compact: vi.fn(async () => ok),
+    selectModel: vi.fn(async () => ok),
     history: vi.fn(async () => page([], null, 0)),
     redo: vi.fn(async () => ok),
     revert: vi.fn(async () => ok),

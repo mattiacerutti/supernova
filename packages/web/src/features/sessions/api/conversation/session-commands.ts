@@ -129,19 +129,25 @@ export function sessionActions(runtime: RuntimeClient) {
   });
 
   return {
-    sendMessage(input: SendMessageInput & ChatAddress): boolean {
+    sendMessage(input: SendMessageInput & ChatAddress, delivery?: {whenBusy: "steer"; first: number} | {whenBusy: "followUp"}): boolean {
       const {sessionId} = input;
-      if (status(sessionId) !== "idle") return false;
+      const current = status(sessionId);
+      if (delivery ? current !== "streaming" && current !== "compacting" : current !== "idle") return false;
+      if (useSessionOptimismStore.getState().optimism[sessionId]?.submitting) return false;
+
       const waiting = new AbortController();
-      begin(sessionId, {message: pendingMessage(input), waitingForChat: waiting});
-      void dispatch(input, waiting, (held) => held.send(outgoingMessage(input), context))
+      begin(sessionId, {submitting: true, ...(delivery ? {} : {message: pendingMessage(input)}), waitingForChat: waiting});
+
+      const payload = delivery ? {...delivery, contentParts: [...input.contentParts]} : outgoingMessage(input);
+      void dispatch(input, waiting, (held) => held.send(payload, context))
         .catch((cause: unknown) => {
           useComposerDraftsStore.getState().returnUnsent(sessionId, input.contentParts);
           if (!waiting.signal.aborted && !failureOf(cause, ChatErrors.send)) {
             showToast("Unable to send message", errorMessage(cause, "Failed to send message."), {sessionId, type: "error"});
           }
         })
-        .finally(() => patch(sessionId, {message: undefined, waitingForChat: undefined}));
+        .finally(() => patch(sessionId, {submitting: undefined, ...(delivery ? {} : {message: undefined}), waitingForChat: undefined}));
+
       return true;
     },
 
@@ -166,8 +172,13 @@ export function sessionActions(runtime: RuntimeClient) {
     abortSession(sessionId: string): void {
       const current = status(sessionId);
       if (current !== "streaming" && current !== "compacting") return;
+
       const waiting = useSessionOptimismStore.getState().optimism[sessionId]?.waitingForChat;
-      if (waiting) return waiting.abort();
+      if (waiting) {
+        waiting.abort();
+        if (!historyOf(runtime, sessionId).read().document?.live.run) return;
+      }
+
       patch(sessionId, {stopping: true});
       const settle = () => patch(sessionId, {stopping: undefined});
       void runtime.catalog.abort({sessionId}, context).then(() => whenNotRunning(runtime, sessionId, settle), settle);
@@ -211,13 +222,14 @@ const NAVIGATION_FAILURE_TITLES: Readonly<Record<TurnNavigation["action"], strin
 };
 
 interface UseSessionCommandsOptions {
+  readonly first?: number;
   readonly sessionId: string;
   readonly conversationId: number | undefined;
   readonly modelReference: ModelReference | undefined;
 }
 
 export function useSessionCommands(options: UseSessionCommandsOptions) {
-  const {conversationId, modelReference, sessionId} = options;
+  const {conversationId, first, modelReference, sessionId} = options;
   const runtime = useRuntime();
   const actions = sessionActions(runtime);
   const address = conversationId === undefined ? undefined : {sessionId, conversationId};
@@ -225,7 +237,10 @@ export function useSessionCommands(options: UseSessionCommandsOptions) {
 
   return {
     startSession: (input: Omit<StartSessionInput, "sessionId">): Promise<StartSessionOutcome> => actions.startSession({...input, sessionId}),
-    sendMessage: (contentParts: readonly UserMessageContentPart[]): boolean => !!address && !!modelReference && actions.sendMessage({contentParts, modelReference, ...address}),
+    sendMessage: (contentParts: readonly UserMessageContentPart[], queue: boolean): boolean =>
+      !!address &&
+      !!modelReference &&
+      actions.sendMessage({contentParts, modelReference, ...address}, first === undefined ? undefined : queue ? {whenBusy: "followUp"} : {whenBusy: "steer", first}),
     stop: (): void => actions.abortSession(sessionId),
     compact: (): void => {
       if (address && modelReference) actions.compactSession({modelReference, ...address});

@@ -18,6 +18,7 @@ export const CONVERSATION_WIDTHS = {comfortable: "48rem", wide: "64rem", full: "
 export type ResolvedAppearanceMode = Exclude<DesktopTheme, "system">;
 export type FontSizeTarget = (typeof FONT_SIZE_TARGETS)[number];
 export type ConversationWidth = keyof typeof CONVERSATION_WIDTHS;
+export type BusySendAction = "steer" | "queue";
 type FontSizes = Record<FontSizeTarget, number>;
 
 interface Settings {
@@ -31,6 +32,8 @@ interface Settings {
 
   readonly conversationWidth: ConversationWidth;
   readonly translucentSidebar: boolean;
+
+  readonly busySendAction: BusySendAction;
 }
 
 interface SettingsState extends Settings {
@@ -46,6 +49,8 @@ interface SettingsState extends Settings {
 
   readonly setConversationWidth: (width: ConversationWidth) => void;
   readonly setTranslucentSidebar: (enabled: boolean) => void;
+
+  readonly setBusySendAction: (action: BusySendAction) => void;
 }
 
 const defaultSettings: Settings = {
@@ -59,6 +64,8 @@ const defaultSettings: Settings = {
 
   conversationWidth: "comfortable",
   translucentSidebar: true,
+
+  busySendAction: "steer",
 };
 
 function validFontSize(size: unknown): size is number {
@@ -79,6 +86,7 @@ function mergeSettings(persisted: unknown, current: SettingsState): SettingsStat
     ...Object.fromEntries(Object.entries(saved).filter(([key]) => Object.hasOwn(defaultSettings, key))),
     fontSizes,
     conversationWidth: conversationWidth && Object.hasOwn(CONVERSATION_WIDTHS, conversationWidth) ? conversationWidth : defaultSettings.conversationWidth,
+    busySendAction: saved.busySendAction === "queue" ? "queue" : defaultSettings.busySendAction,
   };
 }
 
@@ -147,6 +155,7 @@ export const useSettingsStore = create<SettingsState>()(
         set({conversationWidth});
       },
       setTranslucentSidebar: (translucentSidebar) => set({translucentSidebar}),
+      setBusySendAction: (busySendAction) => set({busySendAction}),
     }),
     {
       name: SETTINGS_STORAGE_KEY,

@@ -26,6 +26,7 @@ import folders from "@iconify-icons/lucide/folders";
 import gauge from "@iconify-icons/lucide/gauge";
 import gitCommitHorizontal from "@iconify-icons/lucide/git-commit-horizontal";
 import globe from "@iconify-icons/lucide/globe";
+import gripVertical from "@iconify-icons/lucide/grip-vertical";
 import image from "@iconify-icons/lucide/image";
 import keyRound from "@iconify-icons/lucide/key-round";
 import listFilter from "@iconify-icons/lucide/list-filter";
@@ -101,6 +102,7 @@ const icons = {
   "git-branch": branchFork16Regular,
   "git-commit": gitCommitHorizontal,
   globe,
+  "grip-vertical": gripVertical,
   image,
   key: keyRound,
   loader: loaderCircle,

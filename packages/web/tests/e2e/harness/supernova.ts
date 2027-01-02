@@ -21,7 +21,15 @@ export async function startSupernova(): Promise<Supernova> {
   const dataRoot = join(home, ".supernova");
   await mkdir(dataRoot, {recursive: true});
   const model = await ScriptedModel.start();
-  const provider = {baseUrl: model.baseUrl, api: "openai-completions", apiKey: "e2e", models: [{id: "scripted-model", name: "Scripted Model", input: ["text", "image"]}]};
+  const provider = {
+    baseUrl: model.baseUrl,
+    api: "openai-completions",
+    apiKey: "e2e",
+    models: [
+      {id: "scripted-model", name: "Scripted Model", input: ["text", "image"]},
+      {id: "text-only", name: "Text Only", input: ["text"]},
+    ],
+  };
   await writeFile(join(dataRoot, "models.json"), JSON.stringify({providers: {scripted: provider}}));
 
   let output = "";

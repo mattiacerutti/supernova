@@ -12,6 +12,12 @@ test.describe("manual compaction", () => {
     await summary.started;
     await expect(app.timeline.root.getByRole("status")).toContainText("Compacting context");
     await expect(app.page.getByRole("button", {name: "Send message"})).toHaveCount(0);
+
+    await app.composer.editor.fill("Draft only");
+    await app.composer.editor.press("Alt+Enter");
+    await expect(app.composer.editor).toHaveText("Draft only");
+    await expect(app.page.getByText(/pending message/)).toHaveCount(0);
+
     summary.release();
     const marker = app.timeline.root.getByRole("button", {name: /^Compacted for/});
     await expect(marker).toBeVisible();

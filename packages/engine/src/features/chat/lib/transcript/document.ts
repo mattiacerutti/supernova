@@ -1,6 +1,7 @@
-import type {AgentState, ConversationView, EntryRecord, LiveState, UsageState} from "@earendil-works/pi-durable";
+import type {AgentState, ConversationView, EntryRecord, InboxState, LiveState, UsageState} from "@earendil-works/pi-durable";
 import type {ChatContextUsage, ChatView} from "@supernova/contracts/services/chat/schemas";
 import type {SessionState} from "@supernova/engine/features/chat/persistence/state";
+import {pendingMessages} from "@supernova/engine/features/chat/lib/turns/pending";
 import {historyPage, isTurnStart, withoutSystemEntries} from "@supernova/engine/features/chat/lib/transcript/history-pages";
 
 export function chatDocument(input: {
@@ -12,6 +13,7 @@ export function chatDocument(input: {
 }): ChatView {
   const {contextUsage, state, view} = input;
   const active = withoutSystemEntries(view.entries);
+  const pending = pendingMessages(view.docs["pi.inbox"] as InboxState | undefined);
   const live = view.docs["pi.live"] as LiveState | undefined;
 
   const entries = historyPage({side: "entries", entries: active});
@@ -28,6 +30,8 @@ export function chatDocument(input: {
     ...(copiedTurnId === undefined ? {} : {lastCopiedTurnId: String(copiedTurnId)}),
     entries,
     undone,
+    ...(pending.length ? {pending} : {}),
+
     // A fork takes the agent as it was at its fork point, so after an undo too it is the shown turns'.
     agent: (view.docs["pi.agent"] as AgentState | undefined) ?? {},
     live: live ?? {},
