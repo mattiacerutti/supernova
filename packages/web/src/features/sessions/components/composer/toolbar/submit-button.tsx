@@ -1,25 +1,19 @@
-import {useKeyHold} from "@tanstack/react-hotkeys";
 import Icon from "@/components/ui/icon";
 import IconButton from "@/components/ui/icon-button";
 import type {SessionStatusKind} from "@/features/sessions/lib/session-view";
+import type {BusySendAction} from "@/stores/settings-store";
 
 interface SubmitButtonProps {
   readonly status: SessionStatusKind;
   readonly canSubmit: boolean;
-  readonly steering: boolean;
-  readonly onSubmit: (queue: boolean) => void;
+  readonly busyAction?: BusySendAction;
+  readonly onSubmit: (altKey: boolean) => void;
   readonly onStop?: () => void;
 }
 
-function submitAction(status: SessionStatusKind, steering: boolean, alt: boolean) {
-  if (steering) return alt ? "queue" : "steer";
-  if (status === "streaming" || status === "compacting" || status === "stopping") return "stop";
-  return "send";
-}
-
 export default function SubmitButton(props: SubmitButtonProps) {
-  const {status, canSubmit, steering, onSubmit, onStop} = props;
-  const action = submitAction(status, steering, useKeyHold("Alt"));
+  const {status, canSubmit, busyAction, onSubmit, onStop} = props;
+  const action = busyAction ?? (status === "streaming" || status === "compacting" || status === "stopping" ? "stop" : "send");
   const stop = action === "stop";
 
   const {label, icon} = (

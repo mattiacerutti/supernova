@@ -1,4 +1,5 @@
 import type {UserMessageContentPart} from "@supernova/contracts/services/chat/schemas";
+import {useKeyHold} from "@tanstack/react-hotkeys";
 import {Node} from "@tiptap/core";
 import Document from "@tiptap/extension-document";
 import HardBreak from "@tiptap/extension-hard-break";
@@ -29,6 +30,7 @@ import {createSuggestionExtension} from "@/features/sessions/lib/composer/editor
 import type {SessionStatusKind} from "@/features/sessions/lib/session-view";
 import type {ComposerSuggestionMatch} from "@/features/sessions/types/composer-suggestion";
 import {cn} from "@/lib/cn";
+import {useSettingsStore} from "@/stores/settings-store";
 
 const DEFAULT_PLACEHOLDER = "Ask anything, @ to add files, or / for commands";
 
@@ -144,7 +146,7 @@ interface SessionComposerProps {
   readonly bottomBar?: ReactNode;
   readonly children?: ReactNode;
   readonly onInterrupt?: () => void;
-  readonly steering?: boolean;
+  readonly canSendWhileBusy?: boolean;
   readonly submitting?: boolean;
   readonly onSubmit: (contentParts: readonly UserMessageContentPart[], queue: boolean) => boolean;
   readonly placeholder?: string;
@@ -160,9 +162,16 @@ export default function SessionComposer(props: SessionComposerProps) {
   const [draftText, setDraftText] = useState(() => textFromComposerContentParts(draft.contentParts));
   const [suggestionMatch, setSuggestionMatch] = useState<ComposerSuggestionMatch | null>(null);
 
+  const defaultAction = useSettingsStore((state) => state.busySendAction);
+  const altHeld = useKeyHold("Alt");
   const hasContent = draftText.trim().length > 0 || attachments.attachments.length > 0;
-  const steering = !!props.steering && hasContent;
-  const canSubmit = hasContent && !disabled && !attachments.isProcessing && !props.submitting && (streamStatus === "idle" || steering || !!editing);
+  const canSubmit = hasContent && !disabled && !attachments.isProcessing && !props.submitting && (streamStatus === "idle" || !!props.canSendWhileBusy || !!editing);
+
+  const busyAction = (altKey: boolean) => {
+    if (!props.canSendWhileBusy || !hasContent) return;
+    if (!altKey) return defaultAction;
+    return defaultAction === "steer" ? "queue" : "steer";
+  };
 
   const editor = useEditor(
     {
@@ -196,8 +205,8 @@ export default function SessionComposer(props: SessionComposerProps) {
     [disabled]
   );
 
-  const submit = (queue: boolean): void => {
-    if (!canSubmit || ((steering || editing) && /^\/(undo|redo|compact)(?:\s|$)/i.test(draftText.trim()))) return;
+  const submit = (altKey: boolean): void => {
+    if (!canSubmit || ((props.canSendWhileBusy || editing) && /^\/(undo|redo|compact)(?:\s|$)/i.test(draftText.trim()))) return;
 
     const trimmedContentParts = trimComposerContentParts(editor ? editorToContentParts(editor) : []);
     const textContentParts = trimmedContentParts.length > 0 ? trimmedContentParts : draftText.trim() ? [{text: draftText.trim(), type: "text" as const}] : [];
@@ -210,7 +219,7 @@ export default function SessionComposer(props: SessionComposerProps) {
       return;
     }
 
-    if (!onSubmit(parts, queue)) return;
+    if (!onSubmit(parts, busyAction(altKey) === "queue")) return;
 
     editor?.commands.clearContent();
     setDraftText("");
@@ -265,7 +274,7 @@ export default function SessionComposer(props: SessionComposerProps) {
               <ComposerAttachButton />
               <div className="flex min-w-0 items-center gap-2">
                 {children}
-                <SubmitButton canSubmit={canSubmit} onSubmit={submit} onStop={onInterrupt} steering={steering} status={streamStatus} />
+                <SubmitButton canSubmit={canSubmit} onSubmit={submit} onStop={onInterrupt} busyAction={busyAction(altHeld)} status={streamStatus} />
               </div>
             </div>
           )}

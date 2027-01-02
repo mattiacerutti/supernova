@@ -82,7 +82,7 @@ function ComposerSuggestionItemRow(props: ComposerSuggestionItemRowProps) {
 interface ComposerSuggestionMenuProps {
   readonly children: ReactNode;
   readonly onSelect: (item: ComposerSuggestionItem) => void;
-  readonly onSubmit: (queue: boolean) => void;
+  readonly onSubmit: (altKey: boolean) => void;
   readonly open: boolean;
   readonly items: readonly ComposerSuggestionItem[] | undefined;
   readonly error?: Error | null;

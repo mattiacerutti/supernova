@@ -270,7 +270,7 @@ export default function SessionPage(props: SessionPageProps) {
                 key={composer.editorKey}
                 autoFocus={target.kind === "new"}
                 submitting={submitting}
-                steering={streaming && first !== undefined && !session?.live.compactions?.some((item) => item.trigger === "manual")}
+                canSendWhileBusy={streaming && first !== undefined && !session?.live.compactions?.some((item) => item.trigger === "manual")}
                 bottomBar={
                   target.kind === "new" ? (
                     <WorkspacePicker />
